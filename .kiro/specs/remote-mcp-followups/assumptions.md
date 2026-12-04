@@ -138,3 +138,23 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Design review verdict and design.md left unchanged
+- Run: mx8llb29dyiy
+- Phase: validate-design
+- Question: The review found no critical issue, only small notes. Apply them to design.md before task generation?
+- Decision: GO. design.md and spec.json are left unchanged; design approval stays with the owner. Carry into tasks: the blank-only, no-token test (1.6) expects `empty-allowlist` exactly, and the full suite is run (the targeted filter skips `tests/security.test.ts`, cited for 2.3).
+- Alternatives: edit design.md now; return NO-GO and redo the design
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Line measure depends on formatting for the server factory
+- Run: mx8llb29dyiy
+- Phase: validate-design
+- Question: A server factory written on one long line could come out about one non-blank line shorter than today. Does that make it qualify under Requirement 2.1?
+- Decision: No. A saving that comes only from line wrapping is not a reduction in source code; keep the repeat separate and `src/mcp.ts` unedited.
+- Alternatives: add a one-line factory in `tool-registry.ts` and use it from both paths
+- Impact: low
+- Reversible: yes
+- Status: assumed
