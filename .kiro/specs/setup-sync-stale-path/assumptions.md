@@ -298,3 +298,13 @@
 - Impact: medium
 - Reversible: yes
 - Status: assumed
+
+## Archive kept when the log lost content
+- Run: mx8llb29dyiy
+- Phase: impl
+- Question: The design says any archive error removes the partial archive. May the archive be kept when the log shrank or cannot be checked during archiving?
+- Decision: Yes. Deleting it could destroy the only copy; it is kept and its path is named in the returned error. Normal failures still remove it. design.md wording is left unchanged.
+- Alternatives: Always remove the archive as design.md words it
+- Impact: low
+- Reversible: yes
+- Status: assumed

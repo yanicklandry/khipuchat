@@ -17,7 +17,7 @@ All test runs use Node 24. Implementation tasks (1 to 4.1) must not touch the re
   - _Depends: 1_
   - _Requirements: 3.1, 3.2, 3.3, 3.5, 3.6_
 
-- [ ] 2.2 (P) Keep the Sync log bounded and preserve an oversized one
+- [x] 2.2 (P) Keep the Sync log bounded and preserve an oversized one
   - Rotate by keeping the newest whole lines in one rotated copy and truncating the active log in place
   - Archive a log above the total limit to a timestamped compressed file, truncating only after the archive is verified; on any error remove the partial archive, leave the log untouched and return the failure without throwing
   - Observable: temp-directory tests show same-file appends after rotation, newest line retained, total within limits, a byte-identical archive round trip, and an unchanged log when archiving fails
@@ -111,3 +111,7 @@ All test runs use Node 24. Implementation tasks (1 to 4.1) must not touch the re
   - _Boundary: Verification runbook_
   - _Depends: 4.1, 2.6, 3.4_
   - _Requirements: 7.1, 7.2, 7.3, 7.4, 7.5_
+
+## Implementation Notes
+- 2.2: `archiveOversizedLog` keeps (does not delete) the archive when the log shrank or cannot be checked, and names its path in `error`; the installer must show that error text in full.
+- Tests: use `npm test` (single fork) for the full suite; a plain `npx vitest run` fails unrelated DB and spawn tests.
