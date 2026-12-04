@@ -237,6 +237,9 @@ khipu import zalo-history --app-path /path/to/Zalo.app
 **Bounded fidelity**
 The import recovers only history already synced to this Zalo PC install, not your full Zalo history. Images, stickers, files, and other media are recorded with their type and caption only; no media is downloaded. The importer relies on undocumented Zalo PC internals, so a Zalo PC update may break it. In that case it stops with "The importer needs updating" instead of writing garbled data.
 
+**Slow start after a Zalo PC update**
+The first run right after a Zalo PC update can take longer. The importer waits up to 3 minutes for Zalo PC's message store and prints a progress line while it waits. If the store is still not available after that, the import stops with a message that Zalo PC "may still be loading": nothing is imported, so re-run the command (re-running never adds a message twice). If re-runs keep failing the same way, the importer may need updating for your Zalo PC version.
+
 **Account linking**
 On the first run, the account is linked to the Zalo user logged in to Zalo PC, and the link is saved in `./.zalo_uids.json` (git-ignored). Later runs stop with "Nothing was imported" if Zalo PC is logged in as a different user, or if that Zalo user is already linked to another account. To pin the identity yourself, set `ZALO_UID` (in `.env`, or as a field on the zalo account in `khipu.config.json`); it takes precedence over the file. If the link file is reported corrupt, fix or delete it and re-run.
 

@@ -7,6 +7,9 @@ import { mapChat, mapMessage } from '../src/platforms/zalo/sync'
 import { ZaloThreadType } from '../src/platforms/zalo/client'
 import { runReadiness, runImport, type ImportDeps } from '../src/platforms/zalo/history/importer'
 import { createUidStore } from '../src/platforms/zalo/history/uid-store'
+import { run, type CliIo } from '../src/platforms/zalo/history/cli'
+import { formatStoreWait } from '../src/platforms/zalo/history/store-probe'
+import type { WaitHooks } from '../src/platforms/zalo/history/ready-wait'
 import type { AppControl } from '../src/platforms/zalo/history/app-control'
 import type { StoreReader } from '../src/platforms/zalo/history/store-reader'
 import type { CdpSession, CdpTarget } from '../src/platforms/zalo/history/cdp'
@@ -541,5 +544,87 @@ describe('runImport (3.2)', () => {
     const { deps, lines } = makeDeps(makeWorld({ restarted: true }), uidFile)
     await runImport(deps, 'default', null)
     expect(lines.some((l) => /restarted Zalo PC/i.test(l))).toBe(true)
+  })
+})
+
+describe('store wait wiring (zalo-history-probe-window 3.2)', () => {
+  const notReady: ImportError = {
+    kind: 'store_not_ready', step: 'shape', zaloVersion: '26.11.10', waitedMs: 180_000, detail: 'store module not loaded yet',
+  }
+  const smallWorld = (over: Partial<World> = {}): World =>
+    makeWorld({ convs: [dm('111', 'Linh')], history: new Map([['111', rowsFor('111', 5)]]), ...over })
+
+  /** Replaces the reader's store wait, keeping everything else of the fake reader. */
+  function withProbe(deps: ImportDeps, probeStore: StoreReader['probeStore']): void {
+    const open = deps.openReader
+    deps.openReader = async (inst, v) => {
+      const r = await open(inst, v)
+      if (!r.ok) return r
+      return { ok: true, value: { ...r.value, reader: { ...r.value.reader, probeStore } } }
+    }
+  }
+
+  it('a timeout writes nothing, leaves the account link untouched, closes and reopens Zalo PC, and exits non-zero (3.5)', async () => {
+    const link = JSON.stringify({ other: 'SOMEONE-ELSE' })
+    writeFileSync(uidFile, link)
+    const w = smallWorld({ probeError: notReady })
+    const errors: string[] = []
+    const io: CliIo = {
+      out: () => {}, err: (l) => errors.push(l), listAccounts: () => ['default'], fieldsFor: () => ({}), openArchive: () => {},
+      runImport: (o) => runImport(makeDeps(w, uidFile).deps, o.account, o.configuredUid),
+    }
+    expect(await run([], io)).toBe(1)
+    expect(errors.join('\n')).toContain('may still be loading')
+    expect(count('chats')).toBe(0)
+    expect(count('messages')).toBe(0)
+    expect(readFileSync(uidFile, 'utf8')).toBe(link)
+    expect(w.calls).toEqual(['launch', 'attach', 'close', 'relaunch'])
+  })
+
+  it('prints each progress event of the store wait before the readiness lines (2.1, 2.2)', async () => {
+    const first = { elapsedMs: 10_000, maxMs: 180_000, first: true }
+    const later = { elapsedMs: 40_000, maxMs: 180_000, first: false }
+    const { deps, lines } = makeDeps(smallWorld(), uidFile)
+    withProbe(deps, async (hooks) => {
+      hooks?.onProgress?.(first)
+      hooks?.onProgress?.(later)
+      return { ok: true, value: true }
+    })
+    expect((await runImport(deps, 'default', null)).ok).toBe(true)
+    expect(lines.slice(0, 2)).toEqual([formatStoreWait(first), formatStoreWait(later)])
+  })
+
+  it('passes the interrupt signal to the store wait; an interrupt there reports interrupted and reopens Zalo PC (1.5)', async () => {
+    const controller = new AbortController()
+    const w = smallWorld()
+    const { deps } = makeDeps(w, uidFile)
+    deps.signal = controller.signal
+    let seen: WaitHooks | undefined
+    withProbe(deps, async (hooks) => {
+      seen = hooks
+      controller.abort()
+      return hooks?.signal?.aborted
+        ? { ok: false, error: { kind: 'interrupted', step: 'read', conversationsDone: 0 } }
+        : { ok: true, value: true }
+    })
+    expect(await runImport(deps, 'default', null)).toEqual({ ok: false, error: { kind: 'interrupted', step: 'read', conversationsDone: 0 } })
+    expect(seen?.signal).toBe(controller.signal)
+    expect(count('messages')).toBe(0)
+    expect(existsSync(uidFile)).toBe(false)
+    expect(w.calls).toEqual(['launch', 'attach', 'close', 'relaunch'])
+  })
+
+  it('a re-run after a timeout imports as a first run, and a further run adds 0 (5.1, 5.2)', async () => {
+    const timedOut = await runImport(makeDeps(smallWorld({ probeError: notReady }), uidFile).deps, 'default', null)
+    expect(timedOut).toEqual({ ok: false, error: notReady })
+
+    const rerun = makeDeps(smallWorld(), uidFile)
+    expect(await runImport(rerun.deps, 'default', null))
+      .toMatchObject({ ok: true, value: { added: 5, alreadyPresent: 0, failed: [] } })
+    expect(rerun.lines.some((l) => l.startsWith('Linked account default'))).toBe(true)
+
+    expect(await runImport(makeDeps(smallWorld(), uidFile).deps, 'default', null))
+      .toMatchObject({ ok: true, value: { added: 0, alreadyPresent: 5 } })
+    expect(count('messages')).toBe(5)
   })
 })

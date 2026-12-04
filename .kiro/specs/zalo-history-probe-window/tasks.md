@@ -31,7 +31,7 @@
   - _Boundary: StoreProbe_
   - _Requirements: 1.1, 1.4, 2.1, 2.2, 4.1, 4.2, 5.3_
 
-- [ ] 3. Integrate the new wait into the import
+- [x] 3. Integrate the new wait into the import
 - [x] 3.1 Store reader waits through the new building blocks
   - Replace the old probe and fixed-count retry with the bounded wait over the new check; accept optional interrupt and progress hooks
   - Map the ways a wait ends: success, immediate failure, interrupted, protocol error at the deadline keeps the attach failure, otherwise store-not-ready with version, waited time and last state
@@ -41,7 +41,7 @@
   - _Boundary: StoreProbe_
   - _Requirements: 1.1, 1.2, 1.4, 1.5, 1.6, 2.1, 2.2, 3.2, 4.1, 4.2, 5.3_
 
-- [ ] 3.2 Connect interrupt and progress output to the import run, and describe the timeout in the README
+- [x] 3.2 Connect interrupt and progress output to the import run, and describe the timeout in the README
   - Readiness passes the interrupt signal to the store wait and prints each progress event; the order of readiness steps is unchanged
   - The importer grows by at most 2 lines
   - The README "Zalo history import" section describes the timeout and its retry advice, without claiming a verified root cause for the 2026-11-13 failure

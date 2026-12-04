@@ -7,6 +7,7 @@ import type { AppControl } from './app-control'
 import type { CdpSession, CdpTarget } from './cdp'
 import { isDmConversation } from './mapping'
 import { DEFAULT_PAGE_SIZE, forEachPage, ingestPage, newConversationState } from './paging'
+import { formatStoreWait } from './store-probe'
 import type { StoreReader } from './store-reader'
 import type { UidStore } from './uid-store'
 import type { ImportError, ImportSummary, ReadinessReport, Reporter, Result, ZaloPcConversation, ZaloPcRow } from './types'
@@ -67,7 +68,7 @@ export async function runReadiness(
   teardown.session = session
   if (stopped()) return interrupted(0)
 
-  const probed = await reader.probeStore()
+  const probed = await reader.probeStore({ signal: deps.signal, onProgress: (p) => deps.reporter.info(formatStoreWait(p)) })
   if (!probed.ok) return probed
   const me = await reader.getMe()
   if (!me.ok) return me
