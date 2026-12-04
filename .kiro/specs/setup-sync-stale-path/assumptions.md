@@ -318,3 +318,23 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Reinstall not run because of a possible WhatsApp QR prompt
+- Run: mx8llb29dyiy
+- Phase: impl
+- Question: No khipu.config.json exists, so the daemon would start WhatsApp, whose saved link from 2026-07-29 cannot be shown valid. Install anyway, change the configuration, or stop task 4.2?
+- Decision: Stop task 4.2 before running the installer; leave it unchecked and marked blocked. No config, session, agent, plist or log was changed. The maintainer links WhatsApp or excludes it, then reruns 4.2.
+- Alternatives: Install anyway; install, observe and unload; create khipu.config.json without WhatsApp on the maintainer's behalf
+- Impact: medium
+- Reversible: yes
+- Status: assumed
+
+## README inaccuracies left after task review
+- Run: mx8llb29dyiy
+- Phase: impl
+- Question: Should the non-blocking README findings be fixed in this run (adapters that exit the daemon on a missing credential, the old multi-account example, the "Node.js 20+" line)?
+- Decision: No. The review approved task 3.4; the findings are recorded in tasks.md Implementation Notes as follow-ups.
+- Alternatives: Widen task 3.4 and review again
+- Impact: low
+- Reversible: yes
+- Status: assumed
