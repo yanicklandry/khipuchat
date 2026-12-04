@@ -108,3 +108,33 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Unapproved requirements
+- Run: mx8llb29dyiy
+- Phase: validate-gap
+- Question: Requirements are generated but not approved. Proceed with the gap analysis?
+- Decision: Yes. The analysis only informs design; spec.json is left unchanged.
+- Alternatives: Stop and wait for approval
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Adapters that call process.exit
+- Run: mx8llb29dyiy
+- Phase: validate-gap
+- Question: Zalo and WhatsApp adapters call process.exit(1), which kills the whole daemon, contrary to the requirements' adjacent expectation. Is fixing it in scope?
+- Decision: Recommend that design includes it (adapter methods throw; one-shot CLI exit codes unchanged), since Requirements 3 and 7.2 depend on it.
+- Alternatives: Leave adapters as they are and rely on restarts; split into a separate spec; disable those platforms in the agent
+- Impact: medium
+- Reversible: yes
+- Status: assumed
+
+## Full Disk Access for the agent
+- Run: mx8llb29dyiy
+- Phase: validate-gap
+- Question: iMessage sync under the agent likely needs a manual Full Disk Access grant. Should this spec require or perform it?
+- Decision: No permission change is made. Design documents the step; if iMessage fails during verification it is reported under Requirement 7.4.
+- Alternatives: Require the grant before verification passes; exclude iMessage from the agent
+- Impact: medium
+- Reversible: yes
+- Status: assumed

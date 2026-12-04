@@ -3982,5 +3982,13 @@
     "actualDurationMs": 71309,
     "idleDurationMs": 0,
     "estimatedTokens": 70000
+  },
+  {
+    "phase": "validate-gap",
+    "timestamp": "2026-12-04T06:29:01.246Z",
+    "estimatedDurationMs": 151048.1875,
+    "actualDurationMs": 126973,
+    "idleDurationMs": 0,
+    "estimatedTokens": 60000
   }
 ]
