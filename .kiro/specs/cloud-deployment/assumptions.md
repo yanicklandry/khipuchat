@@ -267,3 +267,63 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Replace the old task plan with a merged one
+- Run: mx8llb29dyiy
+- Phase: tasks
+- Question: tasks.md already exists (31 unchecked tasks, written before the design amendments). Patch it, or rebuild it?
+- Decision: Merged: kept the wording of still-valid tasks, then reordered, renumbered and added tasks for the amended design (resolver adoption before gating, one-shot entry gate, keep-alive, OCR cache, no signal-cli service, split guide). No task was checked, so no progress is lost.
+- Alternatives: Append new tasks after the old ones; Regenerate without reusing the old text
+- Impact: medium
+- Reversible: yes
+- Status: assumed
+
+## Auto-approve design and tasks with -y
+- Run: mx8llb29dyiy
+- Phase: tasks
+- Question: The amended design is not approved. Stop, or approve it and the tasks as the -y flag allows?
+- Decision: Approved requirements, design and tasks in spec.json and set ready_for_implementation true, after the task plan gate and the task-graph review passed.
+- Alternatives: Leave tasks unapproved for human review
+- Impact: medium
+- Reversible: yes
+- Status: assumed
+
+## Shutdown deadlines in 4.3 are deferred to message-events
+- Run: mx8llb29dyiy
+- Phase: tasks
+- Question: Requirement 4.3 names a 15 s cycle wait and a 25 s services deadline, but message-events (not implemented) owns the shutdown drain. Add tasks for them here?
+- Decision: No. As the design says, this plan delivers exit status 0 on stop and the 45 s grace period; the current 30 s drain fits within it. The plan states the deferral.
+- Alternatives: Change the drain in this spec
+- Impact: medium
+- Reversible: yes
+- Status: assumed
+
+## Guide tasks stay in the plan
+- Run: mx8llb29dyiy
+- Phase: tasks
+- Question: Task rules exclude documentation tasks, but requirement 13 makes the deployment guide a deliverable. Include it?
+- Decision: Yes, as two tasks (setup and data; platforms and integrations).
+- Alternatives: Leave the guide outside the task plan
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Verification never uses the real configuration for syncing
+- Run: mx8llb29dyiy
+- Phase: tasks
+- Question: Container checks run from the repository would read the real .env and could start syncing real accounts. How should implementation verify?
+- Decision: The plan requires a scratch copy with throwaway settings, its own compose project name, no platform credentials, and no edits to the existing .env, registry or archive.
+- Alternatives: Run compose against the real .env
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Leave task plan edits uncommitted
+- Run: mx8llb29dyiy
+- Phase: tasks
+- Question: Commit the task plan now, or leave it for the harness?
+- Decision: Left uncommitted, as in the earlier phases of this run.
+- Alternatives: Commit and push to master now
+- Impact: low
+- Reversible: yes
+- Status: assumed
