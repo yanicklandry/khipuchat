@@ -103,7 +103,7 @@
   - _Boundary: PlatformEntryGate, ZaloHistoryEntry_
   - _Depends: 2.2, 3.1_
 
-- [ ] 4. Authenticated ingress server
+- [x] 4. Authenticated ingress server
 - [x] 4.1 (P) Define the ingress contracts and load ingress configuration
   - Publish the downstream module contract (module id, optional token header, optional body limit, optional capability path declaration, mount function), the module context (archive handle, module-prefixed logger, clock, resolved environment), the capability path declaration and verified capability types, the logger, the token set and module auth info (with optional capability paths), the locals key for the verified capability, and the ingress configuration types (with a nullable signing key), as specified in the design
   - Load host (loopback default), port (3334 default), trust-proxy flag, master token, and per-module tokens for registered module ids; reject a missing token, any token shorter than 32 characters, and an invalid port with typed errors naming the setting (the signing key is wired in by 4.2)
@@ -144,7 +144,7 @@
   - _Boundary: IngressServer, IngressModuleRegistry_
   - _Depends: 1.1, 1.2, 1.3, 1.4_
 
-- [ ] 4.6 Enforce ingress isolation from query surfaces
+- [x] 4.6 Enforce ingress isolation from query surfaces
   - A static test builds the transitive import closure (relative static imports, re-exports, and string-literal dynamic imports; type-only imports skipped) from every ingress source file and the module registration list, and fails on any MCP server, remote MCP (`src/remote-mcp/**`), tool registry, shared query handlers, web UI, ask, or CLI module in the closure
   - It permits DDL-only schema modules (`src/<area>/schema.ts`, `src/<name>-schema.ts`) and `src/schema-registry.ts`, and fails if a schema module imports anything other than types or SQLite driver types, or the registry imports anything other than schema modules
   - It fails if a file in the closure, other than the ingress entrypoint and the shared config and data helpers that take an injected env, reads the global process environment
@@ -264,3 +264,4 @@
 - 4.5: createIngressApp's input.log must be an unprefixed sink (lines arrive already prefixed); port tests pick a free port; HEAD /healthz needs auth (guide, 8.5); module routers must set case-sensitive strict routing themselves if they nest routers.
 - 8.2: give the ingress service a stop_grace_period above 10 s (its forced close is 10 s, equal to Docker's default grace).
 - 4.6: src/ingress/server.ts is the only ingress file that reads or writes process.env. 7: `khipu ingress` runs src/ingress/server.ts, which resolves secret files itself. Ingress modules must log through ctx.log, never console.
+- tests/ingress-isolation.test.ts: schema modules reachable from ingress must use `import type` for the SQLite driver.
