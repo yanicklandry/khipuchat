@@ -187,3 +187,13 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Task plan auto-approval and review notes
+- Run: mx8llb29dyiy
+- Phase: tasks
+- Question: May the tasks be approved without human review, and how should the reviewer's non-blocking notes (tight sync.ts line limit, raw lookup error text in logs) be handled?
+- Decision: Approved all three phases under -y and marked the spec ready for implementation. Task 3.2 may move the post-capture name step into a small helper to stay within 200 lines. Logged lookup error text must not contain uids or names; the implementer strips them if zca-js includes any.
+- Alternatives: stop for human approval; accept sync.ts over 200 lines; log raw error text unfiltered
+- Impact: low
+- Reversible: yes
+- Status: assumed
