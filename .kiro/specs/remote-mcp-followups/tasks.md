@@ -17,7 +17,7 @@
   - _Boundary: OperatorGuide_
   - _Requirements: 1.7_
 
-- [ ] 3. Confirm both MCP paths are otherwise unchanged
+- [x] 3. Confirm both MCP paths are otherwise unchanged
   - Run the full test suite under Node 24, not only the MCP subset, so the shared-secret security tests are included; also run the type check
   - Confirm the module-graph guard passes unedited: the stdio server loads neither the remote endpoint nor the web server library
   - Compare against the commit preceding task 1, including the working tree: the only application-code change (tests, guide, spec and run-state files excluded) is the remote settings parser, matching the design decision to share no helper
