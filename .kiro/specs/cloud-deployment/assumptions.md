@@ -77,3 +77,43 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Gap analysis appended without touching other spec files
+- Run: mx8llb29dyiy
+- Phase: validate-gap
+- Question: research.md, design.md and tasks.md already exist and the analysis contradicts parts of them. Fix them now, or only record the findings?
+- Decision: Appended the analysis to research.md after a rule. Earlier research text, design.md, tasks.md, requirements.md and spec.json are unchanged; corrections are listed under "Carry into design".
+- Alternatives: Edit design.md and tasks.md now; Rewrite the outdated research entries
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Proceed on unapproved requirements
+- Run: mx8llb29dyiy
+- Phase: validate-gap
+- Question: The amended requirements are not approved. Stop, or analyze them anyway?
+- Decision: Analyzed them, as the skill allows.
+- Alternatives: Wait for approval
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Recommended implementation approach
+- Run: mx8llb29dyiy
+- Phase: validate-gap
+- Question: Extend existing files, build new components, or combine both?
+- Decision: Recommend hybrid (new small modules plus thin entrypoint edits), which matches the existing design. The design phase makes the final choice.
+- Alternatives: Extend existing files only; New components including a separate server daemon
+- Impact: medium
+- Reversible: yes
+- Status: assumed
+
+## No external research during gap analysis
+- Run: mx8llb29dyiy
+- Phase: validate-gap
+- Question: Should open external questions (Telegram session reuse, tesseract.js caching, signal-cli image) be researched on the web now?
+- Decision: No. Checked local behavior only (busy timeout default, VACUUM INTO encryption, process exit without timers) and listed the rest under "Research Needed" in research.md.
+- Alternatives: Research them in this phase
+- Impact: low
+- Reversible: yes
+- Status: assumed

@@ -132,3 +132,117 @@ Source: `.kiro/specs/phase5-cross-spec-decisions.md` (binding). Folded in: D2, D
 - [Drift encryption guide](https://drift.simonbinder.eu/platforms/encryption): `VACUUM INTO` followed by `PRAGMA rekey`.
 - [SQLite VACUUM INTO](https://www.sqlite.org/lang_vacuum.html#vacuuminto): consistent snapshot semantics.
 - [Telegram Bot API setWebhook](https://core.telegram.org/bots/api#setwebhook): `secret_token` header.
+
+---
+
+# Gap Analysis: cloud-deployment (2026-12-04)
+
+Run `mx8llb29dyiy`, phase validate-gap. Measures the amended requirements against the current code and against the older `design.md` and `tasks.md`. Requirements are not yet approved (`spec.json`), so findings may also inform requirement revisions.
+
+## Analysis Summary
+- No requirement is delivered end to end: there is no `resolveDbPath`, deployment profile, platform gate, secret-file loader, ingress or backup command, and the container and CI files still use Node 20. Only a few criteria hold today (11.3 loopback publish of the web port, the default half of 11.1); the separate cache volume of 3.4 exists in name only.
+- `design.md` and `tasks.md` predate criteria 2.6, 2.7, 4.6, 5.8, 5.9, 13.13 and 13.14 and reference none of them.
+- Verification turned up defects the older design does not cover or gets wrong: wrong model cache path, daemon exit with zero adapters, Telegram session write in a read-only directory, `.dockerignore` leaks.
+- Recommendation: hybrid (small new modules, thin edits to existing entrypoints), keeping the existing design structure and amending it.
+- Overall effort **L**, risk **Medium**.
+
+## Current state: what changed since the first research
+
+| Shipped since | Effect on this spec |
+|---|---|
+| `src/khipu-sync-status.ts`, `src/db-readonly.ts` | New read-only open path that does not go through `initDb`. Computes the DB path before loading `.env`, and loads `.env` from the working directory (2.1, 2.6, 2.7). |
+| `src/sync-agent/**`, `khipu setup-sync` | The Mac agent runs `src/watch.ts` directly (`node --import tsx`), bypassing the `khipu` router. Readiness is detected by the log texts `polling every ` and `Watch daemon started with no active adapters.` (`src/setup-sync.ts:23`) (5.8). |
+| `src/platforms/zalo/history/cli.ts` (`khipu import zalo-history`) | One more archive writer using `'./khipuchat.db'`; needs the host gate before `openArchive` (2.1, 5.9). |
+| `src/remote-mcp/**` | `khipu mcp --http` exists with `/healthz`; `isLoopbackHost` lives in `src/remote-mcp/config.ts`. The runner takes `dbPath` from `src/mcp.ts:78`. |
+| Signal forwarding in `bin/khipu` and `src/khipu.ts` | `docker stop` now reaches the real process through the wrapper chain. |
+
+## Corrections to the first research (verified on Node 24.15.0)
+- "`initDb` sets no `busy_timeout`, so a reader can fail immediately" is wrong: `better-sqlite3-multiple-ciphers` defaults to 5000 ms (observed `PRAGMA busy_timeout` = 5000). Criterion 3.3 needs a test and at most an explicit pragma, not a behaviour change.
+- "`VACUUM INTO` key inheritance unknown" is resolved for the installed version: a copy of a keyed WAL database is encrypted (unkeyed open fails with `SQLITE_NOTADB`, keyed open reads the row). The `PRAGMA rekey` fallback is unneeded; keep the unkeyed-open verification (12.3). Not yet tested: a source with `sqlite-vec` and FTS5 tables.
+
+## Requirement-to-Asset Map
+
+Tags: **Missing** (build), **Constraint** (existing code shapes the solution), **Unknown** (research).
+
+| Req | Existing asset | Gap |
+|---|---|---|
+| 1.1 to 1.5 | `Dockerfile` (`node:20-alpine`, root, `npm link`) | **Missing**: Node 24 glibc base, non-root user, server profile. **Constraint**: `tsx` is a devDependency, so dev dependencies cannot be pruned from the runtime stage as things stand. |
+| 2.1, 2.2, 2.5 | 18 `initDb` call sites plus the read-only open; two path conventions; `index --db` already takes precedence | **Missing**: one resolver. `scripts/test-mcp.sh` also assumes the project-root file. |
+| 2.3, 2.4, 2.6 | `openArchiveReadOnly` creates nothing for a missing file | **Missing**: directory check, parent creation. **Constraint**: the resolver must stay side-effect free and creation must happen at write-open time. Design and task 1.1 put `mkdir` in the resolver, which would break 2.6. |
+| 2.7 | `.env` is loaded from the cwd by `watch.ts`, `config.ts`, Slack sync, Zalo history; from the project root only by `mcp --http`; several entrypoints load none | **Missing**: project-root `.env` read of `KHIPU_DB_PATH` with process environment precedence, applied inside the resolver so direct starts and `npm run` scripts honor it. |
+| 3.1, 3.2 | Compose mounts `db-data` at the file path | **Missing**: directory volume. **Constraint**: `media_file_path` is stored as an absolute path, so the media location must stay stable. |
+| 3.3 | Default 5 s busy timeout, WAL | **Missing**: test only. **Unknown**: duration of the per-open FTS rebuild on a large archive, which holds the write lock and could exceed 5 s with four services restarting. |
+| 3.4 | `hf-cache` at `/app/.cache/huggingface` | **Missing**: `src/embeddings.ts:32` hardcodes `~/.cache/khipuchat/models`, so `HF_HOME` and the designed volume have no effect. Mount that path (or add a setting). `src/ocr.ts` also downloads `eng.traineddata` into the cwd from a CDN, and `/app` is not writable by the non-root user. |
+| 4.1, 4.2, 4.4, 4.6 | Compose `sync` shell loop; no restart policy or log limits | **Missing**: direct command, restart policy, bounded logging. **Constraint**: `watch.ts` with zero adapters has no timer and exits 0 (confirmed with an equivalent minimal script, not by running the daemon). Today the always-configured local-only platforms hide this; after gating, an unconfigured server would restart forever. |
+| 4.3 | `watch.ts` drains for 30 s and exits 0 | Met within a 45 s grace period for the current code. **Constraint**: the 15 s plus 25 s figures belong to message-events, which is not implemented. This spec can set the grace period but cannot verify those two deadlines. |
+| 4.5 | Remote MCP runner and `/healthz` | **Missing**: compose service. **Constraint**: binding `0.0.0.0` in the container prints the non-loopback warning; slim images have no `curl`; `env_file` requires `.env` to exist. |
+| 5.1 to 5.3 | `LOCAL_ONLY_PLATFORMS` in `src/watch.ts` and a second copy in `src/account-registry.ts:23` | **Missing**: classification and gate. **Constraint**: the registry still synthesizes `default` accounts for iMessage, WhatsApp and Zalo, so the gate must apply after account listing; `tests/watch.test.ts` imports `isConfigured`. |
+| 5.4, 5.5 | `selectedSignalBackend`; registry synthesizes a cli account | **Missing**: backend-aware requirement. **Constraint**: with a `khipu.config.json`, the cli account is not synthesized and must be listed in the file. |
+| 5.6, 5.7, 5.9 | `khipu.ts` router, `sync-all.ts`, platform scripts, Zalo history CLI | **Missing**: gate in each path. `npm run sync:<platform>` bypasses the router; gating at the platform entry covers both. |
+| 5.8 | `setup-sync` and supervisor | **Constraint**: keep the two readiness texts and the default `local` profile; add a regression test. |
+| 6.1 to 6.4, 6.7 | Plain env only; remote MCP rejects an unresolved `MCP_TOKEN_*_FILE` | **Missing**: loader. **Constraint**: it must run before `loadRegistry()` in the router (`@account` check) and before import-time env reads (`src/config.ts`). The Mac agent and `npm run` scripts bypass the router: decide whether `watch.ts` also calls the loader. |
+| 6.5, 6.6 | Value-free errors in `db-readonly.ts` and remote MCP | **Missing**: unencrypted warning. |
+| 7, 8, 9, 15 | Nothing under `src/ingress`; patterns in `src/remote-mcp/{app,auth,runner,config}.ts` (digest comparison, `/healthz`, drain on signal) | **Missing**: whole ingress. **Constraint**: requirement 10 forbids importing `src/remote-mcp/**`, so shared helpers must be moved to a neutral module or reimplemented. |
+| 10 | Nothing | **Missing**: transitive import test. |
+| 11.1 to 11.3 | `startServer(host, port)`; compose already publishes `127.0.0.1:3333` | **Missing**: settings and guard. **Constraint**: basic auth covers `/api` only; `GET /` is unauthenticated and renders account names. |
+| 12 | Nothing | **Missing**: `khipu backup` command and router entry. |
+| 13.1 to 13.12 | `.env.example`, `docs/TOKENS.md`, `docs/REMOTE-MCP.md` | **Missing**: guide, template entries, completeness test. `docs/REMOTE-MCP.md` has text that must be updated once the loader and compose service exist. |
+| 13.13 | `loadRegistry()` reads `khipu.config.json` from the cwd (`/app` in the image) | **Constraint**: needs a read-only file mount at `/app/khipu.config.json`; Docker creates a directory if the host file is absent, so it belongs in an override example. |
+| 13.14 | `saveSessionString` writes `<cwd>/.env` | **Constraint**: `/app` is root-owned, so an interactive first login inside the container is expected to fail on write and lose the session. The guide should generate the session elsewhere. **Unknown**: whether one session string used by Mac and server at once is revoked by Telegram (`AUTH_KEY_DUPLICATED`); if so, the guide needs a separate session per host. |
+| 14 | `ci.yml`: Node 20, `main` only, no image build; `release.yml` publishes multi-arch on tags | **Missing**: all of 14. |
+| 16 | Nothing | **Missing**: `resolveDataFile`. |
+
+### Image content exposure (affects 1.2 and 3)
+`.dockerignore` matches only root-level `*.db`, so a local `docker build` copies `khipuchat.db-wal` (message content), `-shm`, `.zalo_session.json`, `.zalo_uids.json`, `.wwebjs_auth/` and any `khipu.config.json` into the builder stage. The final stage copies only selected directories, so these stay in build cache rather than in the published image. The design adds some of these exclusions; it should also cover `.zalo_uids.json`, `.env.*` and `khipu.config.json`.
+
+## Implementation Approach Options
+
+### Option A: Extend existing files
+Put path resolution in `db.ts`, gating in `watch.ts` and `account-registry.ts`, secrets in `khipu.ts`, ingress routes on the web app.
+- ✅ Fewest files
+- ❌ `db.ts` and `khipu.ts` are already over 200 lines; read-only and ingress isolation rules become hard to enforce
+- ❌ Ingress on the web app violates requirements 7.1 and 10
+
+### Option B: New components for everything
+New runtime-config layer, new daemon entry for server mode, separate ingress.
+- ✅ Clean boundaries, no Mac regression risk in the old daemon
+- ❌ Two daemons to keep in step, including with message-events; breaks requirement 4.1 intent
+
+### Option C: Hybrid (recommended, matches the existing design)
+New: `db-path.ts`, `deployment.ts`, `platform-capabilities.ts`, `secret-files.ts`, `src/ingress/**`, `web/bind.ts`, `backup.ts`. Thin edits: every DB open site, `watch.ts` startup, `sync-all.ts`, platform entries, Zalo history CLI, status listing, router, `web/server.ts`, container, compose, CI.
+- ✅ One owner per rule; ingress isolation stays testable
+- ❌ Wide, shallow diff over many entrypoints; needs a test that fails when a new literal DB path appears
+
+Suggested order: foundation helpers, entrypoint adoption and gating, container and compose, ingress and capabilities, backup, CI and guide.
+
+## Effort and Risk
+
+| Area (requirements) | Effort | Risk | Reason |
+|---|---|---|---|
+| Container, compose, CI (1, 3, 4, 14) | M | Medium | Native modules on two architectures, cache and write permissions |
+| DB location and data files (2, 16) | S | Low | Mechanical, many call sites |
+| Gating and secrets (5, 6) | M | Medium | Mac agent regression, several bypass paths |
+| Ingress and capabilities (7 to 10, 15) | M | Medium | Security-sensitive; patterns exist |
+| Web bind, backup (11, 12) | S | Low | Backup behaviour now confirmed |
+| Guide and template (13) | S | Low | Depends on the Telegram session finding |
+| **Total** | **L** | **Medium** | |
+
+## Carry into design
+1. Cover 2.6, 2.7, 4.6, 5.8, 5.9, 13.13, 13.14 in design traceability and tasks.
+2. Make the DB path resolver side-effect free; move directory creation to write-open (design, task 1.1).
+3. Replace `HF_HOME` and its volume path with the real model cache path; decide where OCR data lives.
+4. Keep the daemon alive with zero adapters while preserving the readiness texts.
+5. Drop the rekey step from the backup flow, or keep it as defensive code with that stated.
+6. Update the `busy_timeout` rationale (design, task 1.2).
+7. Remove the "message-events is being implemented in parallel" note in `tasks.md` unless that work has started.
+8. Extend `.dockerignore`.
+
+## Research Needed
+- Telegram: concurrent use of one session string on two hosts.
+- tesseract.js: behaviour when its cache directory is not writable, and whether a `cachePath` setting is enough.
+- Native module and model load smoke test on `linux/arm64` (1.2, 1.3).
+- signal-cli daemon image name and socket permissions between containers (carried over).
+- FTS rebuild duration on a production-size archive.
+
+## Open scope observation
+No requirement covers moving the existing Mac archive to the server, or how two independent archives (Mac-only sources on the Mac, network sources on the server) relate. The guide could describe copying a `khipu backup` file; media paths are absolute, so images would not follow without path handling.
