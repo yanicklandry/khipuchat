@@ -77,3 +77,33 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Which sync command defines "the same way"
+- Run: mx8llb29dyiy
+- Phase: validate-gap
+- Question: Requirements 1.1 and 1.3 refer to how sync commands load .env, but several per-platform sync scripts do not load it at all. Which behaviour is the reference?
+- Decision: The daemon (`khipu sync all`) is the reference: load .env from the run directory without override. The per-platform scripts and router that skip .env are noted in research.md and left unchanged.
+- Alternatives: mirror each platform script, hiding env-only Discord, email, Signal and Facebook accounts; widen the scope to fix those scripts
+- Impact: medium
+- Reversible: yes
+- Status: assumed
+
+## Daemon does not record sync times
+- Run: mx8llb29dyiy
+- Phase: validate-gap
+- Question: `khipu sync all` never records a sync time, so recorded times can be older than the archive. Should the scope or Requirement 2.1 change?
+- Decision: No change. Recorded time still wins and recording stays out of scope; flagged as a follow-up candidate.
+- Alternatives: add recording to the daemon in this spec; show the later of record and newest message
+- Impact: medium
+- Reversible: yes
+- Status: assumed
+
+## What read-only covers
+- Run: mx8llb29dyiy
+- Phase: validate-gap
+- Question: A read-only open of a WAL database can leave `-shm` and `-wal` files beside it. Is that compatible with Requirement 4.1?
+- Decision: Yes. The requirement covers archive content and structure, which stay unchanged.
+- Alternatives: open with an immutable flag, which is unsafe during a sync; read from a temporary copy
+- Impact: low
+- Reversible: yes
+- Status: assumed
