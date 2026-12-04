@@ -1,32 +1,15 @@
+import * as fs from 'fs'
 import * as path from 'path'
-import { initDb, getPlatformLastSyncedAt } from './db'
-import type { Platform } from './db'
+import * as dotenv from 'dotenv'
+import type { Platform } from './platforms/types'
+import { openArchiveReadOnly, ArchiveReadError } from './db-readonly'
 import type { ArchiveFreshnessReader } from './db-readonly'
 import { loadRegistry } from './account-registry'
 import type { AccountRegistry, RegistryError } from './account-registry'
 import { PLATFORMS } from './sync-all'
 
-initDb(path.join(__dirname, '..', 'khipuchat.db'))
-
-function formatTimestamp(ts: number | null): string {
-  if (ts === null) return 'never'
+function formatTimestamp(ts: number): string {
   return new Date(ts * 1000).toLocaleString()
-}
-
-export function printSyncStatus(
-  registry: AccountRegistry,
-  getLastSynced: (platform: Platform, account: string) => number | null,
-): void {
-  for (const platform of PLATFORMS) {
-    const accounts = registry.listAccounts(platform as Platform)
-    if (accounts.length === 0) continue
-
-    console.log(`\n${platform}:`)
-    for (const account of accounts) {
-      const ts = getLastSynced(platform as Platform, account)
-      console.log(`  ${account}: ${formatTimestamp(ts)}`)
-    }
-  }
 }
 
 export type Freshness =
@@ -102,8 +85,71 @@ export function describeConfigError(err: unknown): string {
   return 'invalid account configuration in khipu.config.json'
 }
 
+/** Copies the .env keys that env does not define. A missing or unreadable file counts as absent. */
+function loadEnvFile(envPath: string, env: NodeJS.ProcessEnv): void {
+  let text: string
+  try {
+    text = fs.readFileSync(envPath, 'utf8')
+  } catch {
+    return
+  }
+  for (const [key, value] of Object.entries(dotenv.parse(text))) {
+    if (!Object.prototype.hasOwnProperty.call(env, key)) env[key] = value
+  }
+}
+
+/** Renders every line from the archive before returning, so a failure leaves no partial listing. */
+function readSyncStatus(registry: AccountRegistry, dbPath: string, dbKey: string | undefined): string[] {
+  const reader = openArchiveReadOnly(dbPath, dbKey)
+  try {
+    return renderSyncStatus(registry, (platform, account) => resolveFreshness(reader, platform, account))
+  } finally {
+    reader.close()
+  }
+}
+
+export interface SyncStatusOptions {
+  cwd: string // run directory: .env and khipu.config.json
+  dbPath: string // archive path
+  env: NodeJS.ProcessEnv // mutated by .env loading (missing keys only)
+  out: (text: string) => void // stdout writer
+  err: (text: string) => void // stderr writer
+}
+
+/** Returns the exit code: 0 on a complete listing, 1 on a config or archive error. */
+export function runSyncStatus({ cwd, dbPath, env, out, err }: SyncStatusOptions): number {
+  const fail = (message: string): number => {
+    err(`khipu sync: ${message}\n`)
+    return 1
+  }
+  loadEnvFile(path.join(cwd, '.env'), env)
+
+  let registry: AccountRegistry
+  try {
+    registry = loadRegistry(path.join(cwd, 'khipu.config.json'), env)
+  } catch (error) {
+    return fail(describeConfigError(error))
+  }
+
+  let lines: string[]
+  try {
+    lines = readSyncStatus(registry, dbPath, env['DB_KEY'])
+  } catch (error) {
+    if (!(error instanceof ArchiveReadError)) throw error
+    return fail(`cannot read the archive at ${dbPath}: ${error.message}`)
+  }
+
+  if (lines.length > 0) out(`${lines.join('\n')}\n`)
+  return 0
+}
+
 if (require.main === module) {
-  const registry = loadRegistry()
-  printSyncStatus(registry, getPlatformLastSyncedAt)
-  process.exit(0)
+  const code = runSyncStatus({
+    cwd: process.cwd(),
+    dbPath: path.join(__dirname, '..', 'khipuchat.db'),
+    env: process.env,
+    out: (text) => process.stdout.write(text),
+    err: (text) => process.stderr.write(text),
+  })
+  process.exit(code)
 }
