@@ -17,7 +17,7 @@
   - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.5, 2.7_
   - _Boundary: DbPathResolver_
 
-- [ ] 1.2 Create the archive directory on write-open and wait on database locks
+- [x] 1.2 Create the archive directory on write-open and wait on database locks
   - Opening the archive for writing first creates the missing parent directory, and sets an explicit 5 second lock wait right after the encryption key is applied, with no other change to database initialization
   - Tests show that opening a path in a missing directory creates it, that the lock wait reads 5000 on an opened handle, and that while one connection holds a write transaction on a temporary file database and releases it within 5 seconds, a second connection opens and reads without a lock error; they pass
   - _Requirements: 2.4, 3.3_

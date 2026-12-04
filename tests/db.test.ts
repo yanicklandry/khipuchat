@@ -1,4 +1,9 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { spawn, type ChildProcess } from 'node:child_process'
+import * as fs from 'node:fs'
+import * as os from 'node:os'
+import * as path from 'node:path'
+import Database from 'better-sqlite3-multiple-ciphers'
 import {
   initDb,
   upsertChat,
@@ -834,4 +839,75 @@ describe('getMessageIdByExternalId', () => {
     expect(id2).not.toBeNull()
     expect(id1).not.toBe(id2)
   })
+})
+
+// ── Opening the archive file ──────────────────────────────────────────────────
+
+describe('initDb on a file archive', () => {
+  const holder = path.join(__dirname, 'fixtures', 'hold-write-lock.js')
+  let dir: string
+  let child: ChildProcess | null = null
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'khipu-initdb-'))
+    vi.stubEnv('DB_KEY', '')
+  })
+
+  afterEach(() => {
+    child?.kill()
+    child = null
+    vi.restoreAllMocks()
+    vi.unstubAllEnvs()
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('creates the missing parent directory', () => {
+    const dbPath = path.join(dir, 'missing', 'nested', 'archive.db')
+    initDb(dbPath).close()
+    expect(fs.existsSync(dbPath)).toBe(true)
+  })
+
+  it('has a 5 second lock wait on the opened handle', () => {
+    const db = initDb(path.join(dir, 'archive.db'))
+    expect(db.pragma('busy_timeout', { simple: true })).toBe(5000)
+    db.close()
+  })
+
+  it('sets the lock wait explicitly, right after the encryption key', () => {
+    vi.stubEnv('DB_KEY', 'test-key')
+    const pragma = vi.spyOn(Database.prototype, 'pragma')
+    initDb(path.join(dir, 'archive.db')).close()
+    expect(pragma.mock.calls.slice(0, 3).map(([source]) => source)).toEqual([
+      'key="test-key"',
+      'busy_timeout = 5000',
+      'journal_mode = WAL',
+    ])
+  })
+
+  it('opens and reads while another connection releases a write lock within 5 seconds', async () => {
+    const dbPath = path.join(dir, 'archive.db')
+    initDb(dbPath).close()
+
+    const holdMs = 1500
+    const writer = spawn(process.execPath, [holder, dbPath, String(holdMs)], {
+      stdio: ['ignore', 'pipe', 'inherit'],
+    })
+    child = writer
+    const exited = new Promise<number | null>((resolve) => writer.once('exit', resolve))
+    await new Promise<void>((resolve, reject) => {
+      writer.stdout!.once('data', () => resolve())
+      writer.once('error', reject)
+      writer.once('exit', (code) => reject(new Error(`lock holder exited early: ${code}`)))
+    })
+
+    const started = Date.now()
+    const db = initDb(dbPath)
+    const waitedMs = Date.now() - started
+
+    expect(db.prepare('SELECT name FROM chats').pluck().all()).toEqual(['held'])
+    // Proves the open really met the lock instead of running after its release
+    expect(waitedMs).toBeGreaterThan(holdMs / 2)
+    db.close()
+    expect(await exited).toBe(0)
+  }, 15_000)
 })

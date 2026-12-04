@@ -2,6 +2,7 @@ import Database from 'better-sqlite3-multiple-ciphers'
 import type { Platform } from './platforms/types'
 import { loadVecExtension, createVecSchema } from './vec-db'
 import { runMigrations, applyFtsSchema } from './db-migrations'
+import { ensureArchiveDir } from './db-path'
 
 export type { Platform }
 export type ChatType = 'user' | 'group' | 'channel' | 'private'
@@ -87,6 +88,7 @@ function db(): Database.Database {
 }
 
 export function initDb(path: string): Database.Database {
+  ensureArchiveDir(path)
   _db = new Database(path)
   const dbKey = process.env['DB_KEY']
   if (dbKey && path !== ':memory:') {
@@ -96,6 +98,7 @@ export function initDb(path: string): Database.Database {
       throw new Error('DB_KEY is set but the database could not be opened — key may be incorrect')
     }
   }
+  _db.pragma('busy_timeout = 5000')
   _db.pragma('journal_mode = WAL')
   _db.pragma('foreign_keys = ON')
   loadVecExtension(_db)
