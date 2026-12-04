@@ -230,7 +230,7 @@
   - _Boundary: DeploymentDocs_
 
 - [ ] 9. Validation
-- [ ] 9.1 Regression and parity check on the Mac
+- [x] 9.1 Regression and parity check on the Mac
   - Run the type check, the full test suite under Node 24, and the MCP stdio smoke test
   - Confirm with the real local configuration, without starting a sync, that the gate selects the same platforms as before this spec, refuses none, and that the daemon and MCP server resolve the same archive from a different working directory
   - All checks pass, the MCP smoke test lists all tools, and no platform is newly skipped on the Mac
@@ -273,3 +273,4 @@
 - 8.3: compose pins settings in YAML map form with merge keys (`<<: *khipu-env`); parse it accordingly. 8.5: upgrade with `docker compose up -d --build` (image tag khipuchat:local is reused otherwise), mention removing the orphaned db-data/hf-cache/media-data volumes, and secret files must be readable by uid 1000.
 - 8.4: the CI native check opens a database and loads sqlite-vec (a bare require loads no binary). The workflow has not run on GitHub yet.
 - Open follow-ups from 8.6: the README "Multi-account configuration" example does not match the registry loader; tech.md Docker and CI sections are stale; the signal-cli guidance is untested against a real daemon.
+- 9.1: passed (2670 tests, MCP smoke 8 tools, gate parity, same archive). The installed LaunchAgent on this Mac points at a nonexistent src/sync.ts (pre-existing; reinstall with khipu setup-sync is the user's call).
