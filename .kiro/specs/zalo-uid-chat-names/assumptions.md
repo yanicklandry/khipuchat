@@ -57,3 +57,33 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Checking the live archive during gap analysis
+- Run: mx8llb29dyiy
+- Phase: validate-gap
+- Question: May the gap analysis read the local archive to confirm the problem size?
+- Decision: Ran one read-only query returning only aggregate counts of Zalo chats and the names of indexed tables; no chat names, uids or message content were read.
+- Alternatives: rely on the brief's figure of 26
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Official Accounts cannot be identified from stored chats
+- Run: mx8llb29dyiy
+- Phase: validate-gap
+- Question: The archive has no Official Account flag. How should the Official Account exclusion be met?
+- Decision: Carry it to design as a research item; absent a reliable signal, treat stored private Zalo chats as direct messages, since the importer already filters Official Accounts out.
+- Alternatives: add an Official Account column; skip lookup for any chat that cannot be proven to be a person
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Suggested implementation approach
+- Run: mx8llb29dyiy
+- Phase: validate-gap
+- Question: Which implementation option should design start from?
+- Decision: Hybrid: lookup method on the Zalo client port, a new names module under src/platforms/zalo, one call from the sync run, and a small re-embed helper. Design may revise it.
+- Alternatives: extend sync.ts and client.ts only; move everything including the creation guard into a new module
+- Impact: low
+- Reversible: yes
+- Status: assumed
