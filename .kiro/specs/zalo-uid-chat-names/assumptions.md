@@ -197,3 +197,13 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Post-capture check for chats named by capture
+- Run: mx8llb29dyiy
+- Phase: impl
+- Question: The design compares the snapshot with uidNamedChatIds, which returns [] on a database error and would overcount. How should that be handled?
+- Decision: The post-capture check queries listChatsNamedByExternalId directly; on failure nothing is counted or re-embedded for capture-named chats and the failure is logged.
+- Alternatives: follow the design literally and risk overcounting; change uidNamedChatIds to signal failure
+- Impact: low
+- Reversible: yes
+- Status: assumed

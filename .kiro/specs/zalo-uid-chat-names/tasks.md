@@ -46,7 +46,7 @@
   - _Boundary: NameResolver_
   - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 3.1, 3.2, 3.3, 3.4, 3.5, 4.1, 6.1_
 
-- [ ] 3. Integration: wire into the Zalo sync
+- [x] 3. Integration: wire into the Zalo sync
 - [x] 3.1 Protect real names during live capture
   - First move the pure chat and message mapping out of the sync module unchanged, still exposing it from the sync module so the history importer and tests are unaffected
   - Apply the name choice rule to both chat writes: friend seeding and the first message of an unseen thread
@@ -56,7 +56,7 @@
   - _Depends: 2.1_
   - _Requirements: 2.1, 2.2_
 
-- [ ] 3.2 Run name resolution, re-indexing and reporting inside every sync
+- [x] 3.2 Run name resolution, re-indexing and reporting inside every sync
   - Note the uid-named chats before friend seeding; after the listener stops, count those capture itself named, then resolve the rest, guarded so the sync always completes
   - When the chat index is enabled, re-embed chats renamed by either route before the existing touched-chat embedding, logging each failed chat id while keeping its new name
   - Log the name report with the capture summary, with no names or uids in logs
@@ -84,3 +84,7 @@
   - Confirm the existing history importer tests for replacing a uid with a real name and keeping an existing name pass unchanged
   - Done when the new tests, the full test suite and the type check pass under Node 24
   - _Requirements: 2.3, 2.4, 4.1, 4.2, 4.3, 4.4, 6.1_
+
+## Implementation Notes
+- Capture-level name tests live in tests/zalo-capture-names.test.ts and tests/zalo-capture-resolution.test.ts (own fake clients), not in tests/zalo.test.ts; the post-capture step is in src/platforms/zalo/name-step.ts.
+- On a heavily loaded machine the full npm test shows timeouts in spawn/e2e files (mcp-spawn, khipu-e2e, sync-agent); rerun those files alone before treating them as regressions.

@@ -20,7 +20,8 @@ import {
   type ZaloThread,
 } from './client'
 import { mapChat, mapMessage } from './mapping'
-import { chooseChatName } from './names'
+import { chooseChatName, uidNamedChatIds, type NameResolutionOptions } from './names'
+import { runNameStep } from './name-step'
 
 export { mapChat, mapMessage }
 
@@ -46,7 +47,10 @@ async function captureSession(
   account: string,
   windowMs: number,
   sinceSec: number | null,
+  names?: NameResolutionOptions,
 ): Promise<void> {
+  // Noted before any chat write, so chats named by capture itself can be counted.
+  const uidNamedBefore = uidNamedChatIds(account)
   const friends = await client.getFriends().catch(() => [] as ZaloThread[])
   const chatIdByThread = new Map<string, number>()
   for (const t of friends) {
@@ -83,6 +87,9 @@ async function captureSession(
   await delay(windowMs)
   await client.stop()
 
+  // Before the embedding below, so a new chat is never indexed under its uid.
+  const nameReport = await runNameStep(client, account, uidNamedBefore, names)
+
   for (const chatId of touched) {
     if (isIndexed('messages')) await embedNewMessages([chatId])
     if (isIndexed('chats')) await embedNewChats([chatId])
@@ -93,14 +100,16 @@ async function captureSession(
     `[zalo] Capture complete (${mode}): ${friends.length} DM chats seeded, ${inserted} messages captured. ` +
       'Note: Zalo capture is LIVE + best-effort recent-window replay only, NOT a full historical export.',
   )
+  if (nameReport !== null) console.log(nameReport)
 }
 
 export async function runBackfillImpl(
   client: ZaloClient,
   account = 'default',
   windowMs: number = defaultWindowMs(),
+  names?: NameResolutionOptions,
 ): Promise<void> {
-  await captureSession(client, account, windowMs, null)
+  await captureSession(client, account, windowMs, null, names)
 }
 
 export async function runIncrementalImpl(
@@ -108,8 +117,9 @@ export async function runIncrementalImpl(
   since: Date,
   account = 'default',
   windowMs: number = defaultWindowMs(),
+  names?: NameResolutionOptions,
 ): Promise<void> {
-  await captureSession(client, account, windowMs, Math.floor(since.getTime() / 1000))
+  await captureSession(client, account, windowMs, Math.floor(since.getTime() / 1000), names)
 }
 
 // ── Adapter ──────────────────────────────────────────────────────────────────────
