@@ -1,6 +1,6 @@
 # Implementation Plan
 
-- [ ] 1. Ignore empty entries in client tool allowlists
+- [x] 1. Ignore empty entries in client tool allowlists
   - Write the failing configuration and startup tests first and see them fail, then drop entries that are blank after trimming, wherever they appear; run under Node 24
   - The empty-allowlist check now means "no entry left"; error kinds, messages and check order stay as they are
   - Accepted: trailing, leading, doubled and whitespace-only entries yield the same tool set and tool count as the clean list

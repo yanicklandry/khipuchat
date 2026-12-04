@@ -101,6 +101,20 @@ describe('runRemoteMcp: configuration errors', () => {
     expect(output).not.toContain(shortToken)
   })
 
+  it('resolves 1, naming the setting, when an allowlist is only commas', async () => {
+    const lines: string[] = []
+    const code = await runRemoteMcp({
+      env: { ...BASE_ENV, MCP_TOOLS_BOT: ',' },
+      dbPath: ':memory:',
+      signals: new EventEmitter(),
+      log: (l) => lines.push(l),
+    })
+    expect(code).toBe(1)
+    const output = lines.join('\n')
+    expect(output).toContain('MCP_TOOLS_BOT')
+    expect(output).toContain('lists no tools')
+  })
+
   it('resolves 1 for an invalid port', async () => {
     const lines: string[] = []
     const code = await runRemoteMcp({
@@ -146,6 +160,11 @@ describe('runRemoteMcp: listening', () => {
     expect(output).not.toContain(MUSE_TOKEN)
     expect(output).not.toContain(BOT_TOKEN)
     expect(output).not.toMatch(/TLS/)
+  })
+
+  it('starts with a trailing comma in an allowlist and reports the same tool count as the clean list', async () => {
+    const r = await start({ ...BASE_ENV, MCP_TOOLS_BOT: 'list_chats,search_messages,' })
+    expect(r.lines).toContain(`client=bot tools=2/${TOTAL}`)
   })
 
   it('serves the app on the configured address with the archive opened', async () => {

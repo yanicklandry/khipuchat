@@ -129,7 +129,8 @@ function parseAllowlists(env: NodeJS.ProcessEnv, keys: readonly string[]): Map<s
   for (const setting of keys) {
     const value = env[setting]
     if (!setting.startsWith(TOOLS_PREFIX) || value === undefined) continue
-    result.set(setting.slice(TOOLS_PREFIX.length), { setting, tools: value.split(',').map((t) => t.trim()) })
+    const tools = value.split(',').map((t) => t.trim()).filter((t) => t !== '')
+    result.set(setting.slice(TOOLS_PREFIX.length), { setting, tools })
   }
   return result
 }
@@ -141,7 +142,7 @@ function validateAllowlists(
 ): RemoteMcpConfigError | undefined {
   const lists = [...allowlists.values()]
   for (const { setting, tools } of lists) {
-    if (tools.every((t) => t === '')) return { kind: 'empty-allowlist', setting }
+    if (tools.length === 0) return { kind: 'empty-allowlist', setting }
   }
   const known = new Set(knownTools)
   for (const { setting, tools } of lists) {

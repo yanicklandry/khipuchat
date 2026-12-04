@@ -225,6 +225,55 @@ describe('parseRemoteMcpConfig: allowlists (4.1, 4.2)', () => {
   })
 })
 
+describe('parseRemoteMcpConfig: blank allowlist entries (followups 1.1 to 1.6)', () => {
+  const CLEAN = 'list_chats,search_messages'
+  const muse = (value: string) => ok({ MCP_TOKEN_MUSE: TOKEN_A, MCP_TOOLS_MUSE: value }).clients[0]
+
+  it.each([
+    ['list_chats,search_messages,'],
+    [',list_chats,search_messages'],
+    ['list_chats,,search_messages'],
+    ['list_chats, ,search_messages'],
+    [' , list_chats , , search_messages , '],
+  ])('ignores blank entries in %j: same tools and count as the clean list (1.1, 1.2, 1.3)', (value) => {
+    const client = muse(value)
+    const clean = muse(CLEAN)
+    expect(client.allowlisted).toBe(true)
+    expect([...client.tools].sort()).toEqual(['list_chats', 'search_messages'])
+    expect([...client.tools].sort()).toEqual([...clean.tools].sort())
+    expect(client.tools.size).toBe(clean.tools.size)
+  })
+
+  it.each([[''], [' '], [','], [',,'], [' , , ']])('empty-allowlist when %j names no tool (1.4)', (value) => {
+    expect(err({ MCP_TOKEN_MUSE: TOKEN_A, MCP_TOOLS_MUSE: value })).toEqual({
+      kind: 'empty-allowlist',
+      setting: 'MCP_TOOLS_MUSE',
+    })
+  })
+
+  it('names an unknown tool among blank entries (1.5)', () => {
+    expect(err({ MCP_TOKEN_MUSE: TOKEN_A, MCP_TOOLS_MUSE: ',list_chats,,drop_db,' })).toEqual({
+      kind: 'unknown-tool',
+      setting: 'MCP_TOOLS_MUSE',
+      tool: 'drop_db',
+    })
+  })
+
+  it('allowlist-without-token for a named list with blanks and no token (1.6)', () => {
+    expect(err({ MCP_TOKEN_MUSE: TOKEN_A, MCP_TOOLS_BOT: 'list_chats,' })).toEqual({
+      kind: 'allowlist-without-token',
+      setting: 'MCP_TOOLS_BOT',
+    })
+  })
+
+  it('empty-allowlist for a blank-only list with no token (1.4, 1.6)', () => {
+    expect(err({ MCP_TOKEN_MUSE: TOKEN_A, MCP_TOOLS_BOT: ',' })).toEqual({
+      kind: 'empty-allowlist',
+      setting: 'MCP_TOOLS_BOT',
+    })
+  })
+})
+
 describe('formatConfigError', () => {
   const errors: RemoteMcpConfigError[] = [
     { kind: 'no-clients' },
