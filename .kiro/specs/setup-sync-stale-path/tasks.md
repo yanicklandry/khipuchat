@@ -65,7 +65,7 @@ All test runs use Node 24. Implementation tasks (1 to 4.1) must not touch the re
   - _Requirements: 1.1, 1.2, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 4.1, 4.3, 5.1, 5.4_
 
 - [ ] 3. Integration: installer and user-facing surfaces
-- [ ] 3.1 Replace the installer's checks and replacement steps
+- [x] 3.1 Replace the installer's checks and replacement steps
   - Run all preconditions before any change, detect a broken existing agent, unload it and wait until gone, archive an oversized log, write the definition atomically with safe permissions, enable and register it
   - Each failing step ends with a failed result naming the stage
   - Observable: tests with a temporary home and fake service manager show a refusal changing nothing, unload before register, no register when the old job stays or the archive fails, and the broken targets recorded
