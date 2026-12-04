@@ -1,25 +1,17 @@
 {
-  "specName": "zalo-history-probe-window",
-  "completedPhases": [
-    "steering",
-    "discovery",
-    "init",
-    "requirements",
-    "validate-gap",
-    "design",
-    "validate-design",
-    "tasks"
-  ],
+  "specName": "remote-mcp-followups",
+  "completedPhases": [],
   "done": false,
   "run": {
     "runId": "mx8llb29dyiy",
     "pid": 19803,
     "startedAt": "2026-12-04T06:23:42.780Z",
-    "heartbeatAt": "2026-12-04T14:02:49.593Z",
+    "heartbeatAt": "2026-12-04T14:29:24.089Z",
     "exit": null,
-    "spec": "zalo-history-probe-window",
-    "phase": "impl",
-    "phaseStartedAt": "2026-12-04T14:02:49.593Z"
+    "spec": "remote-mcp-followups",
+    "phase": "steering",
+    "phaseStartedAt": "2026-12-04T14:29:24.089Z",
+    "parked": true
   },
   "completedQueueSpecs": [
     "platform-abstraction",
@@ -44,7 +36,8 @@
     "setup-wizard",
     "facebook-messenger",
     "sync-status-env-accounts",
-    "zalo-uid-chat-names"
+    "zalo-uid-chat-names",
+    "zalo-history-probe-window"
   ],
   "briefPath": ".kiro/brief.md",
   "checkpoints": {
@@ -57,6 +50,17 @@
       "design",
       "validate-design",
       "tasks"
+    ],
+    "zalo-history-probe-window": [
+      "steering",
+      "discovery",
+      "init",
+      "requirements",
+      "validate-gap",
+      "design",
+      "validate-design",
+      "tasks",
+      "impl"
     ]
   }
 }

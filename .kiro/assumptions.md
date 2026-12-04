@@ -68,3 +68,13 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Fifth steering sync scope
+- Run: mx8llb29dyiy
+- Phase: steering
+- Question: Steering was synced four times earlier in this run; what should this pass cover?
+- Decision: Only the zalo-history-probe-window changes: the external app wait pattern in structure.md, the Zalo PC store wait (marked unverified on a real app) in tech.md, and a roadmap status note. product.md unchanged. Edits left uncommitted for tukuy.
+- Alternatives: full re-analysis of the codebase; no changes
+- Impact: low
+- Reversible: yes
+- Status: assumed

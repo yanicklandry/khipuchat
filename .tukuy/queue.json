@@ -4,7 +4,6 @@
   ],
   "ready": [
     "khipu-doctor",
-    "remote-mcp-followups",
     "cloud-deployment",
     "message-events",
     "llm-provider",
@@ -15,7 +14,8 @@
     "action-runner"
   ],
   "in-progress": [
-    "zalo-history-probe-window"
+    "zalo-history-probe-window",
+    "remote-mcp-followups"
   ],
   "done": [
     "platform-abstraction",

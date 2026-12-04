@@ -21,6 +21,7 @@ Flat top-level `src/` with platform adapters isolated under `src/platforms/<name
 **Alternate backends**: one platform may offer several factories behind a selector (`signal/backend.ts`, `SIGNAL_BACKEND`); both emit the same `platform` value so query surfaces do not change
 **One-shot importers**: history recovery that is not continuous sync lives in a subdirectory (`zalo/history/`), runs via `khipu import <target>`, and is not a `PlatformAdapter`
 **Client port and pure modules** (see `zalo/`): an unofficial library sits behind a narrow, mockable interface in `client.ts`; response parsing and row mapping are pure modules (`user-info.ts`, `mapping.ts`) so tests never load the library
+**Waiting on an external app** (see `zalo/history/`): the generic bounded wait (time, pacing, progress, abort) is separate from the pure readiness check and its classification (`ready-wait.ts`, `store-probe.ts`). A readiness check only observes and must not change the other app's state. "Not ready in time" and "unrecognised version" are different errors with different messages
 **Best-effort enrichment**: extra work on synced data (e.g. Zalo name lookup, `name-step.ts`) runs inside the sync, never fails it, paces its requests, and logs counts and local ids only (no uids or names)
 **Chat names**: `upsertChat` overwrites `name`, so an adapter must not pass a placeholder (bare ID) or the user's own sender name over a stored real name (see `chooseChatName` in `zalo/names.ts`)
 **Example**: `src/platforms/telegram/sync.ts`, `src/platforms/discord/sync.ts`
@@ -124,4 +125,4 @@ Flat top-level `src/` with platform adapters isolated under `src/platforms/<name
 - MCP is the query reference implementation: new filter/search capabilities land first as a handler in `src/query-handlers.ts` plus its definition in `src/tool-registry.ts` (`mcp.ts` re-exports handlers for the web routes)
 - 200-line file limit: if a file grows past this, extract a helper module
 
-_updated_at: 2026-12-04 (sync: tool registry, ask, remote-mcp, zalo history, sync entry pattern, Facebook/Zalo; sync-agent; read-only status; adapter client port, enrichment and chat name patterns)_
+_updated_at: 2026-12-04 (sync: tool registry, ask, remote-mcp, zalo history, sync entry pattern, Facebook/Zalo; sync-agent; read-only status; adapter client port, enrichment and chat name patterns; external app wait pattern)_

@@ -18,5 +18,8 @@
       "approved": true
     }
   },
-  "ready_for_implementation": true
+  "ready_for_implementation": true,
+  "implementation": {
+    "validation_decision": "MANUAL_VERIFY_REQUIRED"
+  }
 }

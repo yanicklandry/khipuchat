@@ -247,3 +247,13 @@
 - Impact: medium
 - Reversible: yes
 - Status: assumed
+
+## Validate-impl verdict and extra simulated check
+- Run: mx8llb29dyiy
+- Phase: validate-impl
+- Question: Task 4 (real Zalo PC) is still open. What verdict, may a simulated end-to-end check stand in for it, and should the small cosmetic finding be fixed?
+- Decision: MANUAL_VERIFY_REQUIRED. Ran a temporary real-timer script outside the repo (real CDP client, store reader and importer against the webpack 4 fixture) as added integration evidence only; it does not replace task 4. Zalo PC was not launched. No code changed. Noted, not fixed: a hung final check can print a progress line with a time above the 180 s maximum.
+- Alternatives: GO on automated evidence; run the real-app check unattended; cap the progress line at the maximum
+- Impact: medium
+- Reversible: yes
+- Status: assumed
