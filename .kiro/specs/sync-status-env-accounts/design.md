@@ -261,7 +261,11 @@ export function renderSyncStatus(
   getFreshness: (platform: Platform, account: string) => Freshness,
 ): string[]
 
-/** Value-free description of a registry load failure. */
+/**
+ * Value-free description of a registry load failure. A `missing_env` "variable" is the
+ * config value minus its leading `$`, so it may be a literal secret: name it only when it
+ * matches /^[A-Z_][A-Z0-9_]*$/.
+ */
 export function describeConfigError(err: unknown): string
 
 export interface SyncStatusOptions {
@@ -276,7 +280,7 @@ export interface SyncStatusOptions {
 export function runSyncStatus(options: SyncStatusOptions): number
 ```
 - Preconditions: none beyond valid paths.
-- Postconditions: exit 0 writes exactly the rendered lines joined with `\n` plus a final `\n` to `out` and nothing to `err`; exit 1 writes one line to `err` and nothing to `out`.
+- Postconditions: exit 0 writes exactly the rendered lines joined with `\n` plus a final `\n` to `out` (nothing at all when there are no lines, as today) and nothing to `err`; exit 1 writes one line to `err` and nothing to `out`.
 - Invariants: output bytes for recorded and "never" lines equal today's (`\n<platform>:` heading, `  <account>: <value>` line); times use `new Date(at * 1000).toLocaleString()` for both kinds.
 
 **Implementation Notes**
@@ -303,7 +307,9 @@ Fail before output with one line on stderr, prefixed `khipu sync: `, and exit 1.
 
 | Situation | Message (after the prefix) | Exit |
 |-----------|----------------------------|------|
-| Registry error with `kind` (missing variable, duplicate or empty name) | the registry message as is (names only) | 1 |
+| Registry `duplicate_name` or `empty_name` | the registry message as is (names only) | 1 |
+| Registry `missing_env`, variable matches `^[A-Z_][A-Z0-9_]*$` | the registry message as is | 1 |
+| Registry `missing_env`, any other variable text (may be a literal secret starting with `$`) | `a "$" value for account "<account>" on platform "<platform>" does not name a set variable` | 1 |
 | `khipu.config.json` not valid JSON | `khipu.config.json is not valid JSON` | 1 |
 | `khipu.config.json` unreadable | `cannot read khipu.config.json (<error code>)` | 1 |
 | Other config failure | `invalid account configuration in khipu.config.json` | 1 |
@@ -325,6 +331,8 @@ None beyond the exit code and stderr line; the command is interactive and short-
 - `formatFreshness` and `renderSyncStatus`: recorded and "never" lines are byte-identical to the current format; the fallback line is `  <account>: <time> (newest message, no sync recorded)`; recorded and fallback times use the same formatter (2.3, 2.6, 3.2, 3.3).
 - `renderSyncStatus` keeps `PLATFORMS` order, omits platforms without accounts, and prints one line per account (1.5, 3.1).
 - `describeConfigError`: a `SyntaxError` whose text contains a fake secret yields a message without it; a registry `duplicate_name` error is passed through (1.7, 3.5).
+- `describeConfigError` on real `loadRegistry` errors: `$SLACK_USER_TOKEN` unset names the variable; a literal value such as `$FAKEsecretValue` yields a message without `FAKEsecretValue` (1.7, 3.5).
+- A registry with no accounts makes `runSyncStatus` write nothing to `out` (3.1).
 
 ### Integration Tests (`tests/db-readonly.test.ts`, temporary files)
 - Reader on an archive built with the real schema: per `(platform, account)` values only, a sibling account's messages are ignored (2.5).
@@ -344,7 +352,7 @@ None beyond the exit code and stderr line; the command is interactive and short-
 
 ### E2E (`tests/khipu-e2e.test.ts`)
 - `khipu sync` exits 0 with empty stderr.
-- The status script spawned with a temporary working directory holding a `.env` with a fake `TELEGRAM_API_ID` lists `telegram:` (1.1, end to end through the real entrypoint).
+- The status script spawned with a temporary working directory holding a `.env` with a fake `TELEGRAM_API_ID` lists `telegram:` (1.1, end to end through the real entrypoint). The child environment has every `TELEGRAM_*` key removed: other tests and the developer shell can leave them in `process.env`, which would let the case pass without `.env` loading.
 
 ## Security Considerations
 - Credentials live in `.env`, `khipu.config.json` and `DB_KEY`; no message path prints them (3.5).

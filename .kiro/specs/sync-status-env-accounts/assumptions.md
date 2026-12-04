@@ -187,3 +187,43 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Missing-variable errors can echo a literal secret
+- Run: mx8llb29dyiy
+- Phase: validate-design
+- Question: A config value starting with `$` is treated as a variable name, so passing the registry's missing-variable message through can print a literal secret (Requirement 3.5). How should the status command report it?
+- Decision: Updated design.md: pass the message through only when the variable matches `^[A-Z_][A-Z0-9_]*$`; otherwise name only platform and account. A literal secret that is itself all upper case would still print; accepted. `account-registry.ts` is unchanged, so the sync commands keep printing the full message (follow-up candidate).
+- Alternatives: never print the variable name; keep the pass-through; change the message in account-registry.ts
+- Impact: medium
+- Reversible: yes
+- Status: assumed
+
+## Output when no account is listed
+- Run: mx8llb29dyiy
+- Phase: validate-design
+- Question: With a config file that yields no supported account, the designed "lines plus final newline" rule prints a blank line where today nothing is printed. Which wins?
+- Decision: Updated design.md: write nothing when there are no lines, as today.
+- Alternatives: print the single blank line; print an explanatory message
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## E2E env isolation
+- Run: mx8llb29dyiy
+- Phase: validate-design
+- Question: The spawned `.env` test inherits `process.env`, which may already hold Telegram variables. Tighten the test design?
+- Decision: Updated design.md: remove every `TELEGRAM_*` key from the child environment.
+- Alternatives: leave the test as designed; spawn with an empty environment
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Design review outcome
+- Run: mx8llb29dyiy
+- Phase: validate-design
+- Question: Apply the review's suggested improvements and give GO, or send the design back?
+- Decision: GO with the three small fixes above applied directly to design.md. Approval flags in spec.json left as they are for the tasks phase.
+- Alternatives: NO-GO and regenerate the design; GO without editing the design
+- Impact: low
+- Reversible: yes
+- Status: assumed
