@@ -5,8 +5,10 @@ import * as path from 'node:path'
 import {
   DbPathError,
   DEFAULT_DB_PATH,
+  KNOWN_DATA_FILES,
   PROJECT_ROOT,
   ensureArchiveDir,
+  resolveDataFile,
   resolveDbPath,
 } from '../src/db-path'
 
@@ -17,10 +19,18 @@ const projectEnvFile = vi.hoisted(() => ({
   paths: [] as string[],
 }))
 const mkdirCalls = vi.hoisted((): string[] => [])
+const accessedPaths = vi.hoisted((): string[] => [])
 
 vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs')>()
+  const recording =
+    (fn: unknown) =>
+    (file: unknown, ...rest: unknown[]): unknown => {
+      accessedPaths.push(String(file))
+      return (fn as (...args: unknown[]) => unknown)(file, ...rest)
+    }
   const readFileSync = (file: unknown, ...rest: unknown[]): unknown => {
+    accessedPaths.push(String(file))
     if (!String(file).endsWith('/.env')) {
       return (actual.readFileSync as (...args: unknown[]) => unknown)(file, ...rest)
     }
@@ -31,7 +41,17 @@ vi.mock('node:fs', async (importOriginal) => {
     mkdirCalls.push(dir)
     return actual.mkdirSync(dir, options)
   }
-  return { ...actual, readFileSync, mkdirSync }
+  return {
+    ...actual,
+    readFileSync,
+    mkdirSync,
+    statSync: recording(actual.statSync),
+    lstatSync: recording(actual.lstatSync),
+    existsSync: recording(actual.existsSync),
+    accessSync: recording(actual.accessSync),
+    openSync: recording(actual.openSync),
+    writeFileSync: recording(actual.writeFileSync),
+  }
 })
 
 const noProjectEnv = (): null => null
@@ -217,5 +237,104 @@ describe('ensureArchiveDir', () => {
     mkdirCalls.length = 0
     ensureArchiveDir(':memory:')
     expect(mkdirCalls).toEqual([])
+  })
+})
+
+describe('resolveDataFile', () => {
+  const NAME = 'khipu.triage.json'
+  const SETTING = 'KHIPU_TRIAGE_CONFIG'
+
+  // resolveDataFile has no project .env seam, so the stand-in file is emptied.
+  beforeEach(() => {
+    projectEnvFile.read = () => ''
+  })
+
+  const resolve = (env: NodeJS.ProcessEnv, cwd: string = tmp): string =>
+    resolveDataFile(NAME, SETTING, { env, cwd })
+
+  it('uses an absolute dedicated setting as is, over the archive location', () => {
+    const target = path.join(tmp, 'elsewhere', 'rules.json')
+    const env = { [SETTING]: target, KHIPU_DB_PATH: '/data/khipuchat.db' }
+    expect(resolve(env)).toBe(target)
+  })
+
+  it('resolves a relative dedicated setting against the working directory', () => {
+    expect(resolve({ [SETTING]: 'conf/rules.json' })).toBe(path.join(tmp, 'conf', 'rules.json'))
+  })
+
+  it('does not consult the archive location when the dedicated setting is provided', () => {
+    // tmp as KHIPU_DB_PATH is a directory, which resolving the archive would refuse
+    expect(resolve({ [SETTING]: '/rules.json', KHIPU_DB_PATH: tmp })).toBe('/rules.json')
+  })
+
+  it('defaults to the directory of an overridden archive, also when the setting is empty', () => {
+    const env = { KHIPU_DB_PATH: path.join(tmp, 'data', 'archive.db'), [SETTING]: '' }
+    expect(resolve(env)).toBe(path.join(tmp, 'data', NAME))
+  })
+
+  it('follows an archive location set only in the project-root .env', () => {
+    projectEnvFile.read = () => 'KHIPU_DB_PATH=/from/root-env/archive.db\n'
+    expect(resolve({})).toBe(path.join('/from/root-env', NAME))
+  })
+
+  it('defaults to the project root from any working directory', () => {
+    const expected = path.join(PROJECT_ROOT, NAME)
+    expect(resolve({}, tmp)).toBe(expected)
+    expect(resolve({}, os.homedir())).toBe(expected)
+  })
+
+  it('defaults the env and working directory to those of the process', () => {
+    vi.stubEnv(SETTING, 'relative.json')
+    try {
+      expect(resolveDataFile(NAME, SETTING)).toBe(path.join(process.cwd(), 'relative.json'))
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('falls back to the default archive directory for an in-memory archive', () => {
+    expect(resolve({ KHIPU_DB_PATH: ':memory:' })).toBe(path.join(path.dirname(DEFAULT_DB_PATH), NAME))
+  })
+
+  it('propagates the directory error of the archive location', () => {
+    expect(() => resolve({ KHIPU_DB_PATH: tmp })).toThrow(DbPathError)
+  })
+
+  it.each(['sub/rules.json', '../rules.json', '/etc/rules.json', 'sub\\rules.json', '.', '..', ''])(
+    'rejects the name %j, with or without the dedicated setting',
+    (name) => {
+      for (const env of [{}, { [SETTING]: '/rules.json' }]) {
+        expect(() => resolveDataFile(name, SETTING, { env, cwd: tmp })).toThrow(TypeError)
+      }
+    },
+  )
+
+  it('never creates, reads, or inspects the data file', () => {
+    const byDefault = path.join(tmp, 'missing', NAME)
+    const bySetting = path.join(tmp, 'other', 'rules.json')
+    accessedPaths.length = 0
+    mkdirCalls.length = 0
+
+    expect(resolve({ KHIPU_DB_PATH: path.join(tmp, 'missing', 'archive.db') })).toBe(byDefault)
+    expect(resolve({ [SETTING]: bySetting })).toBe(bySetting)
+
+    expect(accessedPaths).not.toContain(byDefault)
+    expect(accessedPaths).not.toContain(bySetting)
+    expect(mkdirCalls).toEqual([])
+    expect(fs.readdirSync(tmp)).toEqual([])
+  })
+
+  it('returns an invalid data file location without judging it', () => {
+    expect(resolve({ [SETTING]: tmp })).toBe(tmp)
+  })
+})
+
+describe('KNOWN_DATA_FILES', () => {
+  it('lists the three data files with their setting and owner, and not the account registry', () => {
+    expect(KNOWN_DATA_FILES).toEqual([
+      { name: 'khipu.triage.json', envVar: 'KHIPU_TRIAGE_CONFIG', owner: 'triage-agent' },
+      { name: 'khipu.notify.json', envVar: 'KHIPU_NOTIFY_CONFIG', owner: 'notifier' },
+      { name: 'khipu.actions.json', envVar: 'KHIPU_ACTIONS_CONFIG', owner: 'action-runner' },
+    ])
   })
 })

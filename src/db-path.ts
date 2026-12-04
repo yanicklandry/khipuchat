@@ -2,8 +2,9 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import * as dotenv from 'dotenv'
 
-// The one place that decides where the archive file lives. Resolving is free of
-// side effects: only the writer step, ensureArchiveDir, creates anything.
+// The one place that decides where the archive file, and the feature data files
+// next to it, live. Resolving is free of side effects: only the writer step,
+// ensureArchiveDir, creates anything.
 
 const SETTING = 'KHIPU_DB_PATH'
 const DB_FILE_NAME = 'khipuchat.db'
@@ -66,4 +67,44 @@ export function resolveDbPath(opts: ResolveDbPathOptions = {}): string {
 export function ensureArchiveDir(dbPath: string): void {
   if (dbPath === IN_MEMORY) return
   fs.mkdirSync(path.dirname(dbPath), { recursive: true })
+}
+
+export interface ResolveDataFileOptions {
+  readonly env?: NodeJS.ProcessEnv
+  readonly cwd?: string
+}
+
+/**
+ * Feature data files and the setting that overrides each location. Owners pass
+ * their own pair to resolveDataFile. The account registry (khipu.config.json)
+ * is not one of them: it keeps its own location rules.
+ */
+export const KNOWN_DATA_FILES: readonly {
+  readonly name: string
+  readonly envVar: string
+  readonly owner: string
+}[] = [
+  { name: 'khipu.triage.json', envVar: 'KHIPU_TRIAGE_CONFIG', owner: 'triage-agent' },
+  { name: 'khipu.notify.json', envVar: 'KHIPU_NOTIFY_CONFIG', owner: 'notifier' },
+  { name: 'khipu.actions.json', envVar: 'KHIPU_ACTIONS_CONFIG', owner: 'action-runner' },
+]
+
+function isBareFileName(name: string): boolean {
+  return !['', '.', '..'].includes(name) && !/[/\\]/.test(name)
+}
+
+/**
+ * Returns where a feature data file lives: its setting when provided, otherwise
+ * next to the archive. Never touches the data file itself. Throws TypeError for
+ * a name that is not a bare file name, and DbPathError from resolveDbPath.
+ */
+export function resolveDataFile(name: string, envVar: string, opts: ResolveDataFileOptions = {}): string {
+  const { env = process.env, cwd = process.cwd() } = opts
+  if (!isBareFileName(name)) {
+    throw new TypeError(`data file name "${name}" must be a file name without a directory`)
+  }
+  const configured = env[envVar]
+  if (configured) return path.resolve(cwd, configured)
+  const dbPath = resolveDbPath({ env, cwd })
+  return path.join(path.dirname(dbPath === IN_MEMORY ? DEFAULT_DB_PATH : dbPath), name)
 }

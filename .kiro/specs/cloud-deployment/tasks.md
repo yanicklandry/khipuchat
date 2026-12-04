@@ -39,7 +39,7 @@
   - _Requirements: 6.1, 6.2, 6.3, 6.4, 6.6, 6.7_
   - _Boundary: SecretFileLoader_
 
-- [ ] 1.5 Resolve feature data file locations next to the archive
+- [x] 1.5 Resolve feature data file locations next to the archive
   - Add the data file resolver beside the archive resolver: the dedicated setting wins (absolute as is, relative against the working directory), otherwise the file name in the directory of the resolved archive; an in-memory archive falls back to the default archive directory; names containing a path separator, or equal to `.` or `..`, are rejected; the file itself is never created, read, or inspected
   - Export the recognized data files and their settings (`khipu.triage.json` / `KHIPU_TRIAGE_CONFIG`, `khipu.notify.json` / `KHIPU_NOTIFY_CONFIG`, `khipu.actions.json` / `KHIPU_ACTIONS_CONFIG`) with their owning spec; the account registry file is not included
   - Unit tests cover setting precedence (absolute and relative), the default next to an overridden archive, the default from a different working directory, the in-memory fallback, separator rejection, and that no file is created, and they pass
@@ -250,3 +250,4 @@
 - resolveSecretFiles keeps the consumed `<NAME>_FILE` keys in the returned env; the command router (task 7) must strip them before spawning, or a child reports a false conflict. Empty secret files are an error (kind "empty").
 - startupWarnings and logStartupWarnings throw DeploymentConfigError on an unknown profile: entrypoints print one line and exit 1.
 - Entrypoints that load a cwd `.env` through dotenv make its KHIPU_DB_PATH count as a process value (relevant to 2.1/2.2 and requirement 2.7).
+- Dedicated data file settings (KHIPU_TRIAGE_CONFIG etc.) are read from the process env only, not the project .env: mention in the deployment guide (8.6).
