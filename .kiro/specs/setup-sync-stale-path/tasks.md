@@ -8,7 +8,7 @@ All test runs use Node 24. Implementation tasks (1 to 4.1) must not touch the re
   - _Boundary: Settings_
   - _Requirements: 1.2, 1.3, 3.2, 3.3, 4.2, 5.1_
 
-- [ ] 2. Core: agent building blocks
+- [x] 2. Core: agent building blocks
 - [x] 2.1 (P) Decide restart, give-up or stop from daemon lifecycle events
   - A run shorter than 60 s or a failed launch counts as a startup failure; the fifth consecutive one gives up
   - A run of 60 s or more resets the count; every restart waits 10 s; a requested stop never counts
@@ -64,7 +64,7 @@ All test runs use Node 24. Implementation tasks (1 to 4.1) must not touch the re
   - _Depends: 2.1, 2.2_
   - _Requirements: 1.1, 1.2, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 4.1, 4.3, 5.1, 5.4_
 
-- [ ] 3. Integration: installer and user-facing surfaces
+- [x] 3. Integration: installer and user-facing surfaces
 - [x] 3.1 Replace the installer's checks and replacement steps
   - Run all preconditions before any change, detect a broken existing agent, unload it and wait until gone, archive an oversized log, write the definition atomically with safe permissions, enable and register it
   - Each failing step ends with a failed result naming the stage
@@ -87,7 +87,7 @@ All test runs use Node 24. Implementation tasks (1 to 4.1) must not touch the re
   - _Boundary: CLI router_
   - _Requirements: 2.4_
 
-- [ ] 3.4 (P) Document the background sync agent
+- [x] 3.4 (P) Document the background sync agent
   - Rewrite the README install section as specified in the design: what is installed, restart and log limits, status check, broken-agent symptoms and repair, reinstall after Node upgrade or project move, QR login and Full Disk Access cautions
   - Observable: the README section covers every listed item and matches the implemented messages and limits
   - _Boundary: README section_
@@ -118,3 +118,4 @@ All test runs use Node 24. Implementation tasks (1 to 4.1) must not touch the re
 - 2.5: the installer must decide the unload result from `waitUntilGone`, not from the `bootout` exit status (the runner's 30 s timeout is shorter than the 40 s stop timeout). `getJob()` returns `{pid:null}` (still loaded) for any failure other than "not found".
 - 2.7: supervisor Sync log lines the installer can match: `[sync-agent] cannot start daemon: <error>` (spawn failure) and `[sync-agent] daemon exited code <c> signal <s> after <n> s`. The final rotation runs before the give-up line, so the error above it may be in `khipuchat-sync.log.1` (mention in README).
 - 3.2: the match strings are `READY_MARKERS` and `FAILURE_MARKERS` in `src/setup-sync.ts` (not exported). A `post-check` failure leaves the new agent registered, so it may still be running; check the log and `launchctl print` before reinstalling. The archive database is 1.2 GB, so readiness may approach the 60 s limit.
+- 3.4: Slack, Discord, email, Signal and Facebook adapters still `process.exit(1)` on a missing credential, which stops the whole daemon; 4.2 must check configured credentials are complete. README follow-ups (not fixed): that exit case, and the older "Multi-account configuration" example and "Node.js 20+" line are wrong.
