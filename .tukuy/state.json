@@ -4,18 +4,19 @@
     "steering",
     "discovery",
     "init",
-    "requirements"
+    "requirements",
+    "validate-gap"
   ],
   "done": false,
   "run": {
     "runId": "mx8llb29dyiy",
     "pid": 19803,
     "startedAt": "2026-12-04T06:23:42.780Z",
-    "heartbeatAt": "2026-12-04T14:33:17.456Z",
+    "heartbeatAt": "2026-12-04T14:34:29.450Z",
     "exit": null,
     "spec": "remote-mcp-followups",
-    "phase": "validate-gap",
-    "phaseStartedAt": "2026-12-04T14:33:17.456Z",
+    "phase": "design",
+    "phaseStartedAt": "2026-12-04T14:34:29.450Z",
     "parked": true
   },
   "completedQueueSpecs": [

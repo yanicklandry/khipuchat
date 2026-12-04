@@ -88,3 +88,53 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Requirements approval for design
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: Requirements are generated but not approved. Approve them to start the design?
+- Decision: Yes. The run was invoked with `-y`, so requirements are marked approved in spec.json; design stays unapproved for owner review.
+- Alternatives: stop until the owner approves requirements
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Where blank allowlist entries are dropped
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: Should blank entries be removed in the parser or skipped inside the unknown-tool check?
+- Decision: In `parseAllowlists`, so every later check and consumer sees a clean list; error kinds, messages and check order stay unchanged.
+- Alternatives: skip blanks only in the unknown-tool pass; add a new error kind for blank entries
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## No helper consolidation between the MCP paths
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: Should any repeat between `src/mcp.ts` and `src/remote-mcp/*` be shared (for example the server name and version)?
+- Decision: No. By the non-blank-lines measure no repeat qualifies; `src/mcp.ts` is not edited and the inventory in design.md is the evidence for issue #11.
+- Alternatives: share a server factory or identity constant in `tool-registry.ts`; add `src/mcp-shared.ts`
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Earlier remote-mcp design line
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: Should `.kiro/specs/remote-mcp/design.md` ("drop nothing silently") be edited to match the new rule?
+- Decision: No. It stays as the historical record; the new design states that it supersedes that line for blank entries only.
+- Alternatives: edit the old design; add a note to the old design
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Blank-only allowlist without a token
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: For `MCP_TOOLS_X=,` with no `MCP_TOKEN_X`, which error should win?
+- Decision: Keep the existing order, so `empty-allowlist` wins; its message names the setting, which meets 1.6.
+- Alternatives: check for a missing token first
+- Impact: low
+- Reversible: yes
+- Status: assumed

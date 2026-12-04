@@ -77,3 +77,57 @@ Export the server identity and capabilities from the registry and use them in bo
 
 ## Research Needed
 - None. No external dependency is involved.
+
+# Design Phase: Research & Design Decisions
+
+## Summary
+- **Feature**: `remote-mcp-followups`
+- **Discovery Scope**: Extension (light discovery; no external dependency, no web research needed)
+- **Key Findings**:
+  - The trailing-comma failure comes from one place: `parseAllowlists` keeps `''`, and `validateAllowlists` then reports it as `unknown-tool`. Dropping blanks at parse time fixes it without touching the error union, messages or check order.
+  - An empty-string value (`MCP_TOOLS_X=`) still creates an allowlist entry, so "present but nameless" stays distinct from "absent means all tools". This is what keeps the change fail-closed.
+  - Re-checked the gap inventory against `src/mcp.ts` and `src/remote-mcp/session.ts`: no repeat between the two paths shrinks the source when shared, so Requirement 2 is met by a recorded decision and an untouched stdio path.
+
+## Research Log
+
+### Allowlist parsing and downstream consumers
+- **Context**: Requirement 1; confirm that cleaning the list at parse time reaches every consumer.
+- **Sources Consulted**: `src/remote-mcp/config.ts:122-155`, `runner.ts:39-49,104-118`, `session.ts:12-44`, `tests/remote-mcp-config.test.ts:129-160,212-226`, `tests/remote-mcp-runner.test.ts:75-150`.
+- **Findings**: the runner's startup count and the session's list filter and call gate all read `client.tools` (a `Set`), built from the parsed list. The runner resolves `1` and logs `formatConfigError` on any config error. Existing tests already cover `' , '` and `''` as `empty-allowlist`; none expects a trailing comma to fail.
+- **Implications**: one parser change plus tests; no runner, session or message change.
+
+### Consulted skills and guidance
+- `kiro-spec-design` rules: `design-discovery-light.md` (extension path), `design-synthesis.md`, `design-review-gate.md`, `design-principles.md`.
+- `mcp-testing` was considered and not needed at design time: no tool handler, schema or `src/mcp.ts` change is planned.
+
+## Synthesis Outcomes
+- **Generalization**: 1.4, 1.5 and 1.6 are the same rule ("after normalization, validate as before"). Normalizing once in the parser covers all three without per-check special cases.
+- **Build vs. adopt**: nothing to adopt; the change is one filter in an existing pure function.
+- **Simplification**: no new module, helper or error kind. The `empty-allowlist` predicate becomes `tools.length === 0`, which is equivalent after normalization and states the rule directly.
+
+## Design Decisions
+
+### Decision: Drop blanks in `parseAllowlists`, not in `validateAllowlists`
+- **Context**: 1.1 to 1.6.
+- **Alternatives Considered**:
+  1. Skip `''` inside the `unknown-tool` pass only.
+  2. Normalize in the parser (selected).
+- **Selected Approach**: the parser returns only non-blank trimmed names; the validator keeps its three passes and order.
+- **Rationale**: one place defines what an entry is; the validator and every later consumer see a clean list.
+- **Trade-offs**: the earlier remote-mcp design line "drop nothing silently" is superseded for blank entries; recorded in design.md rather than edited in the old spec.
+- **Follow-up**: tests pin the before/after table in design.md.
+
+### Decision: No consolidation between the MCP paths
+- **Context**: 2.1, 2.2; issue #11 second checkbox.
+- **Alternatives Considered**:
+  1. Shared server factory or identity constant in `tool-registry.ts`.
+  2. New `src/mcp-shared.ts`.
+  3. Leave separate (selected).
+- **Selected Approach**: keep every repeat separate; record the inventory and the measure (non-blank source lines, imports included) in design.md.
+- **Rationale**: options 1 and 2 do not reduce source lines, and option 1 also puts SDK server construction into the registry loaded by `ask.ts`.
+- **Trade-offs**: the server name and version stay written twice; a version bump must touch two lines.
+- **Follow-up**: revalidation trigger in design.md re-opens the inventory if a new repeat appears.
+
+## Risks & Mitigations
+- A blank-only allowlist silently falling back to all tools: mitigated because an empty-string value still creates an allowlist entry, and tests pin `''`, `','` and `' , '` as `empty-allowlist`.
+- Accidental edits to the stdio path: mitigated by leaving `src/mcp.ts` untouched, the module-graph test, and a diff-scope check in the testing strategy.
