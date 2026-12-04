@@ -229,7 +229,7 @@
   - _Requirements: 13.1, 13.5, 13.6, 13.9, 13.12, 13.13, 13.14, 16.6_
   - _Boundary: DeploymentDocs_
 
-- [ ] 9. Validation
+- [x] 9. Validation
 - [x] 9.1 Regression and parity check on the Mac
   - Run the type check, the full test suite under Node 24, and the MCP stdio smoke test
   - Confirm with the real local configuration, without starting a sync, that the gate selects the same platforms as before this spec, refuses none, and that the daemon and MCP server resolve the same archive from a different working directory
@@ -237,7 +237,7 @@
   - _Requirements: 2.2, 5.3, 5.8, 10.3_
   - _Depends: 7, 8.3_
 
-- [ ] 9.2 End-to-end server-profile check with compose
+- [x] 9.2 End-to-end server-profile check with compose
   - On a Linux container host or Docker Desktop, from a scratch copy with throwaway settings and a seeded test archive, start the stack and confirm macOS and desktop-session platforms are logged as skipped once
   - Ping the ingress through loopback with and without the token, take a backup while sync runs, stop the sync service and check its exit status, kill the daemon child process running `watch.ts` inside the running sync container (not PID 1, which ignores the signal; locate it through `/proc` if process tools are missing) and observe the container restart count increase, and recreate the services after an image rebuild
   - Ping returns 401 without a token and 200 with it, the backup verifies, the stopped sync service reports exit status 0, the killed daemon is restarted, and the message count matches before and after recreation
@@ -274,3 +274,4 @@
 - 8.4: the CI native check opens a database and loads sqlite-vec (a bare require loads no binary). The workflow has not run on GitHub yet.
 - Open follow-ups from 8.6: the README "Multi-account configuration" example does not match the registry loader; tech.md Docker and CI sections are stale; the signal-cli guidance is untested against a real daemon.
 - 9.1: passed (2670 tests, MCP smoke 8 tools, gate parity, same archive). The installed LaunchAgent on this Mac points at a nonexistent src/sync.ts (pre-existing; reinstall with khipu setup-sync is the user's call).
+- 9.2: passed twice on Docker Desktop (linux/arm64) with an idle daemon (no credentials); backup and stop were not exercised against a writing cycle, and no real Linux host was used.
