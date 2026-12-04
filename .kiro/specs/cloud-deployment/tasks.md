@@ -205,7 +205,7 @@
   - _Requirements: 1.1, 1.4, 3.1, 3.4, 4.1, 4.6, 6.7, 7.8, 11.3, 13.7, 13.8, 13.11_
   - _Boundary: DeployConfigTest, DeploymentDocs_
 
-- [ ] 8.4 Align CI with Node 24 and smoke-test the image
+- [x] 8.4 Align CI with Node 24 and smoke-test the image
   - The test job runs on Node 24 and the workflow triggers on pushes and pull requests to the default branch (`master`, also `main`)
   - A new job builds the image, cross-builds it for linux/arm64 without pushing, proves the native modules load inside it, starts the ingress from the image with a test token, and fails unless health returns 200 within 30 seconds
   - The workflow file passes a local syntax check and the same build plus smoke commands succeed when run locally
@@ -271,3 +271,4 @@
 - 8.5: `_FILE` settings written only in `.env` apply to backup and ingress, not to other khipu subcommands; the same `<NAME>_FILE` set both in the process env and the cwd `.env` makes backup/ingress report a false conflict; a broken secret setting makes every khipu command exit 1.
 - 8.2: `khipu web` has no SIGTERM handler (exits 143 on docker stop). 8.3: .dockerignore patterns carry a `**/` prefix, so test by substring or parsed pattern, not exact line. 8.5: `khipu setup-env` does not work in the image (scripts/ not copied).
 - 8.3: compose pins settings in YAML map form with merge keys (`<<: *khipu-env`); parse it accordingly. 8.5: upgrade with `docker compose up -d --build` (image tag khipuchat:local is reused otherwise), mention removing the orphaned db-data/hf-cache/media-data volumes, and secret files must be readable by uid 1000.
+- 8.4: the CI native check opens a database and loads sqlite-vec (a bare require loads no binary). The workflow has not run on GitHub yet.
