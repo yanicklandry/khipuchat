@@ -237,3 +237,13 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Final validation verdict with the manual gate open
+- Run: mx8llb29dyiy
+- Phase: impl
+- Question: All code tasks pass, but the real Zalo PC check (task 4) cannot be run unattended. Is the feature GO?
+- Decision: Report MANUAL_VERIFY_REQUIRED, not GO. Task 4 stays unchecked and the feature is not reported as verified.
+- Alternatives: report GO on automated evidence alone; treat the open gate as a run blocker
+- Impact: medium
+- Reversible: yes
+- Status: assumed
