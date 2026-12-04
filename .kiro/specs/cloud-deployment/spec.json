@@ -1,22 +1,22 @@
 {
   "feature_name": "cloud-deployment",
   "created_at": "2026-11-12T00:00:00.000Z",
-  "updated_at": "2026-11-12T23:30:00Z",
+  "updated_at": "2026-12-04T15:00:00Z",
   "language": "en",
-  "phase": "tasks-generated",
+  "phase": "requirements-generated",
   "approvals": {
     "requirements": {
       "generated": true,
-      "approved": true
+      "approved": false
     },
     "design": {
       "generated": true,
-      "approved": true
+      "approved": false
     },
     "tasks": {
       "generated": true,
-      "approved": true
+      "approved": false
     }
   },
-  "ready_for_implementation": true
+  "ready_for_implementation": false
 }
