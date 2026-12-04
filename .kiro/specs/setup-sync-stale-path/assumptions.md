@@ -338,3 +338,13 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Task 4.2 still blocked on resume
+- Run: mx8llb29dyiy
+- Phase: impl
+- Question: The run was resumed with only task 4.2 unchecked. Has the WhatsApp blocker been cleared, and if not, should the reinstall be run anyway?
+- Decision: No and no. There is still no khipu.config.json, no WhatsApp session file newer than 2026-07-29 and no WhatsApp message in the archive. Task 4.2 stays unchecked and blocked; the installer was not run. Feature-level validation was not run because not all tasks are complete; the type check and the 1608 tests pass.
+- Alternatives: Install anyway; create khipu.config.json without WhatsApp on the maintainer's behalf; unload the old broken agent without installing the new one
+- Impact: medium
+- Reversible: yes
+- Status: assumed
