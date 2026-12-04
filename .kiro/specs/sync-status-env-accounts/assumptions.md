@@ -227,3 +227,23 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Tasks phase approvals
+- Run: mx8llb29dyiy
+- Phase: tasks
+- Question: Design and tasks were not yet approved; approve them and mark the spec ready for implementation?
+- Decision: As the `-y` flag requests, approved requirements, design and tasks in spec.json and set ready_for_implementation to true.
+- Alternatives: leave tasks unapproved for a human review
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Task breakdown and ordering
+- Run: mx8llb29dyiy
+- Phase: tasks
+- Question: How should the work be split, and may any tasks run in parallel?
+- Decision: Four sequential sub-tasks (reader, pure command logic, command wiring, end-to-end validation), no parallel markers because each builds on the previous one. After the review passed, two of its optional clarifications were added: test every archive error line, and state the archive assumption of the end-to-end cases.
+- Alternatives: mark the reader and command logic as parallel; merge the two command tasks
+- Impact: low
+- Reversible: yes
+- Status: assumed
