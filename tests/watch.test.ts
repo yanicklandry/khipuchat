@@ -1,5 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
+// The daemon loads a run-directory .env on import; tests must not read one.
+vi.mock('dotenv/config', () => ({}))
+
 vi.mock('../src/account-registry', () => ({
   loadRegistry: vi.fn(() => ({
     listAccounts: vi.fn().mockReturnValue([]),
@@ -58,6 +61,11 @@ import { rebuildEmbeddings } from '../src/index-embeddings'
 import type Database from 'better-sqlite3-multiple-ciphers'
 import type { PlatformAdapter, Platform } from '../src/platforms/types'
 import type { AccountRegistry } from '../src/account-registry'
+import type { HostCapabilities } from '../src/deployment'
+import { gatePlatform } from '../src/platform-capabilities'
+
+const LOCAL_MAC: HostCapabilities = { profile: 'local', macos: true, localSession: true }
+const SERVER_LINUX: HostCapabilities = { profile: 'server', macos: false, localSession: false }
 
 function registryWith(accounts: Partial<Record<Platform, string[]>>): AccountRegistry {
   return {
@@ -284,10 +292,13 @@ describe('isConfigured', () => {
     savedEnv = {}
   })
 
-  it('returns true for local-only platforms without any env vars', async () => {
+  it('runs local-only platforms without any env vars on a local Mac only', async () => {
     const { isConfigured } = await import('../src/watch')
-    expect(isConfigured('imessage')).toBe(true)
-    expect(isConfigured('whatsapp')).toBe(true)
+    for (const platform of ['imessage', 'whatsapp'] as const) {
+      expect(isConfigured(platform)).toBe(true)
+      expect(gatePlatform(platform, { host: LOCAL_MAC, env: {} }).kind).toBe('run')
+      expect(gatePlatform(platform, { host: SERVER_LINUX, env: {} }).kind).toBe('unsupported')
+    }
   })
 
   it('returns true when any required credential env var is set', async () => {
@@ -320,10 +331,92 @@ describe('isConfigured', () => {
     expect(isConfigured('slack', registryWith({}))).toBe(true)
   })
 
-  it('still returns true for local-only platforms with an empty registry', async () => {
+  it('runs local-only platforms with an empty registry on a local Mac only', async () => {
     const { isConfigured } = await import('../src/watch')
-    expect(isConfigured('imessage', registryWith({}))).toBe(true)
-    expect(isConfigured('whatsapp', registryWith({}))).toBe(true)
+    const registry = registryWith({})
+    for (const platform of ['imessage', 'whatsapp'] as const) {
+      expect(isConfigured(platform, registry)).toBe(true)
+      expect(gatePlatform(platform, { host: LOCAL_MAC, registry, env: {} }).kind).toBe('run')
+      expect(gatePlatform(platform, { host: SERVER_LINUX, registry, env: {} }).kind).toBe('unsupported')
+    }
+  })
+
+  it('is the gate module function, re-exported', async () => {
+    const watch = await import('../src/watch')
+    const gate = await import('../src/platform-capabilities')
+    expect(watch.isConfigured).toBe(gate.isConfigured)
+  })
+})
+
+describe('daemon startup gating', () => {
+  const CLEARED = [
+    'TELEGRAM_API_ID', 'TELEGRAM_API_HASH', 'TELEGRAM_PHONE_NUMBER', 'DISCORD_TOKEN', 'SLACK_USER_TOKEN',
+    'EMAIL_IMAP_HOST', 'EMAIL_IMAP_USER', 'EMAIL_IMAP_PASS', 'BEEPER_ACCESS_TOKEN', 'SIGNAL_BACKEND',
+  ]
+
+  beforeEach(() => {
+    vi.resetModules()
+    vi.useFakeTimers()
+    for (const key of CLEARED) vi.stubEnv(key, '')
+  })
+
+  afterEach(() => {
+    vi.doUnmock('../src/deployment')
+    vi.useRealTimers()
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
+  })
+
+  /** Imports the daemon, which starts it, on the given host; returns what it did. */
+  async function startDaemon(host: HostCapabilities, accounts: Partial<Record<Platform, string[]>>) {
+    vi.doMock('../src/deployment', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('../src/deployment')>()),
+      detectHostCapabilities: () => host,
+    }))
+    const { loadRegistry } = await import('../src/account-registry')
+    vi.mocked(loadRegistry).mockReturnValue(registryWith(accounts))
+
+    const started: string[] = []
+    const factory = (platform: Platform) => (account: string): PlatformAdapter => {
+      started.push(platform)
+      return { platform, account, runBackfill: vi.fn().mockResolvedValue(undefined), startListener: vi.fn() }
+    }
+    const imessage = await import('../src/platforms/imessage/sync')
+    const whatsapp = await import('../src/platforms/whatsapp/sync')
+    const discord = await import('../src/platforms/discord/sync')
+    vi.mocked(imessage.createIMessageAdapter).mockImplementation(factory('imessage'))
+    vi.mocked(whatsapp.createWhatsAppAdapter).mockImplementation(factory('whatsapp'))
+    vi.mocked(discord.createDiscordAdapter).mockImplementation(factory('discord'))
+
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    await import('../src/watch')
+    const lines = logSpy.mock.calls.map((call) => String(call[0]))
+    return { started, skips: lines.filter((line) => line.includes('skipped:')) }
+  }
+
+  const ACCOUNTS = { imessage: ['default'], whatsapp: ['default'], discord: ['work'] }
+
+  it('starts local-only and configured platforms on a local Mac (5.3)', async () => {
+    const { started, skips } = await startDaemon(LOCAL_MAC, ACCOUNTS)
+    expect(started).toEqual(['imessage', 'discord', 'whatsapp'])
+    expect(skips.filter((line) => line.includes('requires'))).toEqual([])
+  })
+
+  it('does not start desktop platforms on a server host even with registry accounts (5.2)', async () => {
+    const { started, skips } = await startDaemon(SERVER_LINUX, ACCOUNTS)
+    expect(started).toEqual(['discord'])
+    expect(skips.filter((line) => line.startsWith('[imessage]'))).toHaveLength(1)
+    expect(skips.filter((line) => line.startsWith('[whatsapp]'))).toHaveLength(1)
+    expect(skips.find((line) => line.startsWith('[imessage]'))).toContain('requires macos')
+  })
+
+  it('logs one not-configured line for a runnable platform without any account', async () => {
+    const { started, skips } = await startDaemon(LOCAL_MAC, {})
+    expect(started).toEqual([])
+    expect(skips.filter((line) => line.startsWith('[imessage]')))
+      .toEqual(['[imessage] skipped: not configured (missing credentials)'])
+    expect(skips).toHaveLength(9)
   })
 })
 

@@ -78,7 +78,7 @@
   - _Boundary: PlatformCapabilityGate_
   - _Depends: 1.3_
 
-- [ ] 3.2 (P) Gate the sync daemon startup and keep it alive with nothing to poll
+- [x] 3.2 (P) Gate the sync daemon startup and keep it alive with nothing to poll
   - The daemon logs startup warnings for its service, checks each platform's requirement before its configuration, and logs exactly one skip line per unsupported or unconfigured platform
   - Delete the hardcoded local-only set, the required-env table, and the old "is configured" function from the daemon module, and re-export the gate module's version so existing callers and tests keep importing it; update the daemon tests that expected local-only platforms to always run so they inject host capabilities
   - With zero adapters, keep the process alive with an idle timer that shutdown clears; single-pass mode still exits 0; both readiness texts, the poll cycle, and the shutdown drain stay unchanged
@@ -255,3 +255,4 @@
 - Entrypoints that load a run-directory `.env` through dotenv must import `./db-path` first and resolve with `LAUNCH_ENV` (applies to 2.2: slack/sync.ts, telegram/sync.ts via config.ts, zalo history cli.ts). `resolveDbPathOrExit` is the shared print-and-exit helper.
 - 3.4: the host check goes before the initDb line at the top of each main() and before io.openArchive() in the Zalo history run. Keep the db-path import above dotenv in slack, telegram, and zalo history.
 - 3.2: gatePlatform can return run while the registry has no account; keep the daemon accounts.length === 0 check and log one not-configured line there.
+- Never run the real src/watch.ts (current or HEAD) unstubbed for a check: on a Mac it starts WhatsApp/Zalo sessions. Spawn tests copy src and stub desktop adapters.

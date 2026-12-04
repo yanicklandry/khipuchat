@@ -737,3 +737,17 @@ describe('writeFileAtomic', () => {
     expect(fs.readdirSync(dir)).toEqual(['agent.plist'])
   })
 })
+
+describe('readiness markers and the daemon output (5.8)', () => {
+  const source = (file: string): string => fs.readFileSync(path.join(__dirname, '..', 'src', file), 'utf8')
+
+  it('matches the two texts the daemon prints', () => {
+    const declared = /const READY_MARKERS = \[(.*)\]/.exec(source('setup-sync.ts'))?.[1] ?? ''
+    const markers = [...declared.matchAll(/'([^']*)'/g)].map((match) => match[1])
+    const printed = [...source('watch.ts').matchAll(/console\.log\((['`])(.*?)\1\)/g)].map((match) => match[2])
+
+    expect(markers).toEqual(['polling every ', 'Watch daemon started with no active adapters.'])
+    expect(printed).toContain('[${adapter.platform}/${adapter.account}] polling every ${intervalMs}ms')
+    expect(printed).toContain('Watch daemon started with no active adapters.')
+  })
+})

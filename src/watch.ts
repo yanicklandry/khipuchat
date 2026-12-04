@@ -5,7 +5,9 @@ import type Database from 'better-sqlite3-multiple-ciphers'
 import { initDb, getPlatformLastSyncedAt } from './db'
 import { rebuildEmbeddings } from './index-embeddings'
 import type { AdapterFactory, Platform, PlatformAdapter } from './platforms/types'
-import { loadRegistry, type AccountRegistry } from './account-registry'
+import { loadRegistry } from './account-registry'
+import { DeploymentConfigError, logStartupWarnings } from './deployment'
+import { describeSkip, gatePlatform } from './platform-capabilities'
 import { PLATFORMS } from './sync-all'
 import { createDiscordAdapter } from './platforms/discord/sync'
 import { createEmailAdapter } from './platforms/email/sync'
@@ -20,6 +22,9 @@ import { createZaloAdapter } from './platforms/zalo/sync'
 // ---- Constants ----
 
 export const DEFAULT_INTERVAL_MS = 300_000 // 5 minutes
+
+/** How often the idle timer fires when there is nothing to poll; it does nothing. */
+const IDLE_KEEPALIVE_MS = 3_600_000
 
 // ---- DB init ----
 
@@ -38,6 +43,8 @@ const db: Database.Database = openArchive()
 
 // ---- Helpers ----
 
+export { isConfigured } from './platform-capabilities'
+
 /** Returns the polling interval in ms for the given platform. */
 export function getIntervalMs(platform: Platform): number {
   const envKey = `WATCH_INTERVAL_${platform.toUpperCase()}_MS`
@@ -47,28 +54,6 @@ export function getIntervalMs(platform: Platform): number {
     if (Number.isFinite(parsed) && parsed > 0) return parsed
   }
   return DEFAULT_INTERVAL_MS
-}
-
-const LOCAL_ONLY_PLATFORMS: ReadonlySet<Platform> = new Set(['imessage', 'whatsapp', 'zalo'])
-
-const REQUIRED_ENV_VARS: Partial<Record<Platform, readonly string[]>> = {
-  telegram: ['TELEGRAM_API_ID', 'TELEGRAM_API_HASH', 'TELEGRAM_PHONE_NUMBER'],
-  discord: ['DISCORD_TOKEN'],
-  slack: ['SLACK_USER_TOKEN'],
-  email: ['EMAIL_IMAP_HOST', 'EMAIL_IMAP_USER', 'EMAIL_IMAP_PASS'],
-  signal: ['BEEPER_ACCESS_TOKEN'],
-  facebook: ['BEEPER_ACCESS_TOKEN'],
-}
-
-/** Returns true if the platform appears to be configured (credentials present). */
-export function isConfigured(
-  platform: Platform,
-  registry: AccountRegistry = loadRegistry(),
-): boolean {
-  if (LOCAL_ONLY_PLATFORMS.has(platform)) return true
-  const vars = REQUIRED_ENV_VARS[platform]
-  if (vars !== undefined && vars.some(v => (process.env[v] ?? '').length > 0)) return true
-  return registry.listAccounts(platform).length > 0
 }
 
 /** Executes one poll cycle for the given adapter; catches and logs all errors. */
@@ -154,18 +139,31 @@ const ADAPTER_FACTORIES: Record<Platform, AdapterFactory> = {
   zalo: createZaloAdapter,
 }
 
+/** Logs the deployment warnings; an unknown deployment profile ends the daemon. */
+function logStartupWarningsOrExit(): void {
+  try {
+    logStartupWarnings('sync')
+  } catch (err) {
+    if (!(err instanceof DeploymentConfigError)) throw err
+    console.error(err.message)
+    process.exit(1)
+  }
+}
+
 async function main(): Promise<void> {
+  logStartupWarningsOrExit()
   const registry = loadRegistry()
   const adapters: PlatformAdapter[] = []
 
   for (const platform of PLATFORMS) {
-    if (!isConfigured(platform, registry)) {
-      console.log(`[${platform}] skipped: not configured (missing credentials)`)
+    const decision = gatePlatform(platform, { registry })
+    if (decision.kind !== 'run') {
+      console.log(describeSkip(platform, decision))
       continue
     }
     const accounts = registry.listAccounts(platform)
     if (accounts.length === 0) {
-      console.log(`[${platform}] skipped: not configured (missing credentials)`)
+      console.log(describeSkip(platform, { kind: 'not-configured' }))
       continue
     }
     const factory = ADAPTER_FACTORIES[platform]
@@ -202,6 +200,8 @@ async function main(): Promise<void> {
 
   if (adapters.length === 0) {
     console.log('Watch daemon started with no active adapters.')
+    // Without a timer the process would end here and be restarted in a loop.
+    timers.push(setInterval(() => undefined, IDLE_KEEPALIVE_MS))
   }
 }
 
