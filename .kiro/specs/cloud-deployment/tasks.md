@@ -161,7 +161,7 @@
   - _Boundary: WebBind, LoopbackHelper_
   - _Depends: 1.3, 2.1_
 
-- [ ] 6. (P) Verified online backup command
+- [x] 6. (P) Verified online backup command
   - Write a consistent snapshot of the archive to a new timestamped file in a backups directory next to it, or to an explicit output path that must not already exist, through a temporary partial file readable only by the owner, using a keyed connection with the vector extension loaded and without schema setup, migrations, or index rebuild on the source
   - Verify the partial with the source key (integrity check passes, messages can be counted) and, when the source is encrypted, that it cannot be read without the key; rename on success and delete on any failure; there is no rekey step
   - The backup entrypoint loads env and secret files, parses the optional output path, resolves the archive through the shared resolver (directory error exits 1), creates the backups directory, prints path, size, and verified message count and exits 0 on success, and exits 1 with the failure reason otherwise
@@ -267,3 +267,4 @@
 - tests/ingress-isolation.test.ts: schema modules reachable from ingress must use `import type` for the SQLite driver.
 - 8.5/8.6: the web UI does not load .env (WEB_*, DB_KEY, KHIPU_DEPLOYMENT set only there are ignored by npm run web / khipu web); use WEB_HOST=::1 without brackets. 7: confirm khipu web resolves WEB_USER_FILE/WEB_PASS_FILE.
 - Web UI basic auth now covers every route when WEB_USER and WEB_PASS are set (was /api only, case-sensitive). Docs must say so (8.5), and 8.6 should correct the stale line in .kiro/steering/tech.md about /api/* only.
+- 8.5: a killed backup leaves `<out>.partial` (delete by hand); the --out parent directory must exist. 7: `khipu backup` runs src/backup.ts and must keep the caller's cwd (relative --out). 9: open hardening from the task 6 review: --out `<archive>-journal` is accepted and the file is later discarded by SQLite.
