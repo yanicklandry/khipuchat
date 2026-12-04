@@ -49,6 +49,8 @@ function makeMsg(o: Partial<ZaloMessage> = {}): ZaloMessage {
 interface MockClient extends ZaloClient {
   started: boolean
   stopped: boolean
+  /** uid batches passed to lookupProfiles, in call order. */
+  lookups: string[][]
   emit(m: ZaloMessage): void
 }
 
@@ -57,7 +59,12 @@ function makeMockClient(opts: { friends?: ZaloThread[]; events?: ZaloMessage[] }
   const client: MockClient = {
     started: false,
     stopped: false,
+    lookups: [],
     getFriends: async () => opts.friends ?? [],
+    lookupProfiles: async (uids) => {
+      client.lookups.push([...uids])
+      return []
+    },
     onMessage(h) { handler = h },
     start() {
       client.started = true

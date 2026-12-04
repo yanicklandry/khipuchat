@@ -2,7 +2,8 @@
  * ZaloClient: a narrow, mockable port over the unofficial `zca-js` library.
  *
  * Owns QR login, local session persistence (write/read cookie+imei+userAgent),
- * reconnect-from-session, friend enumeration, and the message listener lifecycle.
+ * reconnect-from-session, friend enumeration, profile lookup, and the message
+ * listener lifecycle.
  * `zca-js` is dynamically imported so tests never load or log into the real
  * library. Session credentials are stored only on the local machine and are
  * never transmitted anywhere except Zalo.
@@ -14,6 +15,7 @@ import { tmpdir } from 'os'
 import path from 'path'
 import { spawn } from 'child_process'
 import { readSession, writeSession, resolveSessionPath, type SavedSession } from './session'
+import { parseUserInfo, type ZaloUserProfile } from './user-info'
 
 export enum ZaloThreadType {
   User = 0,
@@ -41,6 +43,8 @@ export interface ZaloMessage {
 export interface ZaloClient {
   /** Enumerate DM contacts/threads to seed chat metadata (best-effort; may be empty). */
   getFriends(): Promise<ZaloThread[]>
+  /** Look up profiles for at most one batch of uids. Rejects on transport or API error. */
+  lookupProfiles(uids: readonly string[]): Promise<ZaloUserProfile[]>
   /** Register a handler for incoming message events. */
   onMessage(handler: (msg: ZaloMessage) => void): void
   /** Begin listening (idempotent). */
@@ -83,6 +87,7 @@ interface RawListener {
 interface RawApi {
   listener: RawListener
   getAllFriends(count?: number, page?: number): Promise<RawUser[]>
+  getUserInfo(userId: string | string[]): Promise<unknown>
 }
 
 // LoginQRCallbackEventType (zca-js): QRCodeGenerated=0, QRCodeScanned=2, GotLoginInfo=4
@@ -126,6 +131,9 @@ function wrapApi(api: RawApi): ZaloClient {
     async getFriends(): Promise<ZaloThread[]> {
       const users = await api.getAllFriends().catch(() => [] as RawUser[])
       return users.map((u) => ({ threadId: u.userId, name: u.displayName || u.zaloName || u.userId }))
+    },
+    async lookupProfiles(uids): Promise<ZaloUserProfile[]> {
+      return parseUserInfo(await api.getUserInfo([...uids]), uids)
     },
     onMessage(handler): void {
       api.listener.on('message', (m) => handler(normalize(m)))

@@ -1,7 +1,7 @@
 # Implementation Plan
 
 - [ ] 1. Foundation: lookup, storage and index building blocks
-- [ ] 1.1 (P) Add profile lookup to the Zalo client port
+- [x] 1.1 (P) Add profile lookup to the Zalo client port
   - Request profiles for one batch of uids through the already logged-in session, with no new login, setting or other destination
   - Turn the raw response into profiles for requested uids only: accept suffixed or bare keys, tolerate a missing or unexpected identifier, ignore the unchanged list, return nothing for malformed input
   - Pass name fields through as text or empty, and let transport errors surface to the caller (no retry or timeout here)
