@@ -40,6 +40,16 @@ export type AttachCause = 'timeout' | 'protocol' | 'exception' | 'decode' | 'con
 
 export type ImportStep = 'locate' | 'launch' | 'attach' | 'login' | 'shape' | 'account' | 'read'
 
+/** Emitted by the store wait for progress lines. */
+export interface WaitProgress {
+  /** Milliseconds since the wait began. */
+  elapsedMs: number
+  /** The wait budget in milliseconds. */
+  maxMs: number
+  /** True only for the first event of a wait. */
+  first: boolean
+}
+
 export type ImportError =
   | { kind: 'not_installed'; step: 'locate'; searched: string[] }
   /** untouched: failed before Zalo PC was quit or opened, so there is nothing to relaunch. */
@@ -47,6 +57,12 @@ export type ImportError =
   | { kind: 'attach_failed'; step: 'attach'; message: string; cause?: AttachCause }
   | { kind: 'not_logged_in'; step: 'login' }
   | { kind: 'shape_unrecognised'; step: 'shape'; detail: string; zaloVersion: string | null }
+  /**
+   * The store never became available within the wait: possibly just slow, unlike shape_unrecognised.
+   * detail: the last pending state, e.g. "module loader not started", "store module not loaded yet",
+   * or "renderer exception: <text>".
+   */
+  | { kind: 'store_not_ready'; step: 'shape'; zaloVersion: string | null; waitedMs: number; detail: string }
   | {
       kind: 'account_mismatch'
       step: 'account'

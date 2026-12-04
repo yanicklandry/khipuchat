@@ -73,6 +73,8 @@ export function errorMessage(e: ImportError, account: string): string {
       return 'Zalo PC is not logged in. Log in to Zalo PC, then re-run.'
     case 'shape_unrecognised':
       return `This Zalo PC version (${e.zaloVersion ?? 'unknown'}) is not supported by the importer: ${e.detail}. The importer needs updating.`
+    case 'store_not_ready':
+      return `Zalo PC ${e.zaloVersion ?? 'unknown'} did not finish loading its message store within ${Math.round(e.waitedMs / 1000)} seconds (${e.detail}). It may still be loading, which can take longer on the first launch after an update. Nothing was imported: re-run the command. If re-runs keep failing this way, the importer may need updating for this Zalo PC version.`
     case 'account_mismatch':
       return e.expectedUid === null
         ? `Zalo PC is logged in as ${e.actualUid}, but that Zalo user is already linked to account ${e.boundAccount ?? 'another account'}, not ${account}. Pass --account ${e.boundAccount ?? '<name>'} or log in as the right user. Nothing was imported.`

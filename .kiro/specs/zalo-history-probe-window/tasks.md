@@ -2,7 +2,7 @@
 
 > Task 4 is a manual release gate: only a person with a real Zalo PC runs it. Until it is recorded, the feature is not reported as verified.
 
-- [ ] 1. Add the "store not ready" timeout outcome and its operator message (integration of shared types and operator messages)
+- [x] 1. Add the "store not ready" timeout outcome and its operator message (integration of shared types and operator messages)
   - Introduce the timeout error (Zalo PC version or unknown, waited time, last pending state) and the progress event shape in the shared types
   - Operator message: the store did not finish loading within N seconds and may still be loading, which can take longer on the first launch after an update; nothing was imported; re-run; if re-runs keep failing this way, the importer may need updating
   - Leave the "importer needs updating" message unchanged, with no retry advice

@@ -69,6 +69,38 @@ describe('errorMessage', () => {
   }
 })
 
+describe('errorMessage: store not ready versus unsupported build', () => {
+  const timeout = (zaloVersion: string | null, waitedMs = 180_000): ImportError =>
+    ({ kind: 'store_not_ready', step: 'shape', zaloVersion, waitedMs, detail: 'store module not loaded yet' })
+
+  it('says the store may still be loading, to re-run, and that repeated failures may mean an update is needed', () => {
+    expect(errorMessage(timeout('26.11.10'), 'work')).toBe(
+      'Zalo PC 26.11.10 did not finish loading its message store within 180 seconds (store module not loaded yet). It may still be loading, which can take longer on the first launch after an update. Nothing was imported: re-run the command. If re-runs keep failing this way, the importer may need updating for this Zalo PC version.',
+    )
+  })
+
+  it('names an unknown version and rounds the waited time to whole seconds', () => {
+    const message = errorMessage(timeout(null, 181_600), 'work')
+    expect(message).toMatch(/^Zalo PC unknown did not finish loading.*within 182 seconds/)
+  })
+
+  it('never says the version is unsupported or that the importer definitely needs updating', () => {
+    for (const version of ['26.11.10', null]) {
+      const message = errorMessage(timeout(version), 'work')
+      expect(message).toContain('may still be loading')
+      expect(message).toContain('re-run')
+      expect(message).toContain('may need updating')
+      expect(message).not.toMatch(/is not supported|unsupported|importer needs updating|definitely/i)
+    }
+  })
+
+  it('the unsupported-build message is unchanged and carries no retry advice', () => {
+    const message = errorMessage({ kind: 'shape_unrecognised', step: 'shape', detail: 'missing X', zaloVersion: '27.1' }, 'work')
+    expect(message).toBe('This Zalo PC version (27.1) is not supported by the importer: missing X. The importer needs updating.')
+    expect(message).not.toMatch(/re-?run|retry|try again/i)
+  })
+})
+
 function harness(result: Result<ImportSummary>, accounts: string[] = ['default'], fields: Record<string, string> = {}) {
   const out: string[] = []
   const calls: Array<{ account: string; appPath: string | null; configuredUid: string | null }> = []
