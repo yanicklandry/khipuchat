@@ -128,7 +128,7 @@
   - _Requirements: 6.6, 8.2, 8.3, 8.4, 8.5, 8.6, 8.7, 8.8, 15.2, 15.3, 15.5, 15.6, 15.9, 15.10_
   - _Boundary: IngressAuth_
 
-- [ ] 4.4 Assemble the ingress application
+- [x] 4.4 Assemble the ingress application
   - Validate registered modules before building (id format, unique ids, reserved ping id, header name rules, body limit bounds, capability path prefix pattern and a non-empty duplicate-free subset of GET and POST) and fail naming the offending module
   - Apply no-store, nosniff, and no-referrer headers to every response, serve unauthenticated health (200 when the archive answers a trivial query, 503 otherwise), run authentication (with the configured signing key and the shared clock) before all other routing, serve authenticated ping, mount each module under its versioned base path with JSON and form body parsing limited to its declared size (64 KiB default), give each module a context carrying the injected environment, redact capability segments in error logs, and return fixed JSON envelopes for 400, 401, 404, 413, and 500
   - Integration tests with an in-memory archive and fake modules show: health works without auth and fails with a closed archive; ping needs a token; unknown paths give 401 unauthenticated and 404 authenticated; oversized bodies give 413 before the handler; a throwing handler gives a detail-free 500 and the next request still succeeds; an empty registration list serves only health and ping; invalid declarations are refused; a capability-path handler reads the verified capability; an oversized body with a bad capability gives 401 rather than 413; the module context exposes the injected environment; the no-referrer header is present; captured logs contain no token or capability; they pass
@@ -261,3 +261,4 @@
 - 4.5: use formatIngressConfigError (src/ingress/config.ts) for the exit message; port 0 is rejected, so the spawn test must pick a free port first.
 - 4.3/4.4: redactCapabilityPath matches exactly, so //v1/..., /v1/Notify/A/..., or percent-encoded segments leak a live token into logs. Make log redaction also mask token-shaped segments and consider case-sensitive, strict routing.
 - 4.4: use safeLogPath (src/ingress/auth.ts) for every logged path; the auth log line already starts with [ingress], so the injected logger must not prefix it again; use case-sensitive strict routing. Log hardening from 4.3 review: strip scheme/authority from absolute-form targets; restrict the logged client address to IP characters or 'unknown'.
+- 4.5: createIngressApp's input.log must be an unprefixed sink (lines arrive already prefixed); port tests pick a free port; HEAD /healthz needs auth (guide, 8.5); module routers must set case-sensitive strict routing themselves if they nest routers.

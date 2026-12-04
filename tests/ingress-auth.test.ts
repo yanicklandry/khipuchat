@@ -363,9 +363,33 @@ describe('odd paths carrying a live capability', () => {
     expect(logs[0]).not.toContain(percentAll(CAP_SIG))
   })
 
-  it('does not log a capability sent as the forwarded client address', async () => {
-    expectRejected(await send('/v1/ping', { headers: { 'x-forwarded-for': CAP } }), 'missing')
-    expect(logs[0]).toBe('[ingress] auth rejected GET /v1/ping from <capability> reason=missing')
+  it.each([
+    ['a capability', CAP],
+    ['a token', MASTER],
+    ['free text', 'evil client; reason=ok'],
+    ['an overlong value', '1'.repeat(200)],
+    ['a zone id', 'fe80::1%en0'],
+    ['a 32-character hex string', 'deadbeef'.repeat(4)],
+    ['a 45-character hex string', 'a1'.repeat(22) + 'f'],
+    ['a dotted number that is no address', '1.2.3.4.5'],
+  ])('logs unknown for %s sent as the forwarded client address', async (_name, value) => {
+    expectRejected(await send('/v1/ping', { headers: { 'x-forwarded-for': value } }), 'missing')
+    expect(logs[0]).toBe('[ingress] auth rejected GET /v1/ping from unknown reason=missing')
+  })
+
+  it.each(['203.0.113.9', '2001:DB8::1', '::ffff:192.0.2.1'])('logs the forwarded address %s', async (value) => {
+    expectRejected(await send('/v1/ping', { headers: { 'x-forwarded-for': value } }), 'missing')
+    expect(logs[0]).toBe(`[ingress] auth rejected GET /v1/ping from ${value} reason=missing`)
+  })
+
+  it.each([
+    `http://user:${WRONG}@host.test/v1/ping`,
+    `HTTPS://${WRONG}.example.test:8443/v1/ping?x=1`,
+    `ftp://${WRONG}@host/v1/ping`,
+  ])('logs only the path of the absolute-form target %s', async (target) => {
+    expectRejected(await send(target), 'missing')
+    expect(logs[0]).toMatch(/^\[ingress\] auth rejected GET \/v1\/ping from /)
+    expectNoSecretsLogged()
   })
 })
 
@@ -380,6 +404,13 @@ describe('safeLogPath', () => {
     expect(safeLogPath('/v1/notify/a/anything/ack', MODULES)).toBe('/v1/notify/a/<capability>/ack')
     expect(safeLogPath(`//v1/notify/a/${CAP}/ack`, MODULES)).toBe('//v1/notify/a/<capability>/ack')
     expect(safeLogPath(`/v1/notify/a/x/${CAP}`, MODULES)).toBe('/v1/notify/a/<capability>/<capability>')
+  })
+
+  it('drops the scheme, authority and userinfo of an absolute-form target', () => {
+    expect(safeLogPath('http://user:pa?ss@host/x', MODULES)).toBe('/')
+    expect(safeLogPath(`http://user:${WRONG}@host`, MODULES)).toBe('/')
+    expect(safeLogPath('http://u:p@host:80/v1/notify/a/anything/ack', MODULES)).toBe('/v1/notify/a/<capability>/ack')
+    expect(safeLogPath('/redirect/http://host/x', MODULES)).toBe('/redirect/http://host/x')
   })
 
   it('stays fast on a very long hostile path', () => {

@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
+import { isIP } from 'node:net'
 import type { Request, RequestHandler } from 'express'
 import { redactCapabilityPath, verifyCapability } from './capability'
 import { INGRESS_CAPABILITY_LOCAL, type IngressLogger, type ModuleAuthInfo, type TokenSet } from './types'
@@ -37,6 +38,8 @@ const PERCENT_ESCAPE = /%([0-9A-Fa-f]{2})/g
 const PERCENT_ESCAPE_LEFT = /%[0-9A-Fa-f]{2}/
 const MAX_DECODE_PASSES = 4
 const MASK = '<capability>'
+/** Scheme and authority (with any userinfo) of an absolute-form request target. */
+const ABSOLUTE_ORIGIN = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/]*/
 
 const found = (token: string): Credential => ({ ok: true, token })
 const failed = (reason: AuthFailureReason): Credential => ({ ok: false, reason })
@@ -66,6 +69,9 @@ export function extractCredential(req: Request, module?: ModuleAuthInfo): Creden
   if (typeof header === 'string' && header !== '') return found(header)
   return failed(authorization ? 'malformed' : 'missing')
 }
+
+/** A zone id is free text, so an address carrying one does not count. */
+const isClientAddress = (text: string): boolean => isIP(text) !== 0 && !text.includes('%')
 
 const digest = (value: string): Buffer => createHash('sha256').update(value, 'utf8').digest()
 
@@ -116,14 +122,17 @@ function holdsCapability(text: string): boolean {
 
 const mask = (text: string): string => (holdsCapability(text) ? MASK : text)
 
+/** For logs only. The query goes first, so a "?" or "#" never exposes what follows it. */
+const loggedPathOf = (url: string): string => pathOf(url).replace(ABSOLUTE_ORIGIN, '') || '/'
+
 /**
- * The only form of a request path that may be logged: no query or fragment, the
- * capability segment of declared paths redacted, and any other segment that
+ * The only form of a request path that may be logged: no scheme or authority,
+ * no query or fragment, the capability segment of declared paths redacted, and any other segment that
  * looks like a capability masked (doubled slashes, other letter case, or
  * percent-encoding would otherwise slip a live one past the exact redaction).
  */
 export function safeLogPath(url: string, modules: readonly ModuleAuthInfo[]): string {
-  return redactCapabilityPath(pathOf(url), modules).split('/').map(mask).join('/')
+  return redactCapabilityPath(loggedPathOf(url), modules).split('/').map(mask).join('/')
 }
 
 function hasQueryToken(url: string): boolean {
@@ -155,9 +164,11 @@ export function createAuthMiddleware(
     }
 
     const reject = (reason: AuthFailureReason): void => {
-      const address = mask(req.ip || req.socket?.remoteAddress || 'unknown')
+      // With a trusted proxy the address is client-supplied text.
+      const claimed = req.ip || req.socket?.remoteAddress || ''
+      const address = isClientAddress(claimed) ? claimed : 'unknown'
       log.warn(
-        `[ingress] auth rejected ${req.method} ${safeLogPath(path, modules)} from ${address} reason=${reason}`,
+        `[ingress] auth rejected ${req.method} ${safeLogPath(req.originalUrl, modules)} from ${address} reason=${reason}`,
       )
       res.status(401).set('WWW-Authenticate', CHALLENGE).json(UNAUTHORIZED_BODY)
     }
