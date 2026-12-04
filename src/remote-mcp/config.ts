@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto'
-import { isIPv4 } from 'node:net'
 
 // Pure parser for the remote MCP endpoint settings. The env is injected and the
 // known tool names are passed in, so this module reads no global state.
@@ -189,9 +188,4 @@ export function formatConfigError(error: RemoteMcpConfigError): string {
   }
 }
 
-export function isLoopbackHost(host: string): boolean {
-  const h = host.trim().toLowerCase().replace(/^\[(.*)\]$/, '$1')
-  if (h === 'localhost' || h === '::1') return true
-  const v4 = h.startsWith('::ffff:') ? h.slice('::ffff:'.length) : h
-  return isIPv4(v4) && v4.startsWith('127.')
-}
+export { isLoopbackHost } from '../loopback'

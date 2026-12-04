@@ -152,7 +152,7 @@
   - _Requirements: 9.8, 10.1, 10.2, 10.3, 10.4_
   - _Boundary: IngressIsolationTest_
 
-- [ ] 5. (P) Bind the web UI safely for server use
+- [x] 5. (P) Bind the web UI safely for server use
   - Move the loopback host check into a neutral module, re-exported from the remote MCP configuration so its callers and tests are unchanged
   - Resolve web host and port from settings with the current loopback 3333 default; refuse a non-loopback host unless both basic-auth credentials are set, with a message saying they are required
   - The web entrypoint uses this resolution and logs startup warnings, without changing the existing server start function or routes
@@ -265,3 +265,4 @@
 - 8.2: give the ingress service a stop_grace_period above 10 s (its forced close is 10 s, equal to Docker's default grace).
 - 4.6: src/ingress/server.ts is the only ingress file that reads or writes process.env. 7: `khipu ingress` runs src/ingress/server.ts, which resolves secret files itself. Ingress modules must log through ctx.log, never console.
 - tests/ingress-isolation.test.ts: schema modules reachable from ingress must use `import type` for the SQLite driver.
+- 8.5/8.6: the web UI does not load .env (WEB_*, DB_KEY, KHIPU_DEPLOYMENT set only there are ignored by npm run web / khipu web); use WEB_HOST=::1 without brackets. 7: confirm khipu web resolves WEB_USER_FILE/WEB_PASS_FILE.
