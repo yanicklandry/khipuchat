@@ -67,7 +67,7 @@
   - _Depends: 1.3, 2.2_
   - _Requirements: 1.1, 1.2, 3.4, 4.1, 4.3, 4.4, 5.1, 5.2_
 
-- [ ] 4. Validation
+- [x] 4. Validation
 - [x] 4.1 Verify resolution end to end through full and incremental sync
   - A renamed chat keeps its id, account, message count and messages
   - A failed lookup is requested again on the next run and then renamed
@@ -77,7 +77,7 @@
   - Done when these capture-level tests pass against the simulated client with no connection to Zalo
   - _Requirements: 1.4, 1.5, 1.6, 2.2, 3.4, 3.5, 4.1, 6.1_
 
-- [ ] 4.2 Verify search index, query surfaces and regressions
+- [x] 4.2 Verify search index, query surfaces and regressions
   - Already indexed chats named by capture (friend name, sender name) are counted, re-embedded and not looked up; lookup renames are re-embedded too
   - An embedding failure during sync keeps the new name, is logged, and the run succeeds while other chats are re-embedded
   - After a rename, the shared chat listing and find-by-name handlers used by MCP, CLI and web return the new name
