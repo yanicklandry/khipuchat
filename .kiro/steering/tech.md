@@ -127,7 +127,7 @@ npm test
 - **Local embeddings**: No external API calls for semantic search; model downloaded once at runtime
 - **stdio MCP by default**: Claude Desktop spawns the MCP process; no HTTP server needed for local LLM access. Remote clients use the separate opt-in `khipu mcp --http` process (remote-mcp).
 - **Encryption optional**: `DB_KEY` env var enables SQLCipher; omitting it leaves plain SQLite
-- **Web basic-auth optional**: `WEB_USER` + `WEB_PASS` env vars enable HTTP Basic Auth on `/api/*` routes; omitting them leaves the web UI open (localhost-only by design)
+- **Web basic-auth optional**: `WEB_USER` + `WEB_PASS` env vars, when both set, enable HTTP Basic Auth on every route (the HTML page and unknown paths included); omitting them leaves the web UI open, and it then listens on loopback only (a non-loopback `WEB_HOST` requires both)
 - **MCP bearer token optional**: `MCP_SECRET` env var enables Bearer token auth on every MCP tool call (checked via `_meta.authorization`); omitting it leaves stdio MCP open (stdio is local by default; the remote `--http` mode ignores `MCP_SECRET` and always requires per-client `MCP_TOKEN_<CLIENT>` bearer tokens)
 - **Incremental sync**: `sync_state` table tracks last successful sync per (platform, account); `runPlatformSync` in `sync-runner.ts` chooses incremental vs full mode; `--force` triggers full re-read + FTS + embeddings rebuild. All adapters delegate to this shared runner.
 - **Media fields**: `messages` schema includes `media_file_path`, `media_url`, `media_width`, `media_height` columns (nullable) for image and media messages; added via migration using `columnExists` from `src/db-migrations.ts`.

@@ -6,25 +6,33 @@ Self-hosted multi-platform message archive + MCP server. Sync Telegram, iMessage
 
 ## Docker Quickstart
 
+The image runs on Node.js 24 and `docker-compose.yml` starts the sync daemon, the web UI, and the authenticated ingress. For a server deployment (platform support, secrets, TLS, backups, restore, upgrades), follow the [deployment guide](docs/DEPLOYMENT.md).
+
 ```bash
 git clone https://github.com/your-username/khipuchat.git
 cd khipuchat
 cp .env.example .env
-# Edit .env and add your API tokens (TELEGRAM_API_ID, TELEGRAM_API_HASH, etc.)
-docker compose up
+# Edit .env: set INGRESS_TOKEN (openssl rand -hex 32), WEB_USER and WEB_PASS,
+# and the credentials of the platforms you want to sync.
+# For an encrypted archive, set DB_KEY now: it cannot be added later.
+docker compose up -d
 ```
 
-The web UI will be available at http://127.0.0.1:3333.
+The web UI is at http://127.0.0.1:3333 and asks for `WEB_USER` and `WEB_PASS`. All published ports are bound to the loopback interface.
 
-To run a sync (backfill messages) inside the container:
+Data is kept in two named volumes: `khipu-data` (archive, media, and backups, mounted at `/app/data`) and `model-cache` (downloaded models, safe to delete). If you used an earlier compose file, see [migrating from the old volume layout](docs/DEPLOYMENT.md#migrating-from-the-old-volume-layout).
+
+The daemon syncs by itself. To run a one-off sync of a platform:
 
 ```bash
-docker compose run --rm sync khipu sync telegram
+docker compose run --rm sync khipu sync discord
 ```
+
+Telegram needs a [session created on your own machine](docs/DEPLOYMENT.md#telegram-session) first. iMessage, WhatsApp, Zalo, and Facebook Messenger do not run in a container.
 
 ## Prerequisites
 
-- Node.js 20+
+- Node.js 24 (for a local install; the Docker image includes it)
 - A Telegram account
 - [Telegram API credentials](https://my.telegram.org/apps) (API ID + API Hash)
 

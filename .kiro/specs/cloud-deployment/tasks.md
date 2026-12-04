@@ -178,7 +178,7 @@
   - _Boundary: CommandRouter_
   - _Depends: 1.4, 4.5, 6_
 
-- [ ] 8. Container, compose, CI, and operator guidance
+- [x] 8. Container, compose, CI, and operator guidance
 - [x] 8.1 Rebuild the container image on Node 24
   - Two-stage image on the Node 24 Debian slim base with a native build toolchain only in the builder, engine-strict install, all dependencies kept, browser download skipped, the khipu command linked, a read-only application directory, a non-root runtime user owning the data and cache directories, and server defaults for deployment profile, archive location, media directory, OCR cache directory, and web and ingress listen hosts; remove the unused model cache setting
   - Exclude from the build context local session files, env variants, the account registry file, backups, local caches, and database and companion files at any depth
@@ -222,7 +222,7 @@
   - _Requirements: 13.1, 13.2, 13.3, 13.4, 13.10, 13.11_
   - _Boundary: DeploymentDocs_
 
-- [ ] 8.6 Write the deployment guide: platforms and integrations, and update existing docs
+- [x] 8.6 Write the deployment guide: platforms and integrations, and update existing docs
   - Cover supplying the account registry to the server services through a read-only mount override (including that a signal-cli account must be listed there), creating a dedicated server Telegram session on the laptop and storing it on the host so it survives recreation and rebuilds, running Signal through an operator-chosen signal-cli daemon with a shared socket volume, the Slack datacenter IP caveat, the optional Ollama service with `KHIPU_LLM_LOCAL_HOSTS` (owned by llm-provider), data file locations with overriding setting and owning spec, running MCP over stdio and the optional remote MCP profile (including why it prints a non-loopback warning inside the container), and the manual first-deployment checks (including arm64 embedding load)
   - Update the README Docker section (Node 24, new volume layout, link to the guide) and the remote MCP document (secret files now resolve through `khipu`; container use points at the compose profile)
   - Every listed section exists, the README and remote MCP document no longer describe the old layout or missing loader, and links resolve
@@ -272,3 +272,4 @@
 - 8.2: `khipu web` has no SIGTERM handler (exits 143 on docker stop). 8.3: .dockerignore patterns carry a `**/` prefix, so test by substring or parsed pattern, not exact line. 8.5: `khipu setup-env` does not work in the image (scripts/ not copied).
 - 8.3: compose pins settings in YAML map form with merge keys (`<<: *khipu-env`); parse it accordingly. 8.5: upgrade with `docker compose up -d --build` (image tag khipuchat:local is reused otherwise), mention removing the orphaned db-data/hf-cache/media-data volumes, and secret files must be readable by uid 1000.
 - 8.4: the CI native check opens a database and loads sqlite-vec (a bare require loads no binary). The workflow has not run on GitHub yet.
+- Open follow-ups from 8.6: the README "Multi-account configuration" example does not match the registry loader; tech.md Docker and CI sections are stale; the signal-cli guidance is untested against a real daemon.

@@ -20,9 +20,17 @@ Run every `docker compose` command from the directory that holds `docker-compose
 - [Secrets: `.env` or secret files](#secrets-env-or-secret-files)
 - [Database key](#database-key)
 - [Settings fixed by compose](#settings-fixed-by-compose)
+- [Adding to compose: the override file](#adding-to-compose-the-override-file)
+- [Several accounts: the account registry](#several-accounts-the-account-registry)
+- [Telegram session](#telegram-session)
+- [Signal through signal-cli](#signal-through-signal-cli)
+- [Slack from a server](#slack-from-a-server)
 - [Exposing the ingress](#exposing-the-ingress)
 - [Signed links](#signed-links)
 - [Reaching the web UI](#reaching-the-web-ui)
+- [MCP access](#mcp-access)
+- [Local LLM with Ollama](#local-llm-with-ollama)
+- [Data files](#data-files)
 - [Backups](#backups)
 - [Restoring a backup or moving an existing archive](#restoring-a-backup-or-moving-an-existing-archive)
 - [Migrating from the old volume layout](#migrating-from-the-old-volume-layout)
@@ -30,6 +38,7 @@ Run every `docker compose` command from the directory that holds `docker-compose
 - [Stopping and restarting](#stopping-and-restarting)
 - [Logs](#logs)
 - [Upgrading](#upgrading)
+- [First-deployment checks](#first-deployment-checks)
 
 ## Prerequisites
 
@@ -71,7 +80,7 @@ Node.js is not needed on the server: it is part of the image.
    Then add the credentials of the platforms you want to sync (see [`TOKENS.md`](TOKENS.md)). A platform without credentials is skipped.
 
    - Compose treats `$` in an unquoted or double-quoted `.env` value as a variable reference. Put a value that contains `$` in single quotes.
-   - Write the server `.env` from the template instead of copying the one from your Mac. In particular, never reuse the Mac's `TELEGRAM_SESSION_STRING`: Telegram can revoke a session that is used from two places. Leave the Telegram settings empty until the server has its own session.
+   - Write the server `.env` from the template instead of copying the one from your Mac. In particular, never reuse the Mac's `TELEGRAM_SESSION_STRING`: Telegram can revoke a session that is used from two places. Leave the Telegram settings empty until the server has its own [Telegram session](#telegram-session).
    - `khipu setup-env` does not work inside the image. Edit `.env` by hand.
 
 5. If you are bringing an existing archive, [restore it](#restoring-a-backup-or-moving-an-existing-archive) before starting the services.
@@ -225,7 +234,7 @@ If you replace the contents of a secret file later, run `docker compose up -d --
 
 - A `_FILE` setting written only in a `.env` file takes effect for `khipu backup` and `khipu ingress`, not for other `khipu` commands. Export it in the process environment instead.
 - Do not set the same `<NAME>_FILE` both in the process environment and in the `.env` of the current directory: `khipu backup` and `khipu ingress` then report a false conflict.
-- Outside compose, only some entry points load `.env`. In particular the web UI does not (see [Reaching the web UI](#reaching-the-web-ui)), and `npm run sync` and most per-platform sync scripts (all but Telegram and Slack) do not see `KHIPU_DEPLOYMENT` or `SIGNAL_BACKEND` set only there.
+- Outside compose, only some entry points load `.env`. In particular the web UI does not (see [Reaching the web UI](#reaching-the-web-ui)). If `KHIPU_DEPLOYMENT` or `SIGNAL_BACKEND` is set only in `.env`, scripts that do not load that file do not see it: `npm run sync` and every per-platform sync except Telegram and Slack, whether started with `npm run` or with `khipu sync <platform>`. Export these two settings in the shell instead. Compose passes `.env` to every service, so this does not apply there.
 
 ## Database key
 
@@ -259,6 +268,271 @@ Where the data lives:
 |---|---|---|---|
 | `khipuchat_khipu-data` | `/app/data` | Archive and its `-wal` and `-shm` files, `media/`, `backups/` | yes |
 | `khipuchat_model-cache` | `/home/node/.cache/khipuchat` | Embedding model and OCR data, downloaded again when missing | no |
+
+## Adding to compose: the override file
+
+Several sections below add settings, mounts, or services. Put them in `docker-compose.override.yml` next to `docker-compose.yml`, so that the tracked file stays untouched. Compose reads both files and merges them.
+
+All snippets go into that one file:
+
+- Write each top-level key (`services`, `volumes`, `secrets`) and each service name once, and put the keys of all snippets under it.
+- A YAML alias such as `sync: *registry` stands for the whole service entry. To add keys to that service, write `<<: *registry` and the new keys under `sync:`. A key that you write there (`volumes`, `environment`, `secrets`) replaces the one from the alias, so repeat the entries you still need.
+- A service can have only one entry, so to use two aliases on it, merge both: `<<: [*secret-files, *registry]`.
+- Check the result before you start it: `docker compose config -q` prints nothing when the files are valid.
+
+For example, with the `x-secret-files` block from [secret files](#using-secret-files-with-compose) and the `x-registry` block from [the account registry](#several-accounts-the-account-registry) written above `services`, and the [Telegram session](#telegram-session) secret file on `sync`:
+
+```yaml
+services:
+  sync:
+    <<: [*secret-files, *registry]
+    # These two keys replace the ones from *secret-files: repeat its entries.
+    environment:
+      DB_KEY_FILE: /run/secrets/db_key
+      INGRESS_TOKEN_FILE: /run/secrets/ingress_token
+      TELEGRAM_SESSION_STRING_FILE: /run/secrets/telegram_session
+    secrets:
+      - db_key
+      - ingress_token
+      - telegram_session
+  web:
+    <<: [*secret-files, *registry]
+  ingress:
+    <<: [*secret-files, *registry]
+  mcp-http:
+    <<: [*secret-files, *registry]
+```
+
+The top-level `secrets` key then needs `db_key`, `ingress_token`, and `telegram_session`.
+
+## Several accounts: the account registry
+
+Without a registry file, each platform has at most one account, read from `.env`. To sync several accounts of a platform, list them in `khipu.config.json`. The image does not contain this file: create it on the server and mount it into the services.
+
+1. Create `khipu.config.json` next to `docker-compose.yml`. The top-level keys are platform names, each entry needs a `name`, and the other fields use the same names as in `.env`. A value that starts with `$` is read from the environment, which keeps the secrets out of the file:
+
+   ```json
+   {
+     "telegram": [
+       {
+         "name": "default",
+         "TELEGRAM_API_ID": "$TELEGRAM_API_ID",
+         "TELEGRAM_API_HASH": "$TELEGRAM_API_HASH",
+         "TELEGRAM_SESSION_STRING": "$TELEGRAM_SESSION_STRING"
+       }
+     ],
+     "slack": [
+       { "name": "work", "SLACK_USER_TOKEN": "$SLACK_TOKEN_WORK" },
+       { "name": "side", "SLACK_USER_TOKEN": "$SLACK_TOKEN_SIDE", "SLACK_COOKIE": "$SLACK_COOKIE_SIDE" }
+     ],
+     "signal": [{ "name": "default" }]
+   }
+   ```
+
+2. Define the variables it refers to in `.env`, here `SLACK_TOKEN_WORK`, `SLACK_TOKEN_SIDE`, and `SLACK_COOKIE_SIDE`. Of the per-account names, only `SLACK_TOKEN_<ACCOUNT>` and `SLACK_COOKIE_<ACCOUNT>` can also come from [secret files](#secrets-env-or-secret-files).
+
+3. Make the file readable by uid 1000. With only `$` references in it, `chmod 644 khipu.config.json` is enough. A file that contains secrets should instead belong to uid 1000 with mode 400.
+
+4. Mount it read-only in `docker-compose.override.yml`:
+
+   ```yaml
+   x-registry: &registry
+     volumes:
+       - type: bind
+         source: ./khipu.config.json
+         target: /app/khipu.config.json
+         read_only: true
+         bind:
+           create_host_path: false
+
+   services:
+     sync: *registry
+     web: *registry
+     ingress: *registry
+     mcp-http: *registry
+   ```
+
+   With `create_host_path: false`, a missing file is an error. The short `source:target` form would silently create a directory in its place.
+
+5. Apply it, and again after every change to the file:
+
+   ```bash
+   docker compose up -d --force-recreate
+   docker compose logs --tail 30 sync
+   ```
+
+   The sync log has one `[<platform>/<account>] polling every ...` line for each account.
+
+Rules that apply once the file lists any account:
+
+- **Only listed accounts are synced.** A platform that is left out is skipped even if its credentials are in `.env`.
+- **A Signal account on the signal-cli backend must be listed** (`"signal": [{ "name": "default" }]`). The automatic `default` Signal account exists only without a registry file.
+- A `$` reference to a variable that is not set stops the sync daemon with `Missing env var "..." for account "..."`, and the service restarts in a loop.
+- Messages are stored under the account name. Name the account that you already sync `default`, so that it continues where it was.
+- Sync one account by hand with `<platform>@<name>`, for example `docker compose run --rm sync khipu sync slack@work` (for Telegram, stop `sync` first, see below).
+
+## Telegram session
+
+**You cannot log in to Telegram inside the container.** The login writes the session to `/app/.env`, which the runtime user cannot write and which would not survive a new container anyway. Create a session for the server on your laptop, then store it on the server host.
+
+**Do not reuse the Mac's session string.** Telegram can revoke an authorization that is used from two places at once (`AUTH_KEY_DUPLICATED`).
+
+1. On the laptop, in a khipuchat installation where `khipu` is on the PATH, make an empty scratch directory with a `.env` of its own:
+
+   ```bash
+   mkdir -m 700 ~/khipu-server-session
+   cd ~/khipu-server-session
+   touch .env && chmod 600 .env
+   ```
+
+   Edit that `.env` so that it contains these four lines, with your values and an empty session:
+
+   ```
+   TELEGRAM_API_ID=your_api_id
+   TELEGRAM_API_HASH=your_api_hash
+   TELEGRAM_PHONE_NUMBER=+1234567890
+   TELEGRAM_SESSION_STRING=
+   ```
+
+2. Log in from that directory:
+
+   ```bash
+   env -u TELEGRAM_SESSION_STRING -u TELEGRAM_SESSION_STRING_FILE -u MEDIA_DIR \
+     KHIPU_DB_PATH="$PWD/session.db" khipu sync telegram
+   ```
+
+   Keep the `KHIPU_DB_PATH` part: without it the command writes into your real archive. Enter the phone number, the code, and your 2FA password if you have one. When `Auth saved` appears, press Ctrl+C. The session is now in the scratch `.env`.
+
+3. Bring the session to the server in one of two ways. Both are files on the host, so the session survives container recreation and image rebuilds.
+
+   **In `.env`.** Show the line with `grep '^TELEGRAM_SESSION_STRING=' .env` and put it in the server's `.env`, together with `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, and `TELEGRAM_PHONE_NUMBER`.
+
+   **As a secret file.** Copy the value alone to the server:
+
+   ```bash
+   (umask 077; sed -n 's/^TELEGRAM_SESSION_STRING=//p' .env > session.txt)
+   scp session.txt you@your-server:telegram_session
+   ```
+
+   On the server:
+
+   ```bash
+   sudo install -d -m 755 /etc/khipuchat
+   sudo install -o 1000 -g 1000 -m 400 ~/telegram_session /etc/khipuchat/telegram_session
+   rm ~/telegram_session
+   ```
+
+   Add to `docker-compose.override.yml` (see [the override file](#adding-to-compose-the-override-file)):
+
+   ```yaml
+   services:
+     sync:
+       environment:
+         TELEGRAM_SESSION_STRING_FILE: /run/secrets/telegram_session
+       secrets:
+         - telegram_session
+
+   secrets:
+     telegram_session:
+       file: /etc/khipuchat/telegram_session
+   ```
+
+   Keep `TELEGRAM_SESSION_STRING` empty in the server's `.env`, and keep the other three Telegram settings there.
+
+4. Start with `docker compose up -d` and check `docker compose logs sync`. Then delete the scratch directory on the laptop, which holds the session and any messages it fetched: `cd ~ && rm -r ~/khipu-server-session`.
+
+The server session appears in Telegram under Settings, Devices. Ending it there signs the server out.
+
+To run a one-off Telegram sync, stop the daemon first, so that the session is not in use twice:
+
+```bash
+docker compose stop sync
+docker compose run --rm sync khipu sync telegram --backfill-only   # exits instead of staying to listen
+docker compose up -d
+```
+
+Never run `khipu sync telegram` in a container without a session: it prompts for a login that it cannot save. With a registry file, use `khipu sync telegram@<name>`. Give each Telegram account in the registry its own session, in its own variable (for example `$TELEGRAM_SESSION_WORK`). Such a variable has no `_FILE` form, so it belongs in `.env`.
+
+## Signal through signal-cli
+
+On a server, Signal needs `SIGNAL_BACKEND=cli` and a [signal-cli](https://github.com/AsamK/signal-cli) daemon. `docker-compose.yml` does not include one: choose a signal-cli container image that you trust. khipuchat talks to the daemon through a UNIX socket on a shared volume, not over TCP, and reads attachments from a second shared volume.
+
+1. Add the settings to `.env`:
+
+   ```
+   SIGNAL_BACKEND=cli
+   SIGNAL_CLI_SOCKET=/run/signal-cli/socket
+   SIGNAL_CLI_ATTACHMENTS_DIR=/signal-attachments
+   ```
+
+2. Add the services to `docker-compose.override.yml`. Replace `<your-signal-cli-image>`. The `command` assumes that the image's entry point is `signal-cli`; adjust it if not.
+
+   ```yaml
+   services:
+     # Gives the new volumes to uid 1000, then exits.
+     signal-init:
+       image: khipuchat:local
+       user: root
+       network_mode: none
+       command: ["chown", "1000:1000", "/run/signal-cli", "/var/lib/signal-cli", "/var/lib/signal-cli/attachments"]
+       volumes: &signal-volumes
+         - signal-cli-socket:/run/signal-cli
+         - signal-cli-data:/var/lib/signal-cli
+         - signal-cli-attachments:/var/lib/signal-cli/attachments
+
+     signal-cli:
+       image: <your-signal-cli-image>
+       user: "1000:1000"
+       command: ["--config", "/var/lib/signal-cli", "daemon", "--socket", "/run/signal-cli/socket", "--receive-mode=manual"]
+       restart: unless-stopped
+       depends_on:
+         signal-init:
+           condition: service_completed_successfully
+       volumes: *signal-volumes
+       logging:
+         driver: json-file
+         options:
+           max-size: "10m"
+           max-file: "3"
+
+     sync:
+       volumes:
+         - signal-cli-socket:/run/signal-cli
+         - signal-cli-attachments:/signal-attachments:ro
+
+   volumes:
+     signal-cli-socket:
+     signal-cli-data:
+     signal-cli-attachments:
+   ```
+
+   The socket must be writable by uid 1000, which khipuchat runs as. Running the daemon as the same user takes care of that, and lets khipuchat read the attachments.
+
+   **Keep `--receive-mode=manual`.** khipuchat connects only while it polls. In the default mode the daemon receives messages as soon as it starts, and those that arrive between two polls are not stored.
+
+3. Build, start the daemon, and link it to your Signal account as a secondary device:
+
+   ```bash
+   docker compose build
+   docker compose up -d signal-cli
+   docker compose run --rm sync khipu sync signal --link
+   ```
+
+   Scan the QR code from Signal on your phone (Settings, Linked devices, Link new device) within two minutes.
+
+4. Start the stack with `docker compose up -d`.
+
+Things to know:
+
+- With a [registry file](#several-accounts-the-account-registry), list the account: `"signal": [{ "name": "default" }]`.
+- Link one account only. khipuchat does not name an account in its requests, so a daemon that holds several refuses them.
+- Only messages from the time of linking onward are archived.
+- The `signal-cli-data` volume holds the keys of the linked device. Treat it as a secret. `docker compose down -v` deletes it, and you then link again.
+- If the daemon is down, the sync log shows a Signal error on each poll and the other platforms continue.
+
+## Slack from a server
+
+Slack session tokens (`xoxc-`, used with the `d` cookie in `SLACK_COOKIE`) belong to a browser login. Using them from a datacenter IP address may trigger Slack's unusual-access checks. This deployment setup neither detects that nor signs you in again: detection and re-authentication belong to the Slack integration. Watch the sync log for `[slack/<account>] error:` lines, and be ready to replace the token and cookie (then `docker compose up -d`).
 
 ## Exposing the ingress
 
@@ -397,6 +671,102 @@ tailscale funnel status   # confirm that this port is not marked as public
 
 **Outside compose** (`khipu web` or `npm run web`), the web UI does not load `.env`: export `WEB_USER`, `WEB_PASS`, `WEB_HOST`, `WEB_PORT`, `DB_KEY`, and `KHIPU_DEPLOYMENT` in the shell. Without credentials it only listens on a loopback address. For IPv6 loopback, write `WEB_HOST=::1` without brackets.
 
+## MCP access
+
+The ingress does not serve MCP. There are two other ways in, and both read the server's archive.
+
+### Over stdio
+
+A client that can start a command needs no published port:
+
+```bash
+docker compose run --rm -T sync khipu mcp
+```
+
+From another machine, configure the MCP client to run it over SSH, for example with the command `ssh` and the arguments `you@your-server` and `cd /opt/khipuchat && docker compose run --rm -T sync khipu mcp`. Protocol messages use standard output. The notices on standard error, including one saying that Claude Desktop is not configured, are harmless. Leave `MCP_SECRET` unset unless your client can send it with each tool call.
+
+### Remote endpoint (optional profile)
+
+For cloud clients, `docker-compose.yml` has an `mcp-http` service in the `remote-mcp` profile. Put at least one `MCP_TOKEN_<CLIENT>` (32 characters or more, see [REMOTE-MCP.md](REMOTE-MCP.md)) in `.env`, then:
+
+```bash
+docker compose --profile remote-mcp up -d
+curl http://127.0.0.1:3335/healthz
+# {"status":"ok"}
+```
+
+Without a token the service restarts in a loop. Publish `127.0.0.1:3335` with a tunnel as described in [REMOTE-MCP.md](REMOTE-MCP.md).
+
+Its log contains this warning, which is expected here:
+
+```
+remote MCP warning: 0.0.0.0 is not a loopback address; the endpoint is reachable from the network without TLS. Publish it through a TLS tunnel instead.
+```
+
+Inside the container the endpoint must listen on `0.0.0.0`, or the published port could not reach it. On the host the port is bound to `127.0.0.1` only. Other containers on the same compose network can reach it too, and need a token like anyone else.
+
+## Local LLM with Ollama
+
+You can run a model server as one more compose service. Add to `docker-compose.override.yml`:
+
+```yaml
+services:
+  ollama:
+    image: ollama/ollama
+    restart: unless-stopped
+    volumes:
+      - ollama-models:/root/.ollama
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  ollama-models:
+```
+
+It publishes no port: only the other services on the compose network can reach it. Add to `.env`:
+
+```
+OLLAMA_HOST=http://ollama:11434
+KHIPU_LLM_LOCAL_HOSTS=ollama
+```
+
+Then start it, download a model, and ask a question:
+
+```bash
+docker compose up -d
+docker compose exec ollama ollama pull qwen2.5
+docker compose exec sync khipu ask "who did I talk to last week?"
+```
+
+`khipu ask` uses `OLLAMA_HOST` and `OLLAMA_MODEL` (default `qwen2.5`). The model needs memory and disk space on top of what khipuchat uses.
+
+`KHIPU_LLM_LOCAL_HOSTS` belongs to the llm-provider feature, which is **not part of this version**: setting it has no effect yet. With that feature, an endpoint whose hostname is neither a loopback address nor listed there counts as a cloud provider, which is refused unless cloud use is allowed. Listing `ollama` makes the service count as local, so that local-only routing works while cloud providers stay disallowed. Do not set `KHIPU_LLM_ALLOW_CLOUD` for this. The list takes hostnames only (no scheme, port, or IP address), and by listing a name you assert that it is a private destination under your control.
+
+## Data files
+
+Some features keep a configuration file next to the archive. No feature in this version reads one yet.
+
+| File | Default location on the server | Setting that overrides it | Owning feature |
+|---|---|---|---|
+| `khipu.triage.json` | `/app/data/khipu.triage.json` | `KHIPU_TRIAGE_CONFIG` | triage-agent |
+| `khipu.notify.json` | `/app/data/khipu.notify.json` | `KHIPU_NOTIFY_CONFIG` | notifier |
+| `khipu.actions.json` | `/app/data/khipu.actions.json` | `KHIPU_ACTIONS_CONFIG` | action-runner |
+
+- The default is the directory of the archive, so the files are in the `khipu-data` volume and survive rebuilds.
+- A setting takes a file path. Use an absolute path under `/app/data`: a relative one is resolved against the current directory, which is read-only in the container.
+- Outside compose, these settings are read from the process environment only, not from the project `.env`.
+- The account registry is not one of these files. It is read from `/app/khipu.config.json` (see [the account registry](#several-accounts-the-account-registry)).
+
+To copy a file into the volume with the right owner (here the triage file from the current directory):
+
+```bash
+docker compose run --rm --no-deps -T --user root -v "$PWD/khipu.triage.json":/in.json:ro sync \
+  sh -c 'cp /in.json /app/data/khipu.triage.json && chown node:node /app/data/khipu.triage.json && chmod 600 /app/data/khipu.triage.json'
+```
+
 ## Backups
 
 `khipu backup` takes a consistent copy of the archive while the services keep running:
@@ -431,6 +801,7 @@ The command copies the database only. Also copy:
 
 - stored media: `docker compose cp sync:/app/data/media /var/backups/khipuchat/` (the directory exists once an image has been synced);
 - `.env`, `docker-compose.override.yml`, secret files, and `khipu.config.json` if you use one, stored securely;
+- [data files](#data-files), if you have any (`docker compose cp sync:/app/data/<name> /var/backups/khipuchat/`);
 - `DB_KEY`, kept apart from the backups.
 
 Things to know about `--out`:
@@ -515,13 +886,15 @@ The same procedure restores a server backup and moves an archive from your Mac t
    # docker compose --profile remote-mcp up -d
    ```
 
+If you ran step 4 more than once, each run created another `pre-restore-<timestamp>` directory. The **earliest** one holds your original archive; the later ones hold copies that an earlier run installed. Delete none of them until you are satisfied with the result.
+
 Once you are satisfied, delete the `pre-restore-<timestamp>` directory (`docker compose exec sync rm -r /app/data/pre-restore-<timestamp>`).
 
 ### Going back to the previous archive
 
 **Do not just move the old files back over the restored ones.** The restored database can have its own `-wal` and `-shm` files. Left next to the old database, they are applied to it and corrupt it. Use this procedure, which moves the current files out of the way first.
 
-1. Stop everything, and find the name of the directory that step 4 created:
+1. Close any `docker compose run` session that uses the archive (`docker compose down` does not stop it). Then stop everything, and find the name of the directory that step 4 created (the earliest one, if there are several):
 
    ```bash
    docker compose --profile remote-mcp down
@@ -559,6 +932,33 @@ Once you are satisfied, delete the `pre-restore-<timestamp>` directory (`docker 
    ```
 
    If the directory or its `khipuchat.db` is not found, the command fails without changing anything.
+
+   **If this script is interrupted, do not start anything yet.** Look at both places with `docker compose run --rm --no-deps -T sync ls /app/data /app/data/<pre-restore directory>`.
+
+   - If the pre-restore directory still contains `khipuchat.db`, nothing has been moved back: run the script again.
+   - If it no longer does, move every remaining file there (`khipuchat.db-wal`, `-shm`, `-journal`) into `/app/data`, so that the old database is complete again. Put the directory name from step 1 in the first line:
+
+     ```bash
+     OLD_SET="pre-restore-<timestamp>"
+
+     docker compose run --rm --no-deps -T --user root sync sh -eu -c '
+       case "$1" in
+         pre-restore-?*) ;;
+         *) echo "not a pre-restore directory name: $1" >&2; exit 1 ;;
+       esac
+       old="/app/data/$1"
+       test -d "$old" || { echo "no such directory: $old" >&2; exit 1; }
+       test ! -e "$old/khipuchat.db" || { echo "khipuchat.db is still in $old: run the swap script again" >&2; exit 1; }
+       test -f /app/data/khipuchat.db || { echo "no khipuchat.db in /app/data" >&2; exit 1; }
+       for f in "$old"/khipuchat.db-*; do
+         if [ -e "$f" ]; then mv "$f" /app/data/; fi
+       done
+       chown node:node /app/data/khipuchat.db*
+       ls -ln "$old" /app/data
+     ' sh "$OLD_SET"
+     ```
+
+     If the command prints an error, nothing was changed: do not start the services. Otherwise it lists the pre-restore directory and `/app/data`. Before you continue, confirm that no `khipuchat.db-*` file remains in the pre-restore directory: the old database must not start without its `-wal` file.
 
 3. Set `DB_KEY` (or the contents of the `DB_KEY_FILE` file) back to the key of the old archive. If the old archive was not encrypted, leave it unset.
 
@@ -677,3 +1077,27 @@ docker compose up -d --build
 This leaves the checkout in a detached HEAD state, where `git pull` does not work. Before the next upgrade, check out the branch again, for example `git checkout master`.
 
 If the older version cannot read the archive, [restore](#restoring-a-backup-or-moving-an-existing-archive) the backup from step 1.
+
+## First-deployment checks
+
+Run these once by hand on a new server.
+
+1. **Services.** `docker compose ps` shows `sync`, `web`, and `ingress` up, and `ingress` healthy. The sync log has the skip and polling lines you expect.
+2. **Ping through your proxy or tunnel:** 401 without the token, 200 with it (see [Verify with ping](#verify-with-ping)).
+3. **Data survives recreation.** Note the message count, recreate the containers, and count again. The numbers match, apart from messages synced in between.
+
+   ```bash
+   docker compose run --rm --no-deps -T sync khipu backup --out /tmp/count.db   # "Messages verified: N"
+   docker compose up -d --force-recreate
+   docker compose run --rm --no-deps -T sync khipu backup --out /tmp/count.db
+   ```
+
+4. **The embedding model loads.** This matters most on arm64: continuous integration builds the arm64 image but does not load the model there. The command downloads the model into the `model-cache` volume if needed:
+
+   ```bash
+   docker compose run --rm --no-deps -T sync node_modules/.bin/tsx -e 'import("/app/src/embeddings.ts").then(m => (m.embed ?? m.default.embed)(["check"])).then(v => console.log("embedding dimensions:", v[0].length))'
+   # embedding dimensions: 384
+   ```
+
+5. **Restart after a reboot.** Reboot the server and run `docker compose ps` again.
+6. **Backups.** Run your backup script once, and check that the file arrived on the other machine.

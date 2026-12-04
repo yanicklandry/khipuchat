@@ -72,20 +72,22 @@ The stdio setting `MCP_SECRET` is not used by the remote endpoint.
 
 ### Token files (`_FILE`)
 
-`MCP_TOKEN_<CLIENT>_FILE=/path/to/token` (reading the token from a file instead of the environment) works only once the cloud-deployment spec's secret-file loader exists, and only when the endpoint is started through the `khipu` CLI, which runs that loader. Until then, or when the endpoint is started any other way, the file is not read and startup fails naming the unresolved setting:
+Instead of putting a token in the environment, you can set `MCP_TOKEN_<CLIENT>_FILE=/path/to/token`. The `khipu` command reads the file (one trailing newline is removed) before it starts the endpoint. Set the token or its `_FILE` setting, never both. An empty or unreadable file stops `khipu` with a message naming the setting.
+
+The `_FILE` setting must be in the process environment. Outside compose, export it in the shell: written only in `.env`, it is not resolved. Starting the endpoint another way (`npm run mcp -- --http`) does not resolve it either. In both cases startup fails:
 
 ```
 Remote MCP: MCP_TOKEN_MUSE_FILE is set but its token was not loaded; start through the khipu CLI so secret files are resolved.
 ```
 
-For now, put tokens directly in `.env`.
+In compose, `.env` becomes the process environment of the container, and the token file must be mounted into the `mcp-http` service and be readable by uid 1000. See [using secret files with compose](DEPLOYMENT.md#using-secret-files-with-compose).
 
 ## Settings
 
 | Setting | Default | Meaning |
 |---|---|---|
 | `MCP_TOKEN_<CLIENT>` | none (at least one required) | Bearer token for one client; 32 characters minimum, unique per client |
-| `MCP_TOKEN_<CLIENT>_FILE` | none | Path to a file holding the token; needs the cloud-deployment secret-file loader and a start through `khipu` |
+| `MCP_TOKEN_<CLIENT>_FILE` | none | Path to a file holding the token, resolved when started through `khipu` |
 | `MCP_TOOLS_<CLIENT>` | all tools | Comma-separated allowlist of tool names for that client |
 | `MCP_HTTP_HOST` | `127.0.0.1` | Address to listen on. Keep the loopback default when publishing through a tunnel |
 | `MCP_HTTP_PORT` | `3335` | Port to listen on (1 to 65535) |
@@ -227,7 +229,7 @@ If the client sends an `Origin` header (browser-based clients usually do), add t
 
 The endpoint is reachable only while the machine running `khipu mcp --http` is on, awake, and online, and while the tunnel is running. On a Mac that means the client gets errors whenever the Mac sleeps or is closed. Keep the Mac awake (for example with `caffeinate -s` while on power, or the Energy settings) if a client needs it during the day.
 
-For always-on access, run the endpoint on a server through the cloud-deployment setup. Sources that only work on macOS (iMessage, WhatsApp, Zalo) still sync on the Mac; the server holds the archive that the remote endpoint reads.
+For always-on access, run the endpoint on a server with [Docker compose](#docker-compose). It then reads the server's own archive, which does not synchronize with the one on your Mac: platforms that run only on the Mac (iMessage, WhatsApp, Zalo, Facebook Messenger, Beeper-backed Signal) are not in it unless you move the Mac archive to the server (see [restoring or moving an archive](DEPLOYMENT.md#restoring-a-backup-or-moving-an-existing-archive)).
 
 ## Privacy and revocation
 
@@ -256,7 +258,7 @@ Every request writes one line to stderr, prefixed `[remote-mcp]`, with an ISO ti
 - `auth-failed` `reason` is one of `origin`, `missing`, `malformed`, `unknown-token`, `query-token`. `path` never includes the query string.
 - The log never contains tool arguments, tool results, message content, or tokens.
 
-Behind a tunnel, `addr` is the caller's address taken from the `X-Forwarded-For` header, which is trusted only when the connection comes from loopback (where Tailscale Funnel and cloudflared connect from). A direct connection shows its socket address.
+Behind a tunnel, `addr` is the caller's address taken from the `X-Forwarded-For` header, which is trusted only when the connection comes from loopback (where Tailscale Funnel and cloudflared connect from). A direct connection shows its socket address. In the compose service, connections reach the endpoint from the Docker network rather than from loopback, so `addr` shows a Docker network address, not the caller's.
 
 ## Troubleshooting
 
@@ -278,10 +280,19 @@ If the client cannot connect at all, check in order: `curl http://127.0.0.1:3335
 
 ## Docker compose
 
-Once the cloud-deployment spec is implemented, its compose stack provides an optional `mcp-http` service under the `remote-mcp` profile. It runs `khipu mcp --http`, publishes the port only on the host's loopback interface (`127.0.0.1:3335`), and is health-checked through `/healthz`:
+The repository's `docker-compose.yml` has an optional `mcp-http` service under the `remote-mcp` profile. It runs `khipu mcp --http`, publishes the port only on the host's loopback interface (`127.0.0.1:3335`), and is health-checked through `/healthz`. Set up the stack as in the [deployment guide](DEPLOYMENT.md#mcp-access), add your `MCP_TOKEN_<CLIENT>` settings to `.env`, then:
 
 ```bash
-docker compose --profile remote-mcp up -d mcp-http
+docker compose --profile remote-mcp up -d
+docker compose --profile remote-mcp logs mcp-http
 ```
 
-Publish it with Tailscale Funnel or Cloudflare Tunnel from the host exactly as above. The web UI's ingress server never exposes MCP; the remote endpoint is always its own process on its own port.
+Publish it with Tailscale Funnel or Cloudflare Tunnel from the host exactly as above.
+
+Differences from running it by hand:
+
+- Compose sets `MCP_HTTP_HOST=0.0.0.0` and `MCP_HTTP_PORT=3335` for the service; values in `.env` have no effect. The startup warning about a non-loopback address is therefore expected: it refers to the address inside the container, which the published port needs. On the host the port stays on `127.0.0.1`.
+- After changing a token or allowlist in `.env`, run `docker compose --profile remote-mcp up -d` again. `restart` does not apply the new values.
+- To take the endpoint offline, run `docker compose --profile remote-mcp stop mcp-http`.
+
+The ingress never exposes MCP. The remote endpoint is always its own process on its own port.
