@@ -17,6 +17,8 @@ vi.mock('../src/platforms/zalo/session', () => ({
 
 import { parseUserInfo } from '../src/platforms/zalo/user-info'
 import { createZaloClient } from '../src/platforms/zalo/client'
+import { isRealName, pickProfileName, chooseChatName } from '../src/platforms/zalo/names'
+import { initDb, upsertChat, type Chat } from '../src/db'
 
 describe('parseUserInfo', () => {
   const entry = (userId: unknown, displayName: unknown = 'Display', zaloName: unknown = 'Profile') =>
@@ -103,5 +105,78 @@ describe('ZaloClient.lookupProfiles', () => {
 
     await expect(client.lookupProfiles(['111'])).rejects.toBe(failure)
     expect(zca.getUserInfo).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('isRealName', () => {
+  it.each([undefined, null, '', '   ', '111', '  111  '])('treats %j as no name', value => {
+    expect(isRealName(value, '111')).toBe(false)
+  })
+
+  it('accepts any other non-blank value, including another number', () => {
+    expect(isRealName('Lan', '111')).toBe(true)
+    expect(isRealName('222', '111')).toBe(true)
+  })
+})
+
+describe('pickProfileName', () => {
+  const pick = (displayName: string | null, zaloName: string | null) =>
+    pickProfileName({ uid: '111', displayName, zaloName })
+
+  it('prefers the display name, trimmed', () => {
+    expect(pick('  Lan  ', 'lan.n')).toBe('Lan')
+  })
+
+  it.each([null, '', '   ', '111'])('falls back to the trimmed profile name when the display name is %j', value => {
+    expect(pick(value, ' lan.n ')).toBe('lan.n')
+  })
+
+  it('gives null when neither field is a real name', () => {
+    expect(pick(null, null)).toBeNull()
+    expect(pick('  ', '')).toBeNull()
+    expect(pick('111', ' 111 ')).toBeNull()
+  })
+})
+
+describe('chooseChatName', () => {
+  const absent = [null, '', '   ', '111', ' 111 ']
+  const seed = (name: string, overrides: Partial<Chat> = {}) =>
+    upsertChat({
+      external_id: '111', account: 'default', platform: 'zalo', type: 'private', username: null, name,
+      ...overrides,
+    })
+
+  beforeEach(() => {
+    initDb(':memory:')
+  })
+
+  it('takes a real candidate, trimmed, over the stored name', () => {
+    seed('Old name')
+    expect(chooseChatName('default', '111', '  Lan  ')).toBe('Lan')
+  })
+
+  it.each(absent)('never replaces a stored real name with the candidate %j', candidate => {
+    seed('Lan')
+    expect(chooseChatName('default', '111', candidate)).toBe('Lan')
+  })
+
+  it.each(absent)('uses the uid as placeholder for a new chat with the candidate %j', candidate => {
+    expect(chooseChatName('default', '111', candidate)).toBe('111')
+  })
+
+  it('names a new chat from a real candidate', () => {
+    expect(chooseChatName('default', '111', 'Lan')).toBe('Lan')
+  })
+
+  it.each(['111', '', '   '])('falls back to the uid when the stored name is %j', stored => {
+    seed(stored)
+    expect(chooseChatName('default', '111', null)).toBe('111')
+  })
+
+  it('reads only the Zalo chat of the given account', () => {
+    seed('Other account', { account: 'work' })
+    seed('Other platform', { platform: 'telegram' })
+    expect(chooseChatName('default', '111', null)).toBe('111')
+    expect(chooseChatName('work', '111', null)).toBe('Other account')
   })
 })

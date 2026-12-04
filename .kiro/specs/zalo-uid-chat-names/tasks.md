@@ -27,7 +27,7 @@
   - _Requirements: 4.3, 4.4_
 
 - [ ] 2. Core: name rules and resolution
-- [ ] 2.1 Define the rules for what counts as a real name
+- [x] 2.1 Define the rules for what counts as a real name
   - Treat blank values and the contact's own uid as no name
   - Prefer the display name, otherwise the Zalo profile name, trimmed
   - Choose the name for a live chat write: a real candidate, else the stored name, else the uid as placeholder
