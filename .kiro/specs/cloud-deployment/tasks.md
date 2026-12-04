@@ -119,7 +119,7 @@
   - _Requirements: 15.4, 15.7, 15.8, 15.10, 15.11_
   - _Boundary: CapabilityTokens, IngressConfig_
 
-- [ ] 4.3 Authenticate ingress requests by token or signed capability
+- [x] 4.3 Authenticate ingress requests by token or signed capability
   - Extract a credential from a bearer Authorization header, from the password of Basic credentials regardless of username, or from the module's declared header on that module's paths only; never accept query-string tokens
   - Accept the master token everywhere and a module token only under that module's base path; compare via fixed-length digests in constant time without early exit across candidates
   - Reject with 401, a bearer challenge header, and a generic body; log method, path without query, client address, and reason category without any credential
@@ -260,3 +260,4 @@
 - Reviewer briefs must include the implementer's RED_PHASE_OUTPUT verbatim; do not ask reviewers to reproduce RED against HEAD sources (denied by the permission classifier).
 - 4.5: use formatIngressConfigError (src/ingress/config.ts) for the exit message; port 0 is rejected, so the spawn test must pick a free port first.
 - 4.3/4.4: redactCapabilityPath matches exactly, so //v1/..., /v1/Notify/A/..., or percent-encoded segments leak a live token into logs. Make log redaction also mask token-shaped segments and consider case-sensitive, strict routing.
+- 4.4: use safeLogPath (src/ingress/auth.ts) for every logged path; the auth log line already starts with [ingress], so the injected logger must not prefix it again; use case-sensitive strict routing. Log hardening from 4.3 review: strip scheme/authority from absolute-form targets; restrict the logged client address to IP characters or 'unknown'.
