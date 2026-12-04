@@ -1,7 +1,8 @@
+import { readSigningKey } from './capability'
 import type { IngressConfig } from './types'
 
 // Parses and validates the ingress settings from an injected env. Errors name
-// settings and never carry a token.
+// settings and never carry a token or key.
 
 export type IngressConfigError =
   | { readonly kind: 'token-missing' }
@@ -48,6 +49,9 @@ export function loadIngressConfig(env: NodeJS.ProcessEnv, moduleIds: readonly st
     perModule.set(moduleId, token)
   }
 
+  const signing = readSigningKey(env)
+  if (!signing.ok) return tooShort(signing.name)
+
   const rawPort = env[PORT] ?? ''
   const port = parsePort(rawPort)
   if (port === null) return fail({ kind: 'invalid-port', value: rawPort })
@@ -60,8 +64,7 @@ export function loadIngressConfig(env: NodeJS.ProcessEnv, moduleIds: readonly st
       port,
       trustProxy: trustProxy === '1' || trustProxy === 'true',
       tokens: { master, perModule },
-      // No signed links until the capability helper's signing key reader is wired in here.
-      signingKey: null,
+      signingKey: signing.signingKey,
     },
   }
 }

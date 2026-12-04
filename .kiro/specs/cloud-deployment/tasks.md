@@ -111,7 +111,7 @@
   - _Requirements: 7.2, 7.3, 8.5, 9.5, 9.8, 15.1_
   - _Boundary: IngressConfig_
 
-- [ ] 4.2 Add the signed capability helper
+- [x] 4.2 Add the signed capability helper
   - Provide the helper in the config layer using only `node:crypto` and ingress types: sign and verify `<payload>.<exp>.<sig>` tokens with the per-module key derived from the signing key and the `khipu-ingress-capability:v1:<module id>` label, payload and expiry format checks, signature check before expiry check, constant-time comparison of decoded signature bytes, and the reasons malformed, invalid, and expired
   - Provide the reader for the verified capability from response locals, the signing key reader with the 32-character minimum, and the path redactor that replaces the capability segment with `<capability>`; re-export the capability types from the helper
   - Wire the signing key reader into the ingress configuration loader: unset or empty gives a null signing key, a set key shorter than 32 characters gives the too-short error naming `INGRESS_SIGNING_KEY`; extend the configuration tests for both cases
@@ -259,3 +259,4 @@
 - sync-all and platform scripts (except telegram, slack) do not load .env: KHIPU_DEPLOYMENT and SIGNAL_BACKEND set only in .env are not seen by their gate. Mention in the deployment guide (8.6).
 - Reviewer briefs must include the implementer's RED_PHASE_OUTPUT verbatim; do not ask reviewers to reproduce RED against HEAD sources (denied by the permission classifier).
 - 4.5: use formatIngressConfigError (src/ingress/config.ts) for the exit message; port 0 is rejected, so the spawn test must pick a free port first.
+- 4.3/4.4: redactCapabilityPath matches exactly, so //v1/..., /v1/Notify/A/..., or percent-encoded segments leak a live token into logs. Make log redaction also mask token-shaped segments and consider case-sensitive, strict routing.

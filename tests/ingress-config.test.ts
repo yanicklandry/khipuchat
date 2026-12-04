@@ -89,6 +89,27 @@ describe('loadIngressConfig errors', () => {
   })
 })
 
+describe('loadIngressConfig signing key', () => {
+  it.each<[NodeJS.ProcessEnv]>([[{}], [{ INGRESS_SIGNING_KEY: '' }]])(
+    'gives a null signing key for %j',
+    (signing) => {
+      expect(ok({ INGRESS_TOKEN: MASTER, ...signing }).signingKey).toBeNull()
+    },
+  )
+
+  it('takes a signing key of at least 32 characters', () => {
+    const key = 's'.repeat(32)
+    expect(ok({ INGRESS_TOKEN: MASTER, INGRESS_SIGNING_KEY: key }).signingKey).toBe(key)
+  })
+
+  it('rejects a short signing key, naming the setting and not the key', () => {
+    const error = err({ INGRESS_TOKEN: MASTER, INGRESS_SIGNING_KEY: 'secretvalue' })
+    expect(error).toEqual({ kind: 'token-too-short', name: 'INGRESS_SIGNING_KEY', minLength: 32 })
+    expect(formatIngressConfigError(error)).toContain('INGRESS_SIGNING_KEY')
+    expect(formatIngressConfigError(error)).not.toContain('secretvalue')
+  })
+})
+
 describe('loadIngressConfig per-module tokens', () => {
   it('reads tokens for registered module ids only, keyed by module id', () => {
     const env = {

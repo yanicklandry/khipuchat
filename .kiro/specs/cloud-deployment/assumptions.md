@@ -357,3 +357,13 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Capability signing refuses expiries over 12 digits
+- Run: mx8llb29dyiy
+- Phase: impl
+- Question: The design says signing refuses only non-safe or negative expiries, but verification rejects expiries over 12 digits as malformed. Which wins?
+- Decision: signCapability also throws RangeError above 999999999999, so every token it signs can be verified (15.11).
+- Alternatives: Sign it anyway and fail at verification; Accept longer expiries at verification
+- Impact: low
+- Reversible: yes
+- Status: assumed
