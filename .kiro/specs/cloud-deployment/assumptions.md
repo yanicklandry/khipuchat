@@ -377,3 +377,13 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Fix the web UI basic-auth bypass outside the task list
+- Run: mx8llb29dyiy
+- Phase: impl
+- Question: The web UI protected only paths starting with lowercase /api, so /API/chats and / served archive data without credentials. The design says routes are unchanged. Fix it now or leave it?
+- Decision: Fixed in src/web/routes.ts as a separate reviewed commit: with WEB_USER and WEB_PASS set, every route requires basic auth. Behavior without credentials is unchanged. The security-hardening spec and design.md still describe the old /api-only gate and were not edited.
+- Alternatives: Record it as a blocker; Leave it as a residual risk as design.md did
+- Impact: high
+- Reversible: yes
+- Status: assumed

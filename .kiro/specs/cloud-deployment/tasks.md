@@ -266,3 +266,4 @@
 - 4.6: src/ingress/server.ts is the only ingress file that reads or writes process.env. 7: `khipu ingress` runs src/ingress/server.ts, which resolves secret files itself. Ingress modules must log through ctx.log, never console.
 - tests/ingress-isolation.test.ts: schema modules reachable from ingress must use `import type` for the SQLite driver.
 - 8.5/8.6: the web UI does not load .env (WEB_*, DB_KEY, KHIPU_DEPLOYMENT set only there are ignored by npm run web / khipu web); use WEB_HOST=::1 without brackets. 7: confirm khipu web resolves WEB_USER_FILE/WEB_PASS_FILE.
+- Web UI basic auth now covers every route when WEB_USER and WEB_PASS are set (was /api only, case-sensitive). Docs must say so (8.5), and 8.6 should correct the stale line in .kiro/steering/tech.md about /api/* only.
