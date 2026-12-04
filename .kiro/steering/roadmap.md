@@ -70,7 +70,7 @@ Discovery + viability research recorded in each spec's brief.md/research.md.
 - [x] facebook-direct -- Discovery concluded **not recommended**: no first-party "linked device" mechanism exists for Facebook Messenger (unlike Signal); every technical path (unofficial fca-unofficial-style session emulation, browser automation) is a ToS violation with real account-ban risk, and the main unofficial library was archived May 2026. Staying on the Beeper adapter for Facebook Messenger is the pragmatic choice. No requirements/design/tasks generated; not proceeding unless the risk tradeoff is explicitly revisited.
 
 ## Remote MCP (2026-11-13)
-- [x] remote-mcp -- Shipped: `khipu mcp --http`, Streamable HTTP with one bearer token per client (decision D18). Open follow-ups: GitHub issues #10 (secret files, blocked on cloud-deployment) and #11 (remote-mcp-followups).
+- [x] remote-mcp -- Shipped: `khipu mcp --http`, Streamable HTTP with one bearer token per client (decision D18). Open follow-ups: GitHub issues #10 (secret files, blocked on cloud-deployment) and #11 (remote-mcp-followups, implemented 2026-12-04, see Phase 6).
 
 ## Phase 5 (2026-11-12 discovery): Important-message alerting
 Scenario driving this phase: a new transaction lands in Slack `#08-expedition`, which means an ADV report must be generated. khipuchat, always running on a cloud server, sees the message within minutes, an intermediate LLM (Muse Spark, or a local Ollama model) triages it with knowledge of whether the user's phone and laptop are together and where, decides it is important, and pushes a notification to the right device (and, later, kicks off the action itself).
@@ -124,7 +124,7 @@ Found during a status review on 2026-12-04: the background sync agent had been c
 - [x] khipu-doctor -- (P2) `khipu doctor` health check: daemon really running, staleness per platform and account, log size, Node 24 ABI, missing credentials; non-zero exit on failure. Dependencies: setup-sync-stale-path, sync-status-env-accounts
 - [x] zalo-uid-chat-names -- (P3, bug) resolve the 26 Zalo chats still named by bare uid through zca-js user info in zalo-sync. Dependencies: none. Status 2026-12-04: implemented and validated; names are applied by the next Zalo syncs.
 - [x] zalo-history-probe-window -- (P3, bug) `khipu import zalo-history` gives up too early on the first launch after a Zalo PC update; longer or adaptive probe and an accurate message. Dependencies: none. Status 2026-12-04: implemented; validation is MANUAL_VERIFY_REQUIRED (task 4, a run on a real Zalo PC, is still open).
-- [x] remote-mcp-followups -- (P3) GitHub issue #11: ignore empty allowlist entries, consolidate helpers duplicated between `src/remote-mcp/*` and `src/mcp.ts`. Dependencies: none
+- [x] remote-mcp-followups -- (P3) GitHub issue #11: ignore empty allowlist entries, consolidate helpers duplicated between `src/remote-mcp/*` and `src/mcp.ts`. Dependencies: none. Status 2026-12-04: implemented, validation GO. Empty entries are now ignored; no helper was consolidated, because the shared logic already lives in `src/tool-registry.ts` and the remaining repeats would not shrink the code. Issue #11 is left for the owner to close.
 
 Not in tukuy: GitHub issue #9 (hyphen search crash) already has PR #12 open; review and merge it.
 

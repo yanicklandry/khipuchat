@@ -1,28 +1,7 @@
 {
-  "specName": "remote-mcp-followups",
-  "completedPhases": [
-    "steering",
-    "discovery",
-    "init",
-    "requirements",
-    "validate-gap",
-    "design",
-    "validate-design",
-    "tasks",
-    "impl"
-  ],
+  "specName": "cloud-deployment",
+  "completedPhases": [],
   "done": false,
-  "run": {
-    "runId": "mx8llb29dyiy",
-    "pid": 19803,
-    "startedAt": "2026-12-04T06:23:42.780Z",
-    "heartbeatAt": "2026-12-04T14:48:18.031Z",
-    "exit": null,
-    "spec": "remote-mcp-followups",
-    "phase": "validate-impl",
-    "phaseStartedAt": "2026-12-04T14:48:18.031Z",
-    "parked": true
-  },
   "completedQueueSpecs": [
     "platform-abstraction",
     "imessage-sync",
@@ -47,8 +26,20 @@
     "facebook-messenger",
     "sync-status-env-accounts",
     "zalo-uid-chat-names",
-    "zalo-history-probe-window"
+    "zalo-history-probe-window",
+    "remote-mcp-followups"
   ],
+  "run": {
+    "runId": "mx8llb29dyiy",
+    "pid": 19803,
+    "startedAt": "2026-12-04T06:23:42.780Z",
+    "heartbeatAt": "2026-12-04T14:50:06.158Z",
+    "exit": null,
+    "spec": "cloud-deployment",
+    "phase": "steering",
+    "phaseStartedAt": "2026-12-04T14:50:06.158Z",
+    "parked": true
+  },
   "briefPath": ".kiro/brief.md",
   "checkpoints": {
     "setup-sync-stale-path": [
