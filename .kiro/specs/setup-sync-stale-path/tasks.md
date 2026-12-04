@@ -34,7 +34,7 @@ All test runs use Node 24. Implementation tasks (1 to 4.1) must not touch the re
   - _Depends: 1_
   - _Requirements: 1.1, 1.2, 1.3, 1.4, 3.3, 4.2, 5.4, 6.2_
 
-- [ ] 2.4 (P) List every reason an install cannot work
+- [x] 2.4 (P) List every reason an install cannot work
   - Non-macOS is reported alone; otherwise wrong Node major version, each missing launch file or daemon script by role and path, and too little free space to archive an oversized log
   - Observable: unit tests show each problem's message naming the path or versions, and an empty list for a healthy machine
   - _Boundary: Preflight_
