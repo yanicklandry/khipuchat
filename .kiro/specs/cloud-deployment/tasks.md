@@ -170,7 +170,7 @@
   - _Boundary: BackupCommand_
   - _Depends: 1.1, 1.2, 1.4_
 
-- [ ] 7. Integration: route new commands and secret files through the khipu command
+- [x] 7. Integration: route new commands and secret files through the khipu command
   - The command router resolves secret files once, before anything reads credentials (including the account check), passes the resolved env with consumed companion file settings removed to every spawned script, and exits 1 with the formatted error on conflict or unreadable file
   - Add the ingress and backup subcommands with help lines; the router adds no platform gate of its own, since each platform script refuses itself
   - Router tests cover the new subcommands, a file-supplied secret reaching the child without its file setting, and secret-file failure exiting 1 before any child is spawned; they pass
@@ -268,3 +268,4 @@
 - 8.5/8.6: the web UI does not load .env (WEB_*, DB_KEY, KHIPU_DEPLOYMENT set only there are ignored by npm run web / khipu web); use WEB_HOST=::1 without brackets. 7: confirm khipu web resolves WEB_USER_FILE/WEB_PASS_FILE.
 - Web UI basic auth now covers every route when WEB_USER and WEB_PASS are set (was /api only, case-sensitive). Docs must say so (8.5), and 8.6 should correct the stale line in .kiro/steering/tech.md about /api/* only.
 - 8.5: a killed backup leaves `<out>.partial` (delete by hand); the --out parent directory must exist. 7: `khipu backup` runs src/backup.ts and must keep the caller's cwd (relative --out). 9: open hardening from the task 6 review: --out `<archive>-journal` is accepted and the file is later discarded by SQLite.
+- 8.5: `_FILE` settings written only in `.env` apply to backup and ingress, not to other khipu subcommands; the same `<NAME>_FILE` set both in the process env and the cwd `.env` makes backup/ingress report a false conflict; a broken secret setting makes every khipu command exit 1.

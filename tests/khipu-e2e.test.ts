@@ -12,6 +12,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { spawnSync } from 'child_process'
+import Database from 'better-sqlite3-multiple-ciphers'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -104,4 +105,58 @@ describe('khipu E2E smoke tests', () => {
     const combined = stdout + stderr
     expect(combined).toMatch(/Usage|list/i)
   }, 15000)
+})
+
+// Real router, real child. Each run uses an empty temporary directory (so no .env or
+// registry file is read), a temporary archive, and none of the developer's environment.
+describe('khipu secret files reach a real child (cloud-deployment 7)', () => {
+  function runIn(dir: string, args: string[], env: Record<string, string>) {
+    return spawnSync(process.execPath, [TSX, KHIPU, ...args], {
+      encoding: 'utf8',
+      timeout: 30000,
+      env: { PATH: process.env['PATH'], HOME: dir, KHIPU_DB_PATH: path.join(dir, 'archive.db'), ...env },
+      cwd: dir,
+    })
+  }
+
+  function withRunDir(test: (dir: string) => void): void {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'khipu-router-e2e-')))
+    try {
+      test(dir)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  }
+
+  it('khipu backup takes DB_KEY_FILE and writes a relative --out in the caller directory', () => {
+    withRunDir((dir) => {
+      const archive = new Database(path.join(dir, 'archive.db'))
+      archive.pragma('key="router-test-key"')
+      archive.exec('CREATE TABLE messages (id INTEGER PRIMARY KEY); INSERT INTO messages DEFAULT VALUES')
+      archive.close()
+      fs.writeFileSync(path.join(dir, 'db-key'), 'router-test-key\n')
+
+      const { status, stdout, stderr } = runIn(dir, ['backup', '--out', 'copy.db'], {
+        DB_KEY_FILE: path.join(dir, 'db-key'),
+      })
+
+      expect(stderr).toBe('')
+      expect(status).toBe(0)
+      expect(stdout).toContain(`Backup written: ${path.join(dir, 'copy.db')}`)
+      expect(stdout).toContain('Messages verified: 1')
+    })
+  }, 40000)
+
+  it('khipu ingress takes INGRESS_TOKEN_FILE without reporting a conflict', () => {
+    withRunDir((dir) => {
+      // Too short on purpose: the refusal shows the value arrived, and nothing listens.
+      fs.writeFileSync(path.join(dir, 'token'), 'short-token\n')
+
+      const { status, stdout, stderr } = runIn(dir, ['ingress'], { INGRESS_TOKEN_FILE: path.join(dir, 'token') })
+
+      expect(status).toBe(1)
+      expect(stderr).toMatch(/INGRESS_TOKEN.*32/)
+      expect(stdout + stderr).not.toMatch(/both set|short-token/)
+    })
+  }, 40000)
 })

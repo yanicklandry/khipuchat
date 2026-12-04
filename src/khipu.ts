@@ -2,6 +2,7 @@ import { spawn } from 'child_process'
 import * as path from 'path'
 import { PLATFORMS } from './sync-all'
 import { loadRegistry } from './account-registry'
+import { formatSecretFileError, isSecretName, resolveSecretFiles } from './secret-files'
 import type { Platform } from './db'
 
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -34,6 +35,8 @@ const OPERATIONAL_SCRIPTS: Record<string, string> = {
   'setup-sync':   'setup-sync.ts',
   'setup-env':    'setup-env.ts',
   'index':        'index-embeddings.ts',
+  'ingress':      'ingress/server.ts',
+  'backup':       'backup.ts',
 }
 
 // Query subcommands forwarded wholesale to src/cli.ts
@@ -69,6 +72,8 @@ Operational commands:
   setup-sync                 Install the macOS background sync agent
   setup-env                  Interactively fill .env (missing credentials)
   index                      Index embeddings
+  ingress                    Start the authenticated ingress server (port 3334)
+  backup [--out <path>]      Write a verified snapshot of the archive
   import zalo-history        Import DM history from the Zalo PC desktop app (macOS)
 
 Query commands:
@@ -96,6 +101,17 @@ at each login. macOS only. Takes no options and requires Node 24.
 
 The agent runs from this project directory and logs to ~/Library/Logs/khipuchat-sync.log.
 Run this again to replace a broken agent, after a Node upgrade or after moving the project.`.trim(),
+
+  ingress: `Usage: khipu ingress
+
+Start the HTTP ingress server (default 127.0.0.1:3334). Needs INGRESS_TOKEN (32+
+characters). Optional: INGRESS_HOST, INGRESS_PORT.`.trim(),
+
+  backup: `Usage: khipu backup [--out <path>]
+
+Write a verified snapshot of the archive, also while other services are using it.
+
+  --out <path>  File to write; must not exist (default: backups/ next to the archive)`.trim(),
 
   import: `Usage: khipu import <target> [options]
 
@@ -283,10 +299,15 @@ export function resolveCommand(argv: readonly string[], deps?: ResolveDeps): Com
 
 // ── Impure entry ──────────────────────────────────────────────────────────────
 
-export function spawnScript(script: string, args: readonly string[]): Promise<number> {
+export function spawnScript(
+  script: string,
+  args: readonly string[],
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<number> {
   return new Promise<number>((resolve) => {
     const child = spawn(process.execPath, [TSX_BIN, script, ...args], {
       stdio: 'inherit',
+      env,
     })
     // Forward stop signals so `docker stop` or a supervisor signalling only this process
     // still lets the child shut down gracefully. SIGINT is not forwarded: Ctrl-C already
@@ -311,9 +332,31 @@ export function spawnScript(script: string, args: readonly string[]): Promise<nu
   })
 }
 
-export function main(argv: readonly string[]): Promise<number> {
+/**
+ * The resolved env without the <NAME>_FILE settings it consumed: a child that resolves
+ * secret files again would otherwise see both and report a conflict.
+ */
+function withoutConsumedFileSettings(env: NodeJS.ProcessEnv, resolved: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const childEnv = { ...resolved }
+  for (const [setting, file] of Object.entries(env)) {
+    if (file && setting.endsWith('_FILE') && isSecretName(setting.slice(0, -'_FILE'.length))) {
+      delete childEnv[setting]
+    }
+  }
+  return childEnv
+}
+
+export function main(argv: readonly string[], env: NodeJS.ProcessEnv = process.env): Promise<number> {
+  // Before anything reads credentials, the account check below included.
+  const secrets = resolveSecretFiles(env)
+  if (!secrets.ok) {
+    console.error(formatSecretFileError(secrets.error))
+    return Promise.resolve(1)
+  }
+  const childEnv = withoutConsumedFileSettings(env, secrets.env)
+
   const deps: ResolveDeps = {
-    listAccounts: (platform) => loadRegistry().listAccounts(platform as Platform),
+    listAccounts: (platform) => loadRegistry(undefined, childEnv).listAccounts(platform as Platform),
   }
   const resolution = resolveCommand(argv, deps)
 
@@ -328,7 +371,7 @@ export function main(argv: readonly string[]): Promise<number> {
   }
 
   const { script, args = [] } = resolution
-  return spawnScript(script!, args)
+  return spawnScript(script!, args, childEnv)
 }
 
 // ── CLI entrypoint ─────────────────────────────────────────────────────────────
