@@ -95,7 +95,7 @@ All test runs use Node 24. Implementation tasks (1 to 4.1) must not touch the re
   - _Requirements: 6.3, 6.4_
 
 - [ ] 4. Validation
-- [ ] 4.1 Verify the assembled agent and the whole project
+- [x] 4.1 Verify the assembled agent and the whole project
   - Run the generated program arguments end to end (guard, supervisor, a stand-in daemon, temporary log) without registering with launchd, then send a stop
   - Run from the project root with both output streams redirected to the temporary log, as launchd would
   - Check that the real guard and supervisor failure lines match the strings the installer looks for
