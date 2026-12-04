@@ -1,4 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 // Mock tesseract.js before importing the module under test
 const mockRecognize = vi.fn()
@@ -145,5 +148,55 @@ describe('terminateOcr', () => {
     await extractText('/img2.png')
 
     expect(mockCreateWorker).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('language-data cache (KHIPU_OCR_CACHE_DIR)', () => {
+  let tmp: string
+
+  beforeEach(() => {
+    tmp = mkdtempSync(join(tmpdir(), 'khipu-ocr-'))
+    mockRecognize.mockResolvedValue({ data: { text: 'text' } })
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    rmSync(tmp, { recursive: true, force: true })
+  })
+
+  it('passes the directory to the worker as cachePath when set', async () => {
+    const dir = join(tmp, 'cache', 'tesseract')
+    vi.stubEnv('KHIPU_OCR_CACHE_DIR', dir)
+
+    await extractText('/img.png')
+
+    expect(mockCreateWorker).toHaveBeenCalledWith('eng', undefined, { cachePath: dir })
+  })
+
+  it('creates the missing directory before the worker starts', async () => {
+    // tesseract.js does not create it and silently skips caching when it is absent
+    const dir = join(tmp, 'cache', 'tesseract')
+    vi.stubEnv('KHIPU_OCR_CACHE_DIR', dir)
+    let existedAtCreation = false
+    mockCreateWorker.mockImplementation(async () => {
+      existedAtCreation = existsSync(dir)
+      return { recognize: mockRecognize, terminate: mockTerminate }
+    })
+
+    await extractText('/img.png')
+
+    expect(existedAtCreation).toBe(true)
+  })
+
+  it.each([
+    ['unset', undefined],
+    ['empty', ''],
+    ['blank', '   '],
+  ])('passes no cachePath when the setting is %s', async (_label, value) => {
+    vi.stubEnv('KHIPU_OCR_CACHE_DIR', value)
+
+    await extractText('/img.png')
+
+    expect(mockCreateWorker.mock.calls).toEqual([['eng']])
   })
 })
