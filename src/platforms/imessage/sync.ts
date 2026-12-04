@@ -2,6 +2,7 @@ import Database from 'better-sqlite3-multiple-ciphers'
 import { join } from 'path'
 import { homedir } from 'os'
 import { initDb, getDb, upsertChat, insertMessage, setLastSyncedAt, type Chat, type Message } from '../../db'
+import { resolveDbPathOrExit } from '../../db-path'
 import { runPlatformSync } from '../../sync-runner'
 import { isIndexed } from '../../vec-db'
 import { embedNewMessages, embedNewChats } from '../../index-embeddings'
@@ -222,7 +223,7 @@ export const iMessageAdapter: PlatformAdapter = createIMessageAdapter('default',
 })
 
 async function main(): Promise<void> {
-  const db = initDb('./khipuchat.db')
+  const db = initDb(resolveDbPathOrExit())
   await runPlatformSync(iMessageAdapter, db, process.argv)
 }
 

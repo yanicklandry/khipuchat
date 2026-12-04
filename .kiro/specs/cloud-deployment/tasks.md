@@ -53,7 +53,7 @@
   - _Requirements: 3.4_
   - _Boundary: OcrCacheSetting_
 
-- [ ] 2. Open the archive through the shared resolver everywhere
+- [x] 2. Open the archive through the shared resolver everywhere
 - [x] 2.1 Adopt the resolver in the daemon, web UI, and query commands
   - Replace the hardcoded archive location in the sync daemon, web UI, MCP server (including the path handed to the remote MCP runner), CLI, ask, list, sync status listing, and index rebuild (default branch only; the explicit option keeps precedence) with the shared resolver
   - Entrypoints print the directory error and exit 1; the daemon, which opens the archive at import time, wraps that open so no unhandled error is thrown; the read-only sync status listing creates neither the file nor its directory
@@ -61,7 +61,7 @@
   - _Requirements: 2.1, 2.2, 2.3, 2.5, 2.6, 2.7_
   - _Depends: 1.1, 1.2_
 
-- [ ] 2.2 Adopt the resolver in the platform sync scripts and the Zalo history import
+- [x] 2.2 Adopt the resolver in the platform sync scripts and the Zalo history import
   - Replace the hardcoded archive location in the nine platform sync scripts and the Zalo history import with the shared resolver, with the same directory error and exit status 1
   - Add a guard test that fails when the archive file name appears in any source file other than the resolver
   - The guard test passes, a spawned platform sync with the setting pointing at a directory exits 1, and the full test suite passes
@@ -253,3 +253,4 @@
 - Dedicated data file settings (KHIPU_TRIAGE_CONFIG etc.) are read from the process env only, not the project .env: mention in the deployment guide (8.6).
 - Run the suite as `KHIPU_DB_PATH=<temp file> npm test`: some existing spawn tests otherwise open the real archive.
 - Entrypoints that load a run-directory `.env` through dotenv must import `./db-path` first and resolve with `LAUNCH_ENV` (applies to 2.2: slack/sync.ts, telegram/sync.ts via config.ts, zalo history cli.ts). `resolveDbPathOrExit` is the shared print-and-exit helper.
+- 3.4: the host check goes before the initDb line at the top of each main() and before io.openArchive() in the Zalo history run. Keep the db-path import above dotenv in slack, telegram, and zalo history.

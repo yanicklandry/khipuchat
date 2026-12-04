@@ -188,3 +188,78 @@ describe('daemon archive open failures', () => {
     expect(result.stderr).not.toMatch(/\n\s+at /)
   }, TIMEOUT_MS + 5_000)
 })
+
+const PLATFORM_SYNCS = [
+  'discord', 'email', 'facebook', 'imessage', 'signal', 'slack', 'telegram', 'whatsapp', 'zalo',
+] as const
+const ZALO_HISTORY = 'platforms/zalo/history/cli.ts'
+
+// With --account the Telegram script skips its login wizard and listener.
+const archiveScripts: [string, string, string[]][] = [
+  ...PLATFORM_SYNCS.map((platform): [string, string, string[]] =>
+    [`${platform} sync`, `platforms/${platform}/sync.ts`, ['--account', 'default']]),
+  ['Zalo history import', ZALO_HISTORY, []],
+]
+
+/** These load the run-directory .env through dotenv. */
+const dotenvScripts = archiveScripts.filter(([, script]) =>
+  ['platforms/slack/sync.ts', 'platforms/telegram/sync.ts', ZALO_HISTORY].includes(script))
+
+/**
+ * Nothing may reach a platform or a desktop app: in the project copy, syncing an
+ * adapter and importing Zalo history do nothing.
+ */
+function stubPlatformWork(): void {
+  const stub = (file: string, lines: string[]) =>
+    fs.writeFileSync(path.join(project, 'src', file), `${lines.join('\n')}\n`)
+  stub('sync-runner.ts', [
+    'export function parseSyncArgs() { return { force: false } }',
+    "export function parseAccountArg(argv: string[]) { return argv.includes('--account') ? 'default' : null }",
+    'export async function runPlatformSync() {}',
+    'export async function runSyncEntrypoint() { return [] }',
+    'export async function runAllAccountsSync() { return [] }',
+  ])
+  stub('platforms/zalo/history/importer.ts', [
+    'export async function runImport() {',
+    '  return { ok: true, value: { conversations: 0, added: 0, alreadyPresent: 0, skipped: 0, failed: [] } }',
+    '}',
+  ])
+}
+
+describe('platform syncs and the Zalo history import (2.1, 2.2, 2.3)', () => {
+  beforeEach(stubPlatformWork)
+
+  it.each(archiveScripts)('%s refuses a directory with the resolver message', (_name, script, args) => {
+    expectDirectoryRefusal(run(script, args, { KHIPU_DB_PATH: occupied }), occupied)
+  }, TIMEOUT_MS + 5_000)
+
+  it.each(archiveScripts)('%s uses the setting, creating its directory', (_name, script, args) => {
+    const target = path.join(tmp, 'data', 'archive.db')
+
+    const result = run(script, args, { KHIPU_DB_PATH: target })
+
+    expect(result.status).toBe(0)
+    expect(fs.existsSync(target)).toBe(true)
+    expect(fs.existsSync(path.join(runDir, 'khipuchat.db'))).toBe(false)
+    expect(fs.existsSync(path.join(project, 'khipuchat.db'))).toBe(false)
+  }, TIMEOUT_MS + 5_000)
+
+  it.each(archiveScripts)('%s without a setting uses the project root', (_name, script, args) => {
+    const result = run(script, args)
+
+    expect(result.status).toBe(0)
+    expect(fs.existsSync(path.join(project, 'khipuchat.db'))).toBe(true)
+    expect(fs.existsSync(path.join(runDir, 'khipuchat.db'))).toBe(false)
+  }, TIMEOUT_MS + 5_000)
+
+  it.each(dotenvScripts)('%s honors the project .env over the run directory .env (2.7)', (_name, script, args) => {
+    const fromProject = path.join(tmp, 'from-project.db')
+    const fromRunDir = path.join(tmp, 'from-run-dir.db')
+    fs.writeFileSync(path.join(project, '.env'), `KHIPU_DB_PATH=${fromProject}\n`)
+    fs.writeFileSync(path.join(runDir, '.env'), `KHIPU_DB_PATH=${fromRunDir}\n`)
+
+    expect(run(script, args).status).toBe(0)
+    expect(fs.existsSync(fromProject)).toBe(true)
+    expect(fs.existsSync(fromRunDir)).toBe(false)
+  }, TIMEOUT_MS + 5_000)
+})

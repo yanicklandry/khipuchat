@@ -1,6 +1,8 @@
 // Entry for `khipu import zalo-history`: argument parsing, account resolution,
 // the fidelity disclosure (6.3), operator error messages, and exit codes (7.4).
 // The real ports are wired only in main(); run() takes them injected for tests (8.5).
+// Stays above dotenv: LAUNCH_ENV must be captured before the run-directory .env is loaded.
+import { LAUNCH_ENV, resolveDbPathOrExit } from '../../../db-path'
 import 'dotenv/config'
 import { initDb } from '../../../db'
 import { loadRegistry, type AccountRegistry } from '../../../account-registry'
@@ -179,7 +181,7 @@ export async function main(argv: string[]): Promise<number> {
   process.on('SIGTERM', onSignal)
   return run(argv, {
     signal: controller.signal,
-    openArchive: () => { initDb('./khipuchat.db') },
+    openArchive: () => { initDb(resolveDbPathOrExit({ env: LAUNCH_ENV })) },
     out: (l) => console.log(l),
     err: (l) => console.error(l),
     listAccounts: () => registry().listAccounts('zalo'),

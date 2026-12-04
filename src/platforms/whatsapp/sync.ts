@@ -1,5 +1,6 @@
 import Database from 'better-sqlite3-multiple-ciphers'
 import { initDb, getDb, upsertChat, insertMessage, setLastSyncedAt, type Chat, type Message } from '../../db'
+import { resolveDbPathOrExit } from '../../db-path'
 import { runSyncEntrypoint } from '../../sync-runner'
 import { isIndexed } from '../../vec-db'
 import { embedNewMessages, embedNewChats } from '../../index-embeddings'
@@ -175,7 +176,7 @@ export const whatsappAdapter: PlatformAdapter = createWhatsAppAdapter('default',
 })
 
 async function main(): Promise<void> {
-  const db = initDb('./khipuchat.db')
+  const db = initDb(resolveDbPathOrExit())
   await runSyncEntrypoint('whatsapp', createWhatsAppAdapter, db, process.argv)
 }
 

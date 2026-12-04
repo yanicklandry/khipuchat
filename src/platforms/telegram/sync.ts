@@ -1,3 +1,5 @@
+// Stays above ../../config (dotenv): LAUNCH_ENV must be captured before the run-directory .env is loaded.
+import { LAUNCH_ENV, resolveDbPathOrExit } from '../../db-path'
 import { TelegramClient } from 'telegram'
 import { StringSession } from 'telegram/sessions'
 import { NewMessage, NewMessageEvent } from 'telegram/events'
@@ -356,7 +358,7 @@ export async function runSync(
 }
 
 async function main(): Promise<void> {
-  const db = initDb('./khipuchat.db')
+  const db = initDb(resolveDbPathOrExit({ env: LAUNCH_ENV }))
   const account = parseAccountArg(process.argv)
 
   // Named account: sync exactly that account (adapter connects with its own

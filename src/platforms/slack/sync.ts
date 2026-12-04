@@ -1,3 +1,5 @@
+// Stays above dotenv: LAUNCH_ENV must be captured before the run-directory .env is loaded.
+import { LAUNCH_ENV, resolveDbPathOrExit } from '../../db-path'
 import 'dotenv/config'
 import Database from 'better-sqlite3-multiple-ciphers'
 import { initDb, upsertChat, insertMessage, type Chat, type Message } from '../../db'
@@ -124,7 +126,7 @@ export const slackAdapter: PlatformAdapter = createSlackAdapter('default', {
 })
 
 async function main(): Promise<void> {
-  const db = initDb('./khipuchat.db')
+  const db = initDb(resolveDbPathOrExit({ env: LAUNCH_ENV }))
   await runSyncEntrypoint('slack', createSlackAdapter, db, process.argv)
 }
 

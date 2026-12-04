@@ -1,5 +1,6 @@
 import Database from 'better-sqlite3-multiple-ciphers'
 import { initDb, upsertChat, insertMessage, type Chat, type Message } from '../../db'
+import { resolveDbPathOrExit } from '../../db-path'
 import { runSyncEntrypoint } from '../../sync-runner'
 import { isIndexed } from '../../vec-db'
 import { embedNewMessages, embedNewChats } from '../../index-embeddings'
@@ -153,7 +154,7 @@ export const discordAdapter: PlatformAdapter = createDiscordAdapter('default', {
 })
 
 async function main(): Promise<void> {
-  const db = initDb('./khipuchat.db')
+  const db = initDb(resolveDbPathOrExit())
   await runSyncEntrypoint('discord', createDiscordAdapter, db, process.argv)
 }
 
