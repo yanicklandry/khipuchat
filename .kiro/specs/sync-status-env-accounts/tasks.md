@@ -10,7 +10,7 @@
   - _Requirements: 2.1, 2.2, 2.5, 3.5, 4.1, 4.2, 4.3, 4.4_
 
 - [ ] 2. Rework the sync status command
-- [ ] 2.1 Add the freshness rule, line formatting and safe configuration error text
+- [x] 2.1 Add the freshness rule, line formatting and safe configuration error text
   - Resolve each account as recorded time, else newest message time, else never
   - Render headings and one line per account in the existing layout and platform order, omitting platforms without accounts; recorded and never lines byte-identical to today; fallback lines append the design's label after a time formatted the same way
   - Describe configuration load failures with the design's error table wording, without parser text or setting values, naming a missing variable only when it looks like a variable name
@@ -43,3 +43,4 @@
 ## Implementation Notes
 - 1: `ArchiveReadError.message` is the reason text only; task 2.2 builds the full `khipu sync: cannot read the archive at <dbPath>: ...` line.
 - 1: until 2.2 removes it, the old `tests/khipu-sync-status.test.ts` import runs `initDb` on the real project archive; run probes in a temp copy without `.env` and `*.db`.
+- 2.1: new pure functions sit in `src/khipu-sync-status.ts` and reuse the private `formatTimestamp`; 2.2 must keep it, and should import `Platform` from `./platforms/types`.
