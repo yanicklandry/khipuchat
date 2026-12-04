@@ -268,3 +268,33 @@
 - Impact: medium
 - Reversible: yes
 - Status: assumed
+
+## Auto-approval and readiness
+- Run: mx8llb29dyiy
+- Phase: tasks
+- Question: Design is not approved in spec.json; may tasks be generated and approved?
+- Decision: Yes, the command was run with -y: requirements, design and tasks are marked approved and ready_for_implementation is set to true.
+- Alternatives: Stop and wait for approval; leave ready_for_implementation false
+- Impact: medium
+- Reversible: yes
+- Status: assumed
+
+## Documentation and verification tasks
+- Run: mx8llb29dyiy
+- Phase: tasks
+- Question: Task rules exclude documentation and deployment work, but Requirements 6.3, 6.4 and 7 need them. Include them?
+- Decision: Yes, as tasks 3.4 and 4.2, so every requirement is covered.
+- Alternatives: Leave them outside the task list
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Live Mac changes confined to one task
+- Run: mx8llb29dyiy
+- Phase: tasks
+- Question: Which tasks may touch the real launch agent, and what if the implementation run is not on the main checkout?
+- Decision: Only task 4.2, from the main checkout with credentials and database; otherwise it stays unchecked with the reason reported.
+- Alternatives: Let any task test against the real agent; run the reinstall from a worktree
+- Impact: medium
+- Reversible: yes
+- Status: assumed
