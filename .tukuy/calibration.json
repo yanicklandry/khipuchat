@@ -4014,5 +4014,13 @@
     "actualDurationMs": 108177,
     "idleDurationMs": 0,
     "estimatedTokens": 60000
+  },
+  {
+    "phase": "steering",
+    "timestamp": "2026-12-04T09:02:21.188Z",
+    "estimatedDurationMs": 87605.05882352941,
+    "actualDurationMs": 44969,
+    "idleDurationMs": 0,
+    "estimatedTokens": 50000
   }
 ]

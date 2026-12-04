@@ -3,7 +3,6 @@
     "facebook-direct"
   ],
   "ready": [
-    "sync-status-env-accounts",
     "khipu-doctor",
     "zalo-uid-chat-names",
     "zalo-history-probe-window",
@@ -18,7 +17,7 @@
     "action-runner"
   ],
   "in-progress": [
-    "setup-sync-stale-path"
+    "sync-status-env-accounts"
   ],
   "done": [
     "platform-abstraction",
@@ -49,6 +48,10 @@
     "zalo-full-history",
     "remote-mcp"
   ],
-  "failed": [],
-  "retryCount": {}
+  "failed": [
+    "setup-sync-stale-path"
+  ],
+  "retryCount": {
+    "setup-sync-stale-path": 0
+  }
 }

@@ -28,3 +28,23 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Second steering sync scope
+- Run: mx8llb29dyiy
+- Phase: steering
+- Question: This run already synced steering once; what should the second pass cover?
+- Decision: Only the changes since that commit (setup-sync-stale-path): sync agent, adapter error rule, test conventions, roadmap status. Edits left uncommitted for tukuy.
+- Alternatives: full re-analysis of the codebase; no changes
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Launchd helper overlap with decision D9
+- Run: mx8llb29dyiy
+- Phase: steering
+- Question: setup-sync got its own plist and launchctl modules, while D9 and the presence-context design expect one shared src/launchd-plist.ts. Which should win?
+- Decision: Noted in roadmap.md only; the presence-context spec and the cross-spec decisions are unchanged and should be re-checked before presence-context is implemented.
+- Alternatives: amend D9 and the presence-context design now; plan a refactor of src/sync-agent onto a shared helper
+- Impact: medium
+- Reversible: yes
+- Status: assumed

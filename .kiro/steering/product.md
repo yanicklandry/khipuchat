@@ -9,6 +9,7 @@ KhipuChat is a self-hosted multi-platform message archive. It syncs conversation
 - **CLI**: Scriptable access to the same query and sync capabilities as MCP; useful for debugging and automation
 - **Local LLM**: `khipu ask "<question>"` answers questions about the archive with an Ollama model, using the same tools as MCP
 - **History recovery**: one-shot imports for history that live sync cannot reach (`khipu import zalo-history`, macOS)
+- **Unattended sync**: `khipu setup-sync` installs a macOS launch agent that keeps the sync daemon running, with a restart limit and a bounded log
 - **Web UI**: Browser-based interface for browsing chats, reading threads, and searching messages
 - **Semantic search**: ONNX-powered local embeddings (all-MiniLM-L6-v2) + sqlite-vec for similarity search without any external API
 
@@ -35,4 +36,4 @@ Whatever the archive can answer through one surface should be answerable through
 
 Important-message alerting on a user-controlled server, with opt-in cloud LLM and notification services. See Phase 5 in `roadmap.md`. Until it ships, the local-only description above is how the product behaves.
 
-_updated_at: 2026-12-04 (sync: added Facebook, Zalo, `khipu ask`, history import, planned direction)_
+_updated_at: 2026-12-04 (sync: added Facebook, Zalo, `khipu ask`, history import, planned direction; background sync agent)_

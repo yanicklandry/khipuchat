@@ -42,7 +42,9 @@ TypeScript strict mode. No `any`. DB row types are typed interfaces in `src/db.t
 No linter configured; rely on TypeScript strict mode. Target source files under 200 lines; several core files (db.ts, vec-db.ts, cli.ts, query-handlers.ts, khipu.ts, index-embeddings.ts) currently exceed this and are candidates for extraction when they grow further.
 
 ### Testing
-Vitest. Tests use `:memory:` SQLite database (real DB, not mocked). Test files live in `tests/`.
+Vitest. Tests use `:memory:` SQLite database (real DB, not mocked). Test files live in `tests/`. Run the suite with `npm test` under Node 24: a plain `npx vitest run` skips the single-fork setting and fails unrelated DB and spawn tests.
+
+Tests never touch the real launch agent or sync log: OS calls (command runner, paths, limits) are injected, and process behaviour is tested with real child processes from `tests/fixtures/`.
 
 Surface-parity tests (`surface-e2e.test.ts`, `query-parity.test.ts`) seed a shared `:memory:` DB and run the same queries through all three surfaces (MCP handlers, CLI helpers, web routes) to verify agent-native parity. These are the canonical integration tests for filter and search correctness.
 
@@ -104,7 +106,7 @@ khipu <cli-args>
 
 # Setup
 khipu setup-claude         # configure Claude Desktop MCP entry
-khipu setup-sync           # install macOS LaunchAgent for automatic background sync
+khipu setup-sync           # install (or repair) the macOS background sync agent
 khipu setup-env            # interactively fill missing .env credentials (thin wrapper over scripts/setup-env.sh)
 
 # Tests
@@ -118,6 +120,8 @@ npm test
 - **Synchronous DB**: `better-sqlite3` keeps sync semantics simple; no async/await in DB layer
 - **One tool registry**: `src/tool-registry.ts` (`TOOL_DEFINITIONS` + `dispatchTool`) is shared by stdio MCP, remote MCP, and `khipu ask`, so a tool is defined once
 - **`.env` loading is per entry point**: there is no global loader. Some entry points import `dotenv` and others do not (`khipu web` and stdio `khipu mcp` do not), so a new entry point that needs credentials must load `.env` explicitly
+- **Background sync is supervised, not restarted by launchd**: launchd starts a shell guard, then a supervisor, which runs `src/watch.ts` as its only child and owns the restart limit and log rotation. This prevents endless crash loops and unbounded logs. The agent records absolute Node and project paths, so it is reinstalled after either changes.
+- **A platform failure must not stop the daemon**: errors inside an adapter's sync methods are thrown, not turned into `process.exit`; only the entry point exits. **Drift**: the Slack, Discord, email, Signal and Facebook adapters still call `process.exit(1)` on some failures (for example a missing credential), which stops the whole daemon.
 - **No build step**: `tsx` runs TypeScript directly; there is no `dist/` output, Docker runs `tsx` too
 - **Local embeddings**: No external API calls for semantic search; model downloaded once at runtime
 - **stdio MCP by default**: Claude Desktop spawns the MCP process; no HTTP server needed for local LLM access. Remote clients use the separate opt-in `khipu mcp --http` process (remote-mcp).
@@ -128,4 +132,4 @@ npm test
 - **Media fields**: `messages` schema includes `media_file_path`, `media_url`, `media_width`, `media_height` columns (nullable) for image and media messages; added via migration using `columnExists` from `src/db-migrations.ts`.
 - **Multi-account**: `khipu.config.json` is the canonical account registry (optional). When absent, the system falls back to legacy single-account env-var resolution. The `account` column on messages/chats distinguishes accounts within a platform.
 
-_updated_at: 2026-12-04 (sync: Zalo and Ollama libraries, tool registry, .env loading, Docker/CI drift, planned compose service)_
+_updated_at: 2026-12-04 (sync: Zalo and Ollama libraries, tool registry, .env loading, Docker/CI drift, planned compose service; sync agent supervision, adapter error rule, test conventions)_

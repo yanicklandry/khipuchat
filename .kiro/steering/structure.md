@@ -2,7 +2,7 @@
 
 ## Organization Philosophy
 
-Flat top-level `src/` with platform adapters isolated under `src/platforms/<name>/`. Shared infrastructure (DB, embeddings, MCP, web) lives directly in `src/`. A feature large enough to need several modules gets its own directory (`src/web/`, `src/remote-mcp/`, `src/platforms/zalo/history/`).
+Flat top-level `src/` with platform adapters isolated under `src/platforms/<name>/`. Shared infrastructure (DB, embeddings, MCP, web) lives directly in `src/`. A feature large enough to need several modules gets its own directory (`src/web/`, `src/remote-mcp/`, `src/sync-agent/`, `src/platforms/zalo/history/`).
 
 ## Directory Patterns
 
@@ -64,8 +64,11 @@ Flat top-level `src/` with platform adapters isolated under `src/platforms/<name
 
 - `src/sync-runner.ts` — exports `runPlatformSync(adapter, db, argv)` and `parseSyncArgs(argv)`; handles `sync_state` tracking, incremental vs full-backfill mode selection, FTS + embedding rebuild after sync
 - `src/sync-all.ts` — serial orchestrator that spawns every platform's `sync.ts` in order; forwards `--force`/`--backfill` flags; entry point for `npm run sync`
-- `src/setup-sync.ts` — installs/uninstalls a macOS LaunchAgent (`com.khipuchat.sync`) that runs `sync-all` on a schedule; entry point for `npm run setup-sync`
+- `src/setup-sync.ts` — installer for the macOS LaunchAgent (`com.khipuchat.sync`): preflight, replace the old agent, verify the daemon started; entry point for `khipu setup-sync`
+- `src/sync-agent/` — the agent's building blocks, one concern per module (settings, plist, preflight, launchctl, log files, restart policy, supervisor). `settings.ts` is the only source for the label, limits and paths; decisions (restart policy, preflight) are separated from I/O
 - `src/watch.ts` — continuous-poll daemon; iterates all configured platforms in a loop (sync => index => wait); per-platform interval configurable via `WATCH_INTERVAL_<PLATFORM>_MS` env var (default 5 min); skips platforms whose credentials are absent; used by `khipu sync all`
+
+**Pattern**: Adapter methods throw on failure so the daemon can log it and continue with other platforms; they do not call `process.exit`.
 
 **Pattern**: Every platform adapter goes through `sync-runner.ts` (`runSyncEntrypoint` / `runPlatformSync`) rather than implementing sync state logic directly. Incremental mode reads `sync_state` (keyed by platform and account) to fetch only messages newer than last sync. `--force` flag triggers a full re-read + FTS + embeddings rebuild.
 
@@ -117,4 +120,4 @@ Flat top-level `src/` with platform adapters isolated under `src/platforms/<name
 - MCP is the query reference implementation: new filter/search capabilities land first as a handler in `src/query-handlers.ts` plus its definition in `src/tool-registry.ts` (`mcp.ts` re-exports handlers for the web routes)
 - 200-line file limit: if a file grows past this, extract a helper module
 
-_updated_at: 2026-12-04 (sync: tool registry, ask, remote-mcp, zalo history, sync entry pattern, Facebook/Zalo)_
+_updated_at: 2026-12-04 (sync: tool registry, ask, remote-mcp, zalo history, sync entry pattern, Facebook/Zalo; sync-agent)_
