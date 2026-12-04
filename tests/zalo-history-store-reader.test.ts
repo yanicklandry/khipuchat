@@ -1,8 +1,9 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createStoreReader, CALL } from '../src/platforms/zalo/history/store-reader'
 import type { CdpSession } from '../src/platforms/zalo/history/cdp'
+import type { WaitHooks } from '../src/platforms/zalo/history/ready-wait'
 import { PROBE, PROBE_MARK, READ_FNS, STORE_WAIT, classifyProbe, formatStoreWait, type ProbeAnswer } from '../src/platforms/zalo/history/store-probe'
-import type { AttachCause, Result } from '../src/platforms/zalo/history/types'
+import type { AttachCause, Result, WaitProgress } from '../src/platforms/zalo/history/types'
 import { createWebpack4Page } from './fixtures/webpack4-page'
 
 type Answer = Result<unknown> | (() => Result<unknown>)
@@ -29,32 +30,144 @@ function fakeSession(answers: Partial<Record<keyof typeof CALL, Answer | Answer[
 }
 
 const ok = <T>(value: T): Result<T> => ({ ok: true, value })
-const fast = { sleep: async () => {}, readyTries: 3 }
+const fast = { sleep: async () => {}, loginTries: 3 }
 
 const GOOD_ROW = {
   msgId: '8481248414744', cliMsgId: '1794483366795', fromUid: '1017560865672061899', toUid: '1017560865672061899',
   sendDttm: '1794483366878', serverTime: '1794483366900', msgType: 1, message: 'hello', dName: 'Linh',
 }
 
+const NOT_BOOTED: ProbeAnswer = { loader: false, loaded: false, missing: [] }
+const NOT_LOADED: ProbeAnswer = { loader: true, loaded: false, missing: [] }
+const READY: ProbeAnswer = { loader: true, loaded: true, missing: [] }
+
+const attachFailure = (cause: AttachCause, message: string) =>
+  ({ kind: 'attach_failed' as const, step: 'attach' as const, message, cause })
+const failed = (cause: AttachCause, message: string) => ({ ok: false as const, error: attachFailure(cause, message) })
+const LOST = { kind: 'connection_lost' as const, step: 'read' as const, conversationsDone: 0 }
+const INTERRUPTED = { ok: false, error: { kind: 'interrupted', step: 'read', conversationsDone: 0 } }
+
+/** An evaluation that only answers after `ms` of virtual time. */
+const after = (ms: number, result: Result<unknown>): Answer => () =>
+  new Promise<Result<unknown>>((r) => setTimeout(() => r(result), ms)) as unknown as Result<unknown>
+
 describe('probeStore', () => {
-  it('succeeds when the store and all read functions exist', async () => {
-    const { session } = fakeSession({ probe: ok({ jsonp: true, store: true, missing: [] }) })
-    expect(await createStoreReader(session, '26.11.10', fast).probeStore()).toEqual({ ok: true, value: true })
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers() })
+
+  /** Runs probeStore and records its result once it settles, without waiting for it. */
+  function start(probe: Answer | Answer[], zaloVersion: string | null = '26.11.10', hooks?: WaitHooks) {
+    const { session, seen } = fakeSession({ probe })
+    const run: { seen: string[]; result?: Result<true> } = { seen }
+    void createStoreReader(session, zaloVersion).probeStore(hooks).then((r) => { run.result = r })
+    return run
+  }
+  const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+
+  it('succeeds at once when the app has loaded the store, running the side-effect-free check', async () => {
+    const run = start(ok(READY))
+    await pass(0)
+    expect(run.result).toEqual(ok(true))
+    expect(run.seen).toEqual([PROBE])
   })
 
-  it('reports unrecognised shape naming the missing pieces and the Zalo version', async () => {
-    const { session } = fakeSession({ probe: ok({ jsonp: true, store: true, missing: ['getConversations'] }) })
-    expect(await createStoreReader(session, '27.1.0', fast).probeStore()).toEqual({
+  it('keeps waiting for a late store and succeeds as soon as it appears', async () => {
+    const startedAt = Date.now()
+    const run = start(() => {
+      const waited = Date.now() - startedAt
+      return ok(waited < 20_000 ? NOT_BOOTED : waited < 95_000 ? NOT_LOADED : READY)
+    })
+    await pass(94_000)
+    expect(run.result).toBeUndefined()
+    await pass(2_000)
+    expect(run.result).toEqual(ok(true))
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it.each(['26.11.10', null])('reports store_not_ready at 180 s with version %s, the waited time and the last state', async (version) => {
+    const run = start(ok(NOT_LOADED), version)
+    await pass(178_000)
+    expect(run.result).toBeUndefined()
+    await pass(2_000)
+    expect(run.result).toEqual({
+      ok: false,
+      error: { kind: 'store_not_ready', step: 'shape', zaloVersion: version, waitedMs: 180_000, detail: 'store module not loaded yet' },
+    })
+    expect(run.seen.length).toBe(91)
+  })
+
+  it('fails after one check, naming a missing function and the Zalo version', async () => {
+    const run = start(ok({ ...READY, missing: ['getConversations'] }), '27.1.0')
+    await pass(0)
+    expect(run.result).toEqual({
       ok: false,
       error: { kind: 'shape_unrecognised', step: 'shape', detail: 'missing store functions: getConversations', zaloVersion: '27.1.0' },
     })
+    expect(run.seen.length).toBe(1)
   })
 
-  it('retries while the renderer is still loading, then fails when the store module never resolves', async () => {
-    const { session, seen } = fakeSession({ probe: ok({ jsonp: false, store: false, missing: [] }) })
-    const r = await createStoreReader(session, '26.11.10', fast).probeStore()
-    expect(r).toMatchObject({ ok: false, error: { kind: 'shape_unrecognised', detail: expect.stringMatching(/XS0u|webpackJsonp/) } })
-    expect(seen.length).toBe(3)
+  it('returns a hung check after that one check', async () => {
+    const hung = failed('timeout', 'renderer call timed out after 60000ms')
+    const run = start(after(60_000, hung))
+    await pass(60_000)
+    expect(run.result).toEqual(hung)
+    await pass(120_000)
+    expect(run.seen.length).toBe(1)
+  })
+
+  it('returns a lost connection after one check', async () => {
+    const run = start({ ok: false, error: LOST })
+    await pass(0)
+    expect(run.result).toEqual({ ok: false, error: LOST })
+    await pass(180_000)
+    expect(run.seen.length).toBe(1)
+  })
+
+  it('retries a transient protocol error', async () => {
+    const run = start([failed('protocol', 'Cannot find context'), ok(READY)])
+    await pass(2_000)
+    expect(run.result).toEqual(ok(true))
+    expect(run.seen.length).toBe(2)
+  })
+
+  it('keeps the attach failure when the last check at the deadline was a protocol error', async () => {
+    const lostContext = failed('protocol', 'Cannot find context')
+    const run = start(lostContext)
+    await pass(180_000)
+    expect(run.result).toEqual(lostContext)
+  })
+
+  it('reports store_not_ready when a renderer exception is still thrown at the deadline', async () => {
+    const run = start(failed('exception', 'TypeError: not ready'))
+    await pass(180_000)
+    expect(run.result).toMatchObject({
+      ok: false, error: { kind: 'store_not_ready', detail: 'renderer exception: TypeError: not ready' },
+    })
+  })
+
+  it.each([
+    ['during a pause', ok(NOT_LOADED) as Answer],
+    ['during a check under way', after(60_000, ok(NOT_LOADED))],
+  ])('returns interrupted when the operator aborts %s', async (_, probe) => {
+    const controller = new AbortController()
+    const run = start(probe, '26.11.10', { signal: controller.signal })
+    await pass(5_000)
+    expect(run.result).toBeUndefined()
+    const checks = run.seen.length
+    controller.abort()
+    await pass(0)
+    expect(run.result).toEqual(INTERRUPTED)
+    await pass(180_000)
+    expect(run.seen.length).toBe(checks)
+  })
+
+  it('sends progress events to the supplied hook', async () => {
+    const events: WaitProgress[] = []
+    start(ok(NOT_LOADED), '26.11.10', { onProgress: (p) => events.push(p) })
+    await pass(180_000)
+    expect(events.map((e) => e.elapsedMs)).toEqual([10_000, 40_000, 70_000, 100_000, 130_000, 160_000])
+    expect(events.map((e) => e.first)).toEqual([true, false, false, false, false, false])
+    expect(events.every((e) => e.maxMs === 180_000)).toBe(true)
   })
 })
 
@@ -72,6 +185,23 @@ describe('getMe', () => {
   it('returns null (not logged in) when the uid stays empty', async () => {
     const { session } = fakeSession({ me: ok({ uid: '', name: '' }) })
     expect(await createStoreReader(session, null, fast).getMe()).toEqual(ok(null))
+  })
+})
+
+describe('getMe login polling budget', () => {
+  it('gives up after 30 tries by default, 2 s apart', async () => {
+    const { session, seen } = fakeSession({ me: ok({ uid: '', name: '' }) })
+    const pauses: number[] = []
+    const reader = createStoreReader(session, null, { sleep: async (ms) => { pauses.push(ms) } })
+    expect(await reader.getMe()).toEqual(ok(null))
+    expect(seen.length).toBe(30)
+    expect(pauses).toEqual(Array(29).fill(2000))
+  })
+
+  it('is set by loginTries', async () => {
+    const { session, seen } = fakeSession({ me: ok({ uid: '', name: '' }) })
+    expect(await createStoreReader(session, null, fast).getMe()).toEqual(ok(null))
+    expect(seen.length).toBe(3)
   })
 })
 
@@ -179,20 +309,8 @@ describe('error causes (review finding 7)', () => {
     expect(await createStoreReader(session, null, fast).getMe()).toEqual(ok({ uid: '42', name: 'Y' }))
   })
 
-  it('probeStore retries a transient protocol error, and reports the last error when it never clears', async () => {
-    const lostCtx = { ok: false as const, error: { kind: 'attach_failed' as const, step: 'attach' as const, message: 'Cannot find context', cause: 'protocol' as const } }
-    const recovers = fakeSession({ probe: [lostCtx, ok({ jsonp: true, store: true, missing: [] })] })
-    expect(await createStoreReader(recovers.session, null, fast).probeStore()).toEqual(ok(true))
-    const never = fakeSession({ probe: lostCtx })
-    expect(await createStoreReader(never.session, null, fast).probeStore()).toMatchObject({ ok: false, error: { kind: 'attach_failed' } })
-    expect(never.seen.length).toBe(3)
-  })
-
   it('a timeout is returned at once, never retried (a hung renderer must not stall for minutes)', async () => {
     const hung = { ok: false as const, error: { kind: 'attach_failed' as const, step: 'attach' as const, message: 'renderer call timed out after 60000ms', cause: 'timeout' as const } }
-    const probe = fakeSession({ probe: hung })
-    expect(await createStoreReader(probe.session, null, fast).probeStore()).toMatchObject({ ok: false, error: { kind: 'attach_failed', cause: 'timeout' } })
-    expect(probe.seen.length).toBe(1)
     const me = fakeSession({ me: hung })
     expect(await createStoreReader(me.session, null, fast).getMe()).toMatchObject({ ok: false, error: { kind: 'attach_failed', cause: 'timeout' } })
     expect(me.seen.length).toBe(1)
@@ -216,22 +334,20 @@ describe('error causes (review finding 7)', () => {
 describe('read-only guarantee', () => {
   it('never calls network, decryption, or write modules', async () => {
     const { session, seen } = fakeSession({
-      probe: ok({ jsonp: true, store: true, missing: [] }),
+      probe: ok(READY),
       me: ok({ uid: '1', name: 'a' }),
       conversations: ok([]),
       page: ok([]),
     })
     const r = createStoreReader(session, null, fast)
     await r.probeStore(); await r.getMe(); await r.listConversations(); await r.getMessagePage('u', null, 5)
+    expect(seen[0]).toBe(PROBE)
     const all = seen.join('\n')
     expect(all).not.toMatch(/fBUP|z0WU|decode|fetch\(|XMLHttpRequest|\.(delete|remove|update|insert|save|send|set|put|clear)\w*\(/i)
   })
 })
 
 const answerOf = (page: ReturnType<typeof createWebpack4Page>) => JSON.parse(page.evaluate(PROBE)) as ProbeAnswer
-const NOT_BOOTED = { loader: false, loaded: false, missing: [] }
-const NOT_LOADED = { loader: true, loaded: false, missing: [] }
-const READY = { loader: true, loaded: true, missing: [] }
 
 describe('store check against a webpack 4 page', () => {
   it('adds nothing while webpackJsonp does not exist', () => {
@@ -313,8 +429,6 @@ describe('store check against a webpack 4 page', () => {
 
 describe('classifyProbe', () => {
   const classify = (r: Result<ProbeAnswer>) => classifyProbe(r, '26.11.10')
-  const failure = (cause: AttachCause, message: string) =>
-    ({ kind: 'attach_failed' as const, step: 'attach' as const, message, cause })
   const shape = (detail: string, zaloVersion: string | null = '26.11.10') =>
     ({ status: 'failed', error: { kind: 'shape_unrecognised', step: 'shape', detail, zaloVersion } })
 
@@ -336,25 +450,24 @@ describe('classifyProbe', () => {
   })
 
   it('fails on an undecodable answer with the reader\'s detail text', () => {
-    expect(classify({ ok: false, error: failure('decode', 'renderer returned invalid JSON') }))
+    expect(classify({ ok: false, error: attachFailure('decode', 'renderer returned invalid JSON') }))
       .toEqual(shape('renderer call failed: renderer returned invalid JSON'))
   })
 
   it('keeps waiting on a renderer exception, without keeping the error', () => {
-    expect(classify({ ok: false, error: failure('exception', 'TypeError: not ready') }))
+    expect(classify({ ok: false, error: attachFailure('exception', 'TypeError: not ready') }))
       .toEqual({ status: 'pending', note: 'renderer exception: TypeError: not ready' })
   })
 
   it('keeps waiting on a protocol error and keeps it for the timeout decision', () => {
-    const error = failure('protocol', 'Cannot find context')
+    const error = attachFailure('protocol', 'Cannot find context')
     expect(classify({ ok: false, error })).toEqual({ status: 'pending', note: 'protocol error: Cannot find context', error })
   })
 
   it('stops at once on a hung check or a lost connection', () => {
-    const hung = failure('timeout', 'renderer call timed out after 60000ms')
+    const hung = attachFailure('timeout', 'renderer call timed out after 60000ms')
     expect(classify({ ok: false, error: hung })).toEqual({ status: 'failed', error: hung })
-    const lost = { kind: 'connection_lost' as const, step: 'read' as const, conversationsDone: 0 }
-    expect(classify({ ok: false, error: lost })).toEqual({ status: 'failed', error: lost })
+    expect(classify({ ok: false, error: LOST })).toEqual({ status: 'failed', error: LOST })
   })
 })
 

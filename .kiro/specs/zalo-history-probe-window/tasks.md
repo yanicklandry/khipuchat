@@ -32,7 +32,7 @@
   - _Requirements: 1.1, 1.4, 2.1, 2.2, 4.1, 4.2, 5.3_
 
 - [ ] 3. Integrate the new wait into the import
-- [ ] 3.1 Store reader waits through the new building blocks
+- [x] 3.1 Store reader waits through the new building blocks
   - Replace the old probe and fixed-count retry with the bounded wait over the new check; accept optional interrupt and progress hooks
   - Map the ways a wait ends: success, immediate failure, interrupted, protocol error at the deadline keeps the attach failure, otherwise store-not-ready with version, waited time and last state
   - Rename the retry option so it applies to login polling only, default 30 unchanged; update it by hand in existing tests, since the type check will not flag the old name there
