@@ -117,3 +117,123 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Amend the existing design in place
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: design.md already exists from the approved 2026-11 design. Regenerate it, or merge the amended requirements and gap findings into it?
+- Decision: Merged in place: added coverage for 2.6, 2.7, 4.6, 5.8, 5.9, 13.13, 13.14 and applied the gap analysis corrections; unchanged sections (ingress, capabilities, isolation, secrets allowlist) kept verbatim. A revision note at the top lists the changes.
+- Alternatives: Regenerate design.md from scratch; Write a separate addendum file
+- Impact: medium
+- Reversible: yes
+- Status: assumed
+
+## Auto-approve requirements with -y
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: The amended requirements are not approved. Stop, or approve them as the -y flag allows?
+- Decision: Set requirements approved in spec.json as the -y flag directs; design stays unapproved; tasks keep generated true and approved false and need regeneration against the new design.
+- Alternatives: Stop until the user approves requirements
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Directory creation moves into initDb
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: Where does the archive directory get created, given the read-only status listing must create nothing (2.6)?
+- Decision: resolveDbPath is side-effect free; a new ensureArchiveDir is called as the first step of initDb, so every writer creates the directory and the read-only path never does.
+- Alternatives: Separate resolveDbPathForWrite function called by each entrypoint; mkdir in each entrypoint
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Platform gate lives in the platform entries, not the router
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: Gate one-shot syncs in the khipu router (as the old design said) or in each platform sync script?
+- Decision: Each platform sync script and the Zalo history import call the host check first; the router has no gate. One check covers khipu, npm run and the serial sync's children.
+- Alternatives: Router only (misses npm run paths); Both router and scripts
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Sync daemon stays alive with zero adapters
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: On an unconfigured server the daemon has nothing to poll and exits, which restart: unless-stopped turns into a restart loop. Keep it alive, or let it exit?
+- Decision: Keep it alive with an idle timer cleared on shutdown; the log text "Watch daemon started with no active adapters." stays unchanged for the Mac agent's readiness check.
+- Alternatives: Exit non-zero and use restart: on-failure; Leave as is
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Model and OCR cache location in the container
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: The designed hf-cache volume and HF_HOME are never used (models go to ~/.cache/khipuchat/models) and OCR writes into the root-owned working directory. How to fix?
+- Decision: Mount a model-cache volume at /home/node/.cache/khipuchat; add KHIPU_OCR_CACHE_DIR (passed to tesseract.js cachePath), set by the image, unset on the Mac so local behavior is unchanged.
+- Alternatives: Add a KHIPU_CACHE_DIR setting for both caches; Make /app writable by the node user
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## No signal-cli service in the default compose file
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: The old design shipped a signal-cli compose profile with an unverified image. Keep it with a third-party image, or move it to the guide?
+- Decision: Move it to a guide override snippet with an operator-chosen image and a shared UNIX socket volume; no official signal-cli image was found and choosing a third-party image is the operator's supply-chain decision.
+- Alternatives: Ship a community image (startung/signal-cli or bbernhard/signal-cli-rest-api) under the signal profile; Add TCP support to the signal-cli adapter
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Dedicated Telegram session for the server
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: How should the guide keep a Telegram session across container recreation (13.14), given the in-container login writes to a read-only /app/.env?
+- Decision: The guide has the operator create a separate server session on the laptop (login from a scratch directory) and store TELEGRAM_SESSION_STRING in the server .env or a secret file on the host; reusing the Mac session is discouraged because Telegram can revoke an authorization used from two places at once (AUTH_KEY_DUPLICATED).
+- Alternatives: Write the session next to the archive in /app/data (code change); Reuse the Mac session string
+- Impact: medium
+- Reversible: yes
+- Status: assumed
+
+## Log retention limit
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: What log limit should the compose services use (4.6)?
+- Decision: json-file driver with max-size 10m and max-file 3 on every service through the shared anchor (about 30 MB per service).
+- Alternatives: local log driver; Larger limits such as 50m x 5
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## _FILE secrets resolved only for khipu commands
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: Should direct starts of src/watch.ts (Mac agent) and npm run scripts also resolve <NAME>_FILE settings?
+- Decision: No. The khipu router resolves before spawning (covers every compose service), and ingress/server.ts and backup.ts resolve themselves; direct daemon and platform-script starts do not, because modules read the env at import time. The guide states this.
+- Alternatives: Add a preload module (node --import) that resolves secrets for every entry
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Move isLoopbackHost to a neutral module
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: The web bind guard needs isLoopbackHost, which lives in src/remote-mcp/config.ts. Import it from there, duplicate it, or move it?
+- Decision: Move it to src/loopback.ts and re-export it from src/remote-mcp/config.ts so remote-mcp callers and tests are unchanged.
+- Alternatives: Import from remote-mcp; Duplicate the function in src/web/bind.ts
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Leave commits to the tukuy harness
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: Commit the design changes now, as the personal-project rule allows, or leave them for the harness?
+- Decision: Left uncommitted; earlier phases of this run were committed by tukuy as docs(tukuy) commits.
+- Alternatives: Commit and push to master now
+- Impact: low
+- Reversible: yes
+- Status: assumed

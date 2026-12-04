@@ -7,7 +7,9 @@
 
 **Cross-spec decisions**: Phase 5 decisions D2 (full secret allowlist), D3 (signed capability paths, formerly notifier UC-1 and UC-2), D4 (`IngressContext.env`, transitive isolation), D5 (`resolveDataFile`), D6 (isolation allowances for DDL-only schema modules), D10 (guide documents `KHIPU_LLM_LOCAL_HOSTS`), and D13 and D17 (compose stop grace period of 45 s exceeds the 15 s sync-cycle wait plus the 25 s daemon shutdown deadline, 40 s) in `.kiro/specs/phase5-cross-spec-decisions.md` are binding and are folded into this design.
 
-**Impact**: Replaces the broken Alpine/Node 20 image and compose loop, replaces 18 divergent DB path literals with one resolver, replaces the hardcoded `LOCAL_ONLY_PLATFORMS` set with per-platform host requirements, and adds a new `khipu ingress` process (with signed capability paths for header-less links), a `khipu backup` command, secret-file loading, and one data file resolver. The web UI and MCP server keep their current behavior on a Mac.
+**Impact**: Replaces the broken Alpine/Node 20 image and compose loop, replaces 19 divergent DB path literals (18 `initDb` call sites plus the read-only sync status listing) with one resolver, replaces the hardcoded `LOCAL_ONLY_PLATFORMS` set with per-platform host requirements, and adds a new `khipu ingress` process (with signed capability paths for header-less links), a `khipu backup` command, secret-file loading, and one data file resolver. The web UI, MCP server, and the macOS background sync agent (`khipu setup-sync`) keep their current behavior on a Mac.
+
+**Revision 2026-12-04 (run mx8llb29dyiy)**: Merged with the amended requirements (2.6, 2.7, 4.6, 5.8, 5.9, 13.13, 13.14) and the gap analysis in `research.md`. Changes from the approved 2026-11 design: the DB path resolver is side-effect free and directory creation moved into `initDb`; `KHIPU_DB_PATH` is also read from the project-root `.env`; the platform gate runs inside each platform entry (covers `npm run` and the router alike) and in the Zalo history import; the sync daemon stays alive with zero adapters; the model cache volume is mounted where `src/embeddings.ts` actually writes and OCR language data gets a writable cache setting; compose bounds log size; the backup flow drops the rekey step; the signal-cli daemon moves from a compose service to a guide snippet; `isLoopbackHost` moves to a neutral module.
 
 ### Goals
 - `docker compose up -d` on Linux runs sync daemon, web UI, and ingress unattended with persistent data.
@@ -32,9 +34,11 @@
 - The container image (`Dockerfile`, `.dockerignore`) and compose stack (`docker-compose.yml`).
 - `KHIPU_DB_PATH` semantics and the `resolveDbPath` helper; every DB open call site in `src/` uses it.
 - `resolveDataFile` in `src/db-path.ts` and the data file location rule (D5); the list of recognized data file names and settings.
-- `initDb` lock-wait behavior (`busy_timeout`), nothing else in `db.ts`.
+- In `initDb`: the explicit lock-wait setting (`busy_timeout`) and creating the archive's parent directory before open; nothing else in `db.ts`.
 - The deployment profile (`KHIPU_DEPLOYMENT`) and host capability detection.
-- Platform host requirements (`PlatformRequirement`) and the gating decision used by the watch daemon, the serial sync orchestrator, and one-shot sync routing.
+- Platform host requirements (`PlatformRequirement`) and the gating decision used by the watch daemon, the serial sync orchestrator, every one-shot platform sync entry, and the Zalo history import.
+- The sync daemon's startup gating and its zero-adapter keep-alive in `src/watch.ts` (not `pollCycle`, not the shutdown drain).
+- The OCR language-data cache setting (`KHIPU_OCR_CACHE_DIR`) in `src/ocr.ts`, and the neutral `isLoopbackHost` helper (`src/loopback.ts`).
 - `<NAME>_FILE` secret loading and its full Phase 5 allowlist (D2); other specs only verify their names are present.
 - The ingress process: config, authentication, health and ping endpoints, request limits, error envelope, security headers, module registration list, and the `IngressModule` / `IngressContext` contract (including `IngressContext.env`, D4).
 - Signed capability paths (D3): `IngressModule.capabilityPaths`, `src/ingress/capability.ts` (token format, key derivation, `signCapability`, `verifyCapability`, `capabilityFromLocals`), `INGRESS_SIGNING_KEY`, capability verification in the auth step, `res.locals.ingressCapability`, and log redaction.
@@ -53,11 +57,15 @@
 - Platform adapter internals beyond replacing the DB open literal.
 - Web UI routes, UI, and basic-auth middleware (unchanged; web-ui spec).
 - MCP transport: stdio by default; the opt-in remote Streamable HTTP endpoint (`khipu mcp --http`) is owned by remote-mcp and never mounted on the ingress (D18).
+- The macOS background sync agent (`src/setup-sync.ts`, `src/sync-agent/**`): unchanged; this spec only adds a regression test that its readiness markers still appear (5.8).
+- Account registry location rules (`khipu.config.json` read from the working directory) and the Telegram session write-back in `src/config.ts`: unchanged; the server procedure is documented (13.13, 13.14).
+- Choosing or shipping a signal-cli container image: the operator picks one; the guide shows the socket wiring only.
+- Rewriting absolute `media_file_path` values when an existing Mac archive is moved to the server.
 
 ### Allowed Dependencies
 - Node 24 built-ins (`node:path`, `node:fs`, `node:crypto`, `node:http`, `node:os`).
-- Existing dependencies: `express` 5, `better-sqlite3-multiple-ciphers`, `dotenv`, `supertest` (tests).
-- `src/db.ts` (`initDb`, `getDb`), `src/account-registry.ts` (`loadRegistry`), `src/platforms/types.ts`, `src/platforms/signal/backend.ts` (`selectedSignalBackend`), `src/sync-all.ts` (`PLATFORMS`).
+- Existing dependencies: `express` 5, `better-sqlite3-multiple-ciphers`, `dotenv` (`dotenv.parse` for the project-root `.env` read), `tesseract.js` (`cachePath` option), `supertest` (tests).
+- `src/db.ts` (`initDb`, `getDb`), `src/vec-db.ts` (`loadVecExtension`, used by the backup connections), `src/account-registry.ts` (`loadRegistry`), `src/platforms/types.ts`, `src/platforms/signal/backend.ts` (`selectedSignalBackend`), `src/sync-all.ts` (`PLATFORMS`).
 - `src/ingress/**` and every registered module must NOT import, directly or transitively, `src/mcp.ts`, `src/remote-mcp/**`, `src/tool-registry.ts`, `src/query-handlers.ts`, `src/web/**`, `src/ask.ts`, `src/cli.ts`. Enforced by test. DDL-only schema modules (`src/<area>/schema.ts`, `src/<name>-schema.ts`) and `src/schema-registry.ts` are allowed in the closure (D6).
 - No new runtime npm dependency. No Beeper dependency.
 
@@ -70,6 +78,8 @@
 - Adding a platform to the `Platform` union: it must get a `PlatformRequirement` entry (compile-time enforced by `Record<Platform, ...>`).
 - Changing the secret allowlist: the environment template and guide, and every spec that verifies its names (slack-all-workspaces, llm-provider, notifier, action-runner).
 - Changing published ports or volume layout: deployment guide and backup instructions.
+- Changing the model cache path in `src/embeddings.ts` or the OCR cache setting: the `model-cache` volume mount and the guide.
+- Changing the daemon readiness texts (`polling every `, `Watch daemon started with no active adapters.`): `src/setup-sync.ts` `READY_MARKERS` and the 5.8 regression test.
 
 ## Architecture
 
@@ -89,10 +99,11 @@ graph TB
             Sync[sync service khipu sync all]
             Web[web service khipu web]
             Ingress[ingress service khipu ingress]
-            SignalCli[signal-cli daemon optional profile]
-            Data[(data volume db wal media)]
-            Cache[(hf cache volume)]
+            McpHttp[mcp-http service optional remote-mcp profile]
+            Data[(khipu-data volume db wal media data files backups)]
+            Cache[(model-cache volume embeddings and OCR data)]
         end
+        SignalCli[signal-cli daemon operator supplied optional]
     end
     Phone[Phone and laptop clients] ==> Proxy
     Proxy ==> Ingress
@@ -100,6 +111,7 @@ graph TB
     Sync ==> Data
     Web ==> Data
     Ingress ==> Data
+    McpHttp ==> Data
     Sync ==> Cache
     Sync ==> SignalCli
 ```
@@ -114,10 +126,12 @@ graph LR
 
 **Dependency direction** (imports only point leftward; violations are errors):
 1. Types: `src/platforms/types.ts`, `src/ingress/types.ts`
-2. Config helpers: `src/db-path.ts`, `src/deployment.ts`, `src/secret-files.ts`, `src/ingress/capability.ts`, `src/ingress/config.ts`, `src/web/bind.ts`
+2. Config helpers: `src/loopback.ts`, `src/db-path.ts`, `src/deployment.ts`, `src/secret-files.ts`, `src/ingress/capability.ts`, `src/ingress/config.ts`, `src/web/bind.ts`
 3. Policy: `src/platform-capabilities.ts`, `src/ingress/auth.ts`
 4. App composition: `src/ingress/app.ts`, `src/ingress/modules.ts`, `src/backup.ts`
-5. Entrypoints: `src/watch.ts`, `src/sync-all.ts`, `src/khipu.ts`, `src/ingress/server.ts`, `src/web/server.ts`, all other `initDb` callers
+5. Entrypoints: `src/watch.ts`, `src/sync-all.ts`, `src/khipu.ts`, `src/ingress/server.ts`, `src/web/server.ts`, `src/khipu-sync-status.ts`, `src/platforms/*/sync.ts`, `src/platforms/zalo/history/cli.ts`, all other `initDb` callers
+
+`src/db.ts` (data layer) imports `ensureArchiveDir` from `src/db-path.ts`; `src/db-path.ts` imports nothing from `src/db.ts`.
 
 **Architecture Integration**:
 - Selected pattern: separate process per surface, shared DB file, explicit static module registration for the ingress.
@@ -131,8 +145,8 @@ graph LR
 |-------|------------------|-----------------|-------|
 | Runtime | Node.js 24 via `node:24-bookworm-slim` | Container base for builder and runtime | Replaces `node:20-alpine`; glibc needed by onnxruntime-node and sqlite-vec |
 | Backend | Express 5 (existing) | Ingress HTTP app | `express.json({ limit })` for body limits |
-| Data | better-sqlite3-multiple-ciphers (existing) | `busy_timeout`, `VACUUM INTO`, `PRAGMA rekey` | No schema change |
-| Infrastructure | Docker Compose v2 | Services, restart policy, healthcheck, secrets, profiles | `restart: unless-stopped` |
+| Data | better-sqlite3-multiple-ciphers (existing) | `busy_timeout`, `VACUUM INTO` | No schema change; a keyed `VACUUM INTO` copy is encrypted (verified on the installed version, research.md) |
+| Infrastructure | Docker Compose v2 | Services, restart policy, healthcheck, `json-file` log rotation, secrets, profiles | `restart: unless-stopped` |
 | CI | GitHub Actions `setup-node@v4` Node 24, `docker/build-push-action` or plain `docker build` | Test and image smoke | Extends existing `ci.yml` |
 
 ## File Structure Plan
@@ -140,10 +154,11 @@ graph LR
 ### Directory Structure
 ```
 src/
-├── db-path.ts                 # resolveDbPath + directory guard + resolveDataFile; the only place the default DB location is defined
+├── loopback.ts                # isLoopbackHost (moved from src/remote-mcp/config.ts, which re-exports it)
+├── db-path.ts                 # resolveDbPath (side-effect free, project-root .env read) + ensureArchiveDir + resolveDataFile; the only place the default DB location is defined
 ├── deployment.ts              # KHIPU_DEPLOYMENT parsing, host capabilities, startup warnings
 ├── secret-files.ts            # <NAME>_FILE allowlist resolution (full Phase 5 allowlist, D2)
-├── platform-capabilities.ts   # PLATFORM_REQUIREMENTS, gate decision, isConfigured (moved from watch.ts)
+├── platform-capabilities.ts   # PLATFORM_REQUIREMENTS, gate decision, isConfigured (moved from watch.ts), hostRefusal for one-shot entries
 ├── backup.ts                  # khipu backup entrypoint + runBackup()
 ├── web/
 │   └── bind.ts                # resolveWebBind: WEB_HOST/WEB_PORT + non-loopback auth guard
@@ -167,26 +182,36 @@ tests/
 ├── ingress-auth.test.ts
 ├── ingress-app.test.ts
 ├── ingress-isolation.test.ts  # transitive static import scan from src/ingress and modules.ts, D6 allowances
-└── deploy-config.test.ts      # compose/env-template/Dockerfile consistency checks
+├── db-path-literals.test.ts   # fails when a DB path literal ('khipuchat.db') appears in src/ outside src/db-path.ts
+├── watch-gating.test.ts       # spawned watch.ts under server and local profiles: skip lines, keep-alive, readiness text, SIGTERM exit 0
+├── platform-entry-gate.test.ts # spawned one-shot platform entry and zalo-history import on an unsupported host: exit 1, no archive created
+└── deploy-config.test.ts      # compose/env-template/Dockerfile/.dockerignore consistency checks
 docs/
 └── DEPLOYMENT.md              # operator guide
 ```
 
 ### Modified Files
-- `Dockerfile`: Node 24 bookworm-slim two-stage build, toolchain in builder, non-root `node` user, `/app/data` owned by `node`, env `KHIPU_DEPLOYMENT=server`, `KHIPU_DB_PATH=/app/data/khipuchat.db`, `MEDIA_DIR=/app/data/media`, `HF_HOME=/app/.cache/huggingface`, `WEB_HOST=0.0.0.0`, `INGRESS_HOST=0.0.0.0`.
-- `.dockerignore`: also exclude `.zalo_session.json`, `.wwebjs_auth`, `backups/`, `*.db-wal`, `*.db-shm`.
-- `docker-compose.yml`: services `sync`, `web`, `ingress`, optional `signal-cli` (profile `signal`); volumes `khipu-data` at `/app/data`, `hf-cache`, `signal-cli-data`, `signal-cli-socket`; loopback-only ports; restart policy; ingress healthcheck; commented compose `secrets` example.
-- `.env.example`: add `KHIPU_DB_PATH`, `KHIPU_DEPLOYMENT`, `INGRESS_TOKEN`, `INGRESS_SIGNING_KEY`, `INGRESS_HOST`, `INGRESS_PORT`, `INGRESS_TRUST_PROXY`, `WEB_HOST`, `WEB_PORT`, `MEDIA_DIR`, `SIGNAL_BACKEND`, `SIGNAL_CLI_SOCKET`, `MCP_HTTP_HOST`, `MCP_HTTP_PORT`, `MCP_ALLOWED_ORIGINS` (remote-mcp, D18), every secret name of the allowlist without values (13.11), and a `_FILE` note.
+- `Dockerfile`: Node 24 bookworm-slim two-stage build, toolchain in builder, full `npm ci` (the runtime needs `tsx`, a devDependency, so dev dependencies are not pruned), `.npmrc` copied so `engine-strict` applies; runtime runs as the image's `node` user (uid 1000); `/app` stays root-owned and read-only for `node`; `/app/data` and `/home/node/.cache/khipuchat` created and owned by `node`; env `KHIPU_DEPLOYMENT=server`, `KHIPU_DB_PATH=/app/data/khipuchat.db`, `MEDIA_DIR=/app/data/media`, `KHIPU_OCR_CACHE_DIR=/home/node/.cache/khipuchat/tesseract`, `WEB_HOST=0.0.0.0`, `INGRESS_HOST=0.0.0.0`. `HF_HOME` removed (nothing reads it).
+- `.dockerignore`: replace the root-only `*.db` with `*.db` and `*.db-*` at any depth, and also exclude `.env.*`, `.zalo_session.json`, `.zalo_uids.json`, `.wwebjs_auth`, `.wwebjs_cache`, `khipu.config.json`, `backups/`, `eng.traineddata`, `.tukuy`, `.lean-ctx`, `demo.png`.
+- `docker-compose.yml`: services `sync`, `web`, `ingress`, and `mcp-http` (profile `remote-mcp`); volumes `khipu-data` at `/app/data` and `model-cache` at `/home/node/.cache/khipuchat`; loopback-only ports; restart policy; `json-file` log rotation on every service; healthchecks for `ingress` and `mcp-http`; commented compose `secrets` example. No signal-cli service (guide snippet instead).
+- `.env.example`: add `KHIPU_DB_PATH`, `KHIPU_DEPLOYMENT`, `KHIPU_OCR_CACHE_DIR`, `INGRESS_TOKEN`, `INGRESS_SIGNING_KEY`, `INGRESS_HOST`, `INGRESS_PORT`, `INGRESS_TRUST_PROXY`, `WEB_HOST`, `WEB_PORT`, `MEDIA_DIR`, `SIGNAL_BACKEND`, `SIGNAL_CLI_SOCKET`, `MCP_HTTP_HOST`, `MCP_HTTP_PORT`, `MCP_ALLOWED_ORIGINS` (remote-mcp, D18), every secret name of the allowlist without values (13.11), and a `_FILE` note; remove `SYNC_INTERVAL` if present (the loop is gone).
 - `README.md`: Docker Quickstart points at `docs/DEPLOYMENT.md`, Node 24 prerequisite, corrected `docker run` volume.
+- `docs/REMOTE-MCP.md`: replace text that says `_FILE` settings are not resolved with a pointer to the guide's secrets section, and point the container section at the `remote-mcp` compose profile.
 - `.github/workflows/ci.yml`: Node 24, branches `[master, main]`, `docker-image` job.
-- `src/db.ts`: `initDb` adds `busy_timeout = 5000` immediately after the key pragma. No other change.
+- `src/db.ts`: `initDb` calls `ensureArchiveDir(dbPath)` before opening (2.4) and sets `PRAGMA busy_timeout = 5000` immediately after the key pragma (3.3). No other change.
+- `src/remote-mcp/config.ts`: `isLoopbackHost` body moves to `src/loopback.ts`; the file re-exports it so remote-mcp callers and tests are unchanged.
+- `src/ocr.ts`: `createWorker('eng', undefined, { cachePath })` when `KHIPU_OCR_CACHE_DIR` is set; unset keeps today's behavior (working directory) on the Mac.
 - `src/platforms/types.ts`: add `PlatformRequirement` type.
-- `src/watch.ts`: open DB via `resolveDbPath()`; remove `LOCAL_ONLY_PLATFORMS`, `REQUIRED_ENV_VARS`, `isConfigured` (re-export `isConfigured` from `platform-capabilities.ts` for existing tests); startup loop calls `gatePlatform()` and logs skip reasons; calls `logStartupWarnings()`. `pollCycle` untouched.
-- `src/sync-all.ts`: skip platforms whose gate decision is `unsupported`, log the reason, not counted as failure.
-- `src/khipu.ts`: apply `resolveSecretFiles()` to the child env before spawn (exit 1 on error); add `ingress` and `backup` subcommands and help lines; for `sync <platform>` and `sync <platform>@<account>`, return an error result when the gate says `unsupported`. Gate injected through `ResolveDeps.hostSupports` for tests.
-- `src/web/server.ts`: `main()` uses `resolveDbPath()`, `resolveWebBind()`, and `logStartupWarnings()`.
-- `src/mcp.ts`, `src/cli.ts`, `src/ask.ts`, `src/khipu-list.ts`, `src/khipu-sync-status.ts`, `src/index-embeddings.ts` (default branch only; `--db` keeps precedence), and the 9 `src/platforms/*/sync.ts` files: replace the DB path literal with `resolveDbPath()`.
+- `src/watch.ts`: open DB via `initDb(resolveDbPath())`; remove `LOCAL_ONLY_PLATFORMS`, `REQUIRED_ENV_VARS`, `isConfigured` (re-export `isConfigured` from `platform-capabilities.ts` for existing tests); startup loop calls `gatePlatform()` and logs one line per skip; calls `logStartupWarnings('sync')`; with zero adapters, keeps the process alive with an idle timer registered in `timers` so shutdown clears it. Both readiness texts unchanged. `pollCycle` and the shutdown drain untouched.
+- `src/sync-all.ts`: skip platforms whose gate decision is `unsupported` before spawning, log the reason, not counted as failure.
+- `src/khipu.ts`: apply `resolveSecretFiles()` once at the top of `main()` (before `loadRegistry()` is used for the `@account` check), exit 1 on error, and spawn every child with the resolved env; add `ingress` and `backup` subcommands and help lines. No platform gate here: the spawned platform entry refuses (5.6).
+- `src/web/server.ts`: `main()` uses `resolveDbPath()`, `resolveWebBind()`, and `logStartupWarnings('web')`.
+- The 9 `src/platforms/*/sync.ts` files: first statement of `main()` is `exitIfHostUnsupported('<platform>')`; replace the DB path literal with `resolveDbPath()`.
+- `src/platforms/zalo/history/cli.ts`: the injected IO gains `hostRefusal()`; `run` calls it before `io.openArchive()` and exits 1 with its message (5.9); `openArchive` uses `resolveDbPath()`.
+- `src/khipu-sync-status.ts`: `dbPath: resolveDbPath()` (no directory creation, 2.6; the existing missing-file path of `openArchiveReadOnly` is kept).
+- `src/mcp.ts` (line computing `dbPath`, which also feeds the remote MCP runner), `src/cli.ts`, `src/ask.ts`, `src/khipu-list.ts`, `src/index-embeddings.ts` (default branch only; `--db` keeps precedence through `resolveDbPath({ explicit })`): replace the DB path literal with `resolveDbPath()`.
 - `tests/watch.test.ts`: update the two `LOCAL_ONLY` expectations to be host-aware (inject env and OS).
+- `tests/setup-sync.test.ts` (existing): add the 5.8 regression assertion that `READY_MARKERS` still equals the two texts `src/watch.ts` prints.
 
 ## System Flows
 
@@ -201,8 +226,21 @@ flowchart TD
     Met == yes ==> Conf{configured}
     Conf == no ==> SkipC[log skipped not configured] ==> Loop
     Conf == yes ==> Adapters[create adapter per account] ==> Loop
+    Loop == done ==> Any{any adapter}
+    Any == yes ==> Poll[log polling every N ms per adapter and start timers]
+    Any == no ==> Idle[log no active adapters and start idle keep-alive timer]
 ```
-Key decisions: the requirement check precedes the credential check, so on the server macOS and desktop-session platforms are never "configured by default". On a local deployment on macOS every requirement is met, preserving today's behavior.
+Key decisions: the requirement check precedes the credential check, so on the server macOS and desktop-session platforms are never "configured by default". On a local deployment on macOS every requirement is met, preserving today's behavior. With zero adapters the daemon stays up instead of exiting 0, because `restart: unless-stopped` would otherwise restart it in a tight loop on an unconfigured server; the idle timer is part of `timers`, so SIGTERM still exits 0 promptly. Both log texts are the readiness markers `khipu setup-sync` waits for (5.8) and are not changed.
+
+### One-shot platform entry gating
+```mermaid
+flowchart TD
+    Cmd[khipu sync platform or npm run sync platform or khipu import zalo-history] ==> Entry[platform entry main]
+    Entry ==> Gate{hostRefusal platform}
+    Gate == message ==> Refuse[print message exit 1 no archive open no network]
+    Gate == null ==> Open[initDb resolveDbPath then sync]
+```
+Key decisions: the gate lives in each platform entry rather than the router, so the router path, `npm run sync:<platform>`, and the serial sync's child processes all share one check (5.6, 5.9). The serial sync checks the gate before spawning, so a skipped platform is never a failed child (5.7). The check runs before `initDb`, so a refused run never creates the archive or its directory.
 
 ### Ingress request handling
 ```mermaid
@@ -270,13 +308,11 @@ Key decisions: a valid header credential always wins, so operator tools keep wor
 ```mermaid
 flowchart TD
     B[khipu backup] ==> Target[resolve target path refuse if exists]
-    Target ==> Vac[VACUUM INTO target partial file mode 0600]
-    Vac ==> Enc{source encrypted}
-    Enc == yes ==> Probe{partial opens without key}
-    Probe == yes ==> Rekey[PRAGMA rekey with source key] ==> Verify
-    Probe == no ==> Verify
-    Enc == no ==> Verify[open with source key integrity check count messages]
-    Verify ==> Ok{all checks pass and unkeyed open fails when encrypted}
+    Target ==> Vac[keyed read connection with vector extension, VACUUM INTO target partial, chmod 0600]
+    Vac ==> Verify[open partial with source key and vector extension, integrity check, count messages]
+    Verify ==> Enc{source encrypted}
+    Enc == yes ==> Probe[open partial without key, reading sqlite_master must fail] ==> Ok
+    Enc == no ==> Ok{all checks pass}
     Ok == yes ==> Rename[rename partial to target print path size count]
     Ok == no ==> Del[delete partial exit 1]
 ```
@@ -286,17 +322,23 @@ flowchart TD
 | Requirement | Summary | Components | Interfaces | Flows |
 |-------------|---------|------------|------------|-------|
 | 1.1, 1.2, 1.3, 1.4, 1.5 | Node 24 image, multi-arch, native modules load, non-root, server profile | ContainerImage, CiWorkflow | Dockerfile env | |
-| 2.1, 2.2, 2.3, 2.4, 2.5 | One DB location | DbPathResolver, all entrypoints | `resolveDbPath` | |
-| 3.1, 3.2, 3.4 | Persistent directory volume, caches separate | ComposeStack | volumes | |
-| 3.3 | Concurrent access waits on locks | DbBusyTimeout in `initDb` | `initDb` | |
-| 4.1, 4.2, 4.4 | Daemon as service command, restart, no TTY | ComposeStack | compose services | |
+| 2.1, 2.2, 2.3, 2.5 | One DB location, directory guard, `--db` precedence | DbPathResolver, all entrypoints, DbPathLiteralTest | `resolveDbPath` | |
+| 2.4 | Writers create the parent directory | DbPathResolver, DbInit | `ensureArchiveDir`, `initDb` | |
+| 2.6 | Read-only status listing creates nothing | DbPathResolver (side-effect free), SyncStatusEntry | `resolveDbPath`, `openArchiveReadOnly` | |
+| 2.7 | `KHIPU_DB_PATH` from project-root `.env`, process env wins | DbPathResolver | `resolveDbPath` (`readProjectEnv` seam) | |
+| 3.1, 3.2, 3.4 | Persistent directory volume, caches separate | ComposeStack, ContainerImage, OcrCacheSetting | volumes, `KHIPU_OCR_CACHE_DIR` | |
+| 3.3 | Concurrent access waits on locks | DbInit (`busy_timeout`) | `initDb` | |
+| 4.1, 4.2, 4.4 | Daemon as service command, restart, no TTY | ComposeStack, WatchStartup (zero-adapter keep-alive) | compose services | Sync startup gating |
 | 4.5 | Optional `remote-mcp` profile service `mcp-http`, loopback publish, healthcheck | ComposeStack | compose services | |
 | 4.3 | Graceful stop | ComposeStack (`stop_grace_period`), existing watch shutdown | | |
+| 4.6 | Bounded log retention | ComposeStack (`logging` in the shared anchor) | compose services | |
 | 5.1, 5.4, 5.5 | Requirement classification incl. Signal backend | PlatformCapabilityGate | `PLATFORM_REQUIREMENTS`, `requirementFor` | Sync startup gating |
 | 5.2, 5.3 | Server skips, Mac unchanged | PlatformCapabilityGate, DeploymentProfile, WatchStartup | `gatePlatform` | Sync startup gating |
-| 5.6 | One-shot sync refuses | CommandRouter | `ResolveDeps.hostSupports` | |
-| 5.7 | Serial sync skips | SyncAllGate | `gatePlatform` | |
-| 6.1, 6.2, 6.3, 6.4 | Env or `_FILE` secrets | SecretFileLoader, CommandRouter, IngressServer | `resolveSecretFiles` | |
+| 5.6 | One-shot sync refuses | PlatformEntryGate | `hostRefusal`, `exitIfHostUnsupported` | One-shot platform entry gating |
+| 5.7 | Serial sync skips | SyncAllGate | `gatePlatform` | One-shot platform entry gating |
+| 5.8 | `khipu setup-sync` unchanged on the Mac | WatchStartup (readiness texts kept), DeploymentProfile (default `local`), SetupSyncRegressionTest | `READY_MARKERS` | Sync startup gating |
+| 5.9 | Zalo history import refuses on unsupported hosts | PlatformEntryGate, ZaloHistoryEntry | `hostRefusal` | One-shot platform entry gating |
+| 6.1, 6.2, 6.3, 6.4 | Env or `_FILE` secrets | SecretFileLoader, CommandRouter, IngressServer, BackupCommand | `resolveSecretFiles` | |
 | 6.7 | Full Phase 5 allowlist, including `MCP_TOKEN_*` (D18) | SecretFileLoader | `SECRET_NAMES`, `SECRET_NAME_PATTERNS` | |
 | 6.5 | Unencrypted warning | DeploymentProfile | `startupWarnings` | |
 | 6.6 | No secrets in logs or responses | IngressAuth, IngressApp, SecretFileLoader | error envelope | Ingress request |
@@ -314,6 +356,8 @@ flowchart TD
 | 12.1, 12.2, 12.3, 12.4, 12.5, 12.6 | Online verified backup | BackupCommand | `runBackup` | Backup |
 | 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 13.7 | Guide and template | DeploymentDocs | | |
 | 13.9, 13.10, 13.11, 13.12 | Guide: Ollama and `KHIPU_LLM_LOCAL_HOSTS`, signing key and link exposure, secret list, data file locations | DeploymentDocs | | |
+| 13.13 | Guide: supplying `khipu.config.json` to the services | DeploymentDocs (compose override snippet) | | |
+| 13.14 | Guide: keeping the Telegram session across recreation | DeploymentDocs | | |
 | 13.8 | Template completeness test | DeployConfigTest | | |
 | 14.1, 14.2, 14.3, 14.4 | CI | CiWorkflow | | |
 | 15.1 | Capability path declaration and validation | IngressApp, IngressContracts | `CapabilityPathSpec`, `validateModules` | |
@@ -328,16 +372,21 @@ flowchart TD
 
 | Component | Domain/Layer | Intent | Req Coverage | Key Dependencies | Contracts |
 |-----------|--------------|--------|--------------|------------------|-----------|
-| DbPathResolver | Config | Resolve the one DB path | 2.1 to 2.5 | node:path, node:fs (P0) | Service |
+| DbPathResolver | Config | Resolve the one DB path; create its directory only for writers | 2.1 to 2.7 | node:path, node:fs, dotenv (P0) | Service |
 | DataFileResolver | Config | Resolve feature data file locations next to the DB | 16.1 to 16.6 | DbPathResolver (P0) | Service |
-| DbBusyTimeout | Data | Wait on locks instead of failing | 3.3 | db.ts (P0) | State |
-| DeploymentProfile | Config | Profile, host capabilities, warnings | 1.5, 5.2, 5.3, 6.5 | none | Service |
+| DbInit | Data | Parent directory before open; explicit lock wait | 2.4, 3.3 | db.ts (P0), DbPathResolver (P0) | State |
+| LoopbackHelper | Config | `isLoopbackHost` shared by web bind and remote-mcp | 11.2 | none | Service |
+| OcrCacheSetting | Config | Writable OCR language-data cache on the server | 3.4 | tesseract.js (P1) | |
+| DeploymentProfile | Config | Profile, host capabilities, warnings | 1.5, 5.2, 5.3, 5.8, 6.5 | none | Service |
 | SecretFileLoader | Config | `<NAME>_FILE` resolution | 6.1 to 6.4, 6.6, 6.7 | node:fs (P0) | Service |
 | CapabilityTokens | Config | Sign, verify, read, and redact capabilities | 15.4, 15.7, 15.8, 15.10, 15.11 | node:crypto (P0) | Service |
 | PlatformCapabilityGate | Policy | Requirement table and gate decision | 5.1 to 5.5 | DeploymentProfile (P0), account-registry (P0), signal backend (P1) | Service |
-| WatchStartup | Entrypoint | Use gate in daemon startup | 5.2, 5.3, 6.5 | PlatformCapabilityGate (P0) | |
+| WatchStartup | Entrypoint | Use gate in daemon startup; zero-adapter keep-alive | 4.2, 5.2, 5.3, 5.8, 6.5 | PlatformCapabilityGate (P0) | |
 | SyncAllGate | Entrypoint | Use gate in serial sync | 5.7 | PlatformCapabilityGate (P0) | |
-| CommandRouter | Entrypoint | Secrets, new subcommands, one-shot gate | 5.6, 6.2, 6.3, 6.4 | SecretFileLoader (P0), PlatformCapabilityGate (P0) | Service |
+| PlatformEntryGate | Entrypoint | Refuse one-shot syncs on unsupported hosts | 5.6 | PlatformCapabilityGate (P0) | |
+| ZaloHistoryEntry | Entrypoint | Refuse the Zalo history import on unsupported hosts | 5.9 | PlatformCapabilityGate (P0) | |
+| SyncStatusEntry | Entrypoint | Read-only status listing on the resolved path | 2.1, 2.6 | DbPathResolver (P0) | |
+| CommandRouter | Entrypoint | Secrets before spawn, new subcommands | 6.2, 6.3, 6.4 | SecretFileLoader (P0) | Service |
 | IngressConfig | Config | Parse ingress settings | 7.2, 7.3, 8.5, 15.7, 15.8 | IngressModuleRegistry ids (P1), CapabilityTokens (P0) | Service |
 | IngressAuth | Policy | Token and capability check | 8.1 to 8.8, 6.6, 15.2, 15.3, 15.5, 15.6, 15.9, 15.10 | node:crypto (P0), CapabilityTokens (P0) | Service |
 | IngressApp | Composition | Build Express app | 7.4, 7.5, 9.1 to 9.8, 10.1, 15.1, 15.6, 15.12 | IngressAuth (P0), express (P0) | API, Service |
@@ -345,12 +394,14 @@ flowchart TD
 | IngressServer | Entrypoint | Process lifecycle | 7.1, 7.6, 7.7, 6.5, 15.7 | all ingress parts (P0) | |
 | IngressIsolationTest | Test | Enforce no query-surface imports, transitively | 9.8, 10.2, 10.4 | | |
 | WebBind | Config | Web host/port and guard | 11.1, 11.2 | none | Service |
-| BackupCommand | Composition | Verified online backup | 12.1 to 12.6 | DbPathResolver (P0), better-sqlite3-multiple-ciphers (P0) | Service, Batch |
+| BackupCommand | Composition | Verified online backup | 12.1 to 12.6 | DbPathResolver (P0), better-sqlite3-multiple-ciphers (P0), vec-db (P1) | Service, Batch |
 | ContainerImage | Infra | Dockerfile, dockerignore | 1.1 to 1.5 | | |
-| ComposeStack | Infra | Services, volumes, ports | 3.1, 3.2, 3.4, 4.1 to 4.5, 7.8, 11.3 | ContainerImage (P0) | |
-| CiWorkflow | Infra | Node 24 tests, image smoke | 14.1 to 14.4, 1.2 | ContainerImage (P0) | |
-| DeploymentDocs | Docs | Guide, template, README | 13.1 to 13.7, 13.9 to 13.12 | | |
-| DeployConfigTest | Test | Template and compose consistency | 13.8, 3.1, 7.8, 11.3 | | |
+| ComposeStack | Infra | Services, volumes, ports, log limits | 3.1, 3.2, 3.4, 4.1 to 4.6, 7.8, 11.3 | ContainerImage (P0) | |
+| CiWorkflow | Infra | Node 24 tests, image smoke | 14.1 to 14.4, 1.2, 1.3 | ContainerImage (P0) | |
+| DeploymentDocs | Docs | Guide, template, README | 13.1 to 13.7, 13.9 to 13.14 | | |
+| DeployConfigTest | Test | Template, compose, Dockerfile, dockerignore consistency | 1.1, 1.4, 3.1, 3.4, 4.1, 4.6, 7.8, 11.3, 13.8 | | |
+| DbPathLiteralTest | Test | No DB path literal outside the resolver | 2.1, 2.2 | | |
+| SetupSyncRegressionTest | Test | Readiness markers still match the daemon | 5.8 | | |
 
 ### Config Layer
 
@@ -359,13 +410,14 @@ flowchart TD
 | Field | Detail |
 |-------|--------|
 | Intent | Single source of the archive file location |
-| Requirements | 2.1, 2.2, 2.3, 2.4, 2.5 |
+| Requirements | 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7 |
 
 **Responsibilities & Constraints**
-- Owns the default location: `path.join(PROJECT_ROOT, 'khipuchat.db')` where `PROJECT_ROOT` is the parent of `src/`.
-- Relative `KHIPU_DB_PATH` values resolve against `process.cwd()`; absolute values are used as is. `:memory:` passes through unchanged (tests).
-- Before returning a file path: if it is an existing directory, throw `DbPathError`; otherwise create the parent directory recursively.
-- Callers that accept an explicit path (`index-embeddings --db`) pass it as `explicit`, which wins.
+- Owns the default location: `path.join(PROJECT_ROOT, 'khipuchat.db')` where `PROJECT_ROOT` is the parent of `src/`. This is the only `khipuchat.db` literal in `src/` (enforced by DbPathLiteralTest).
+- Setting lookup order (2.7): `explicit` (the `--db` argument, 2.5); else non-empty `env.KHIPU_DB_PATH`; else non-empty `KHIPU_DB_PATH` parsed from `<PROJECT_ROOT>/.env` with `dotenv.parse` (only this key is used; a missing or unreadable file means "not set"); else `DEFAULT_DB_PATH`. The `.env` read is a seam (`readProjectEnv`) so tests inject content. In the container `/app/.env` does not exist (excluded by `.dockerignore`; compose passes settings through `env_file`), so the process env decides.
+- Relative values resolve against `cwd`; absolute values are used as is. `:memory:` passes through unchanged (tests).
+- Side-effect free (2.6): reads at most the `.env` file and a `stat` of the result; never creates anything. If the result is an existing directory, throws `DbPathError` (2.3), for read-only and writing entrypoints alike.
+- `ensureArchiveDir(dbPath)` creates the parent directory recursively (2.4); called only by `initDb`, so every writer gets it and the read-only status listing never does. No-op for `:memory:`.
 
 **Contracts**: Service [x]
 
@@ -376,22 +428,28 @@ export class DbPathError extends Error {
 }
 
 export interface ResolveDbPathOptions {
-  readonly env?: NodeJS.ProcessEnv          // default process.env
-  readonly explicit?: string                // e.g. --db argument
-  readonly cwd?: string                     // default process.cwd()
+  readonly env?: NodeJS.ProcessEnv                  // default process.env
+  readonly explicit?: string                        // e.g. --db argument
+  readonly cwd?: string                             // default process.cwd()
+  readonly readProjectEnv?: () => string | null     // default: read <PROJECT_ROOT>/.env, null when absent or unreadable
 }
 
-/** Returns the absolute DB file path (or ':memory:'). Throws DbPathError. */
+/** Returns the absolute DB file path (or ':memory:'). Throws DbPathError. Creates nothing. */
 export function resolveDbPath(opts?: ResolveDbPathOptions): string
 
+/** Creates the parent directory of dbPath when missing; no-op for ':memory:'. Used by initDb only. */
+export function ensureArchiveDir(dbPath: string): void
+
 export const DEFAULT_DB_PATH: string
+export const PROJECT_ROOT: string
 ```
 - Preconditions: none.
-- Postconditions: returned path's parent directory exists; the path is not a directory.
-- Invariants: `DEFAULT_DB_PATH` is independent of cwd.
+- Postconditions: the returned path is not an existing directory; the file system is unchanged.
+- Invariants: `DEFAULT_DB_PATH` is independent of cwd; a process env value always wins over the `.env` value.
 
 **Implementation Notes**
-- Integration: entrypoints call `initDb(resolveDbPath())`. A `DbPathError` at top level prints `KHIPU_DB_PATH "<path>" is a directory; set it to a file path such as <path>/khipuchat.db` and exits 1.
+- Integration: entrypoints call `initDb(resolveDbPath())`; the status listing passes `resolveDbPath()` to `openArchiveReadOnly`. A `DbPathError` at top level prints `KHIPU_DB_PATH "<path>" is a directory; set it to a file path such as <path>/khipuchat.db` and exits 1.
+- Direct starts (Mac agent running `src/watch.ts`, `npm run` scripts) also honor a `.env` value because the read is inside the resolver, not in a router.
 - Risks: users who ran syncs from a cwd other than the repo root had a DB elsewhere; the guide notes `KHIPU_DB_PATH` to point at it.
 
 #### DataFileResolver
@@ -504,7 +562,8 @@ export function isSecretName(name: string): boolean
 ```
 
 **Implementation Notes**
-- Integration: `khipu.ts` main resolves once, prints `formatSecretFileError` and exits 1 on failure, and spawns the child with the resolved env. `ingress/server.ts` and `backup.ts` also call it so `npm run`/`tsx` direct starts behave the same (idempotent: once `<NAME>` is populated, the `_FILE` entry is still present, so the router passes the resolved env with `<NAME>_FILE` removed to avoid a false conflict in children).
+- Integration: `khipu.ts` `main()` resolves once, before anything reads credentials (including `loadRegistry()` for the `@account` check), prints `formatSecretFileError` and exits 1 on failure, and spawns the child with the resolved env with every consumed `<NAME>_FILE` removed, so a child that resolves again sees no false conflict. `ingress/server.ts` and `backup.ts` also call it so direct `tsx` starts behave the same.
+- Scope of resolution: every compose service command goes through `khipu`, so the router covers the server. Direct starts of `src/watch.ts` (Mac agent) and `npm run sync:<platform>` do not resolve `_FILE` settings: modules such as `src/config.ts` read the env at import time, before any code in those entry files could run, and the Mac setup uses `.env` values. The guide states that `_FILE` settings apply to `khipu` commands.
 
 #### WebBind
 
@@ -523,9 +582,21 @@ export type WebBindResult =
 /** WEB_HOST default 127.0.0.1, WEB_PORT default 3333. Non-loopback requires WEB_USER and WEB_PASS. */
 export function resolveWebBind(env?: NodeJS.ProcessEnv): WebBindResult
 
+// src/loopback.ts (LoopbackHelper): the body moved from src/remote-mcp/config.ts, which re-exports it.
 export function isLoopbackHost(host: string): boolean  // 127.0.0.0/8, ::1, localhost
 ```
-- Implementation note: `web/server.ts` `main()` exits 1 with `message` on `ok: false`; `startServer` signature unchanged.
+- Implementation note: `web/server.ts` `main()` exits 1 with `message` on `ok: false`; `startServer` signature unchanged. `src/web/bind.ts` imports `isLoopbackHost` from `src/loopback.ts`, so the web UI does not depend on remote-mcp.
+- In the container `WEB_HOST=0.0.0.0` (so the published port is reachable), which makes `WEB_USER` and `WEB_PASS` mandatory on the server; the host still publishes on loopback only (11.3).
+
+#### OcrCacheSetting
+
+| Field | Detail |
+|-------|--------|
+| Intent | Give OCR a writable language-data cache when the working directory is read-only |
+| Requirements | 3.4 |
+
+- `src/ocr.ts` reads `KHIPU_OCR_CACHE_DIR` once when creating the worker and passes it as tesseract.js `cachePath` (option of `createWorker` in the installed 5.x). Unset: today's behavior (language data in the working directory), so the Mac is unchanged.
+- The image sets it to `/home/node/.cache/khipuchat/tesseract`, inside the `model-cache` volume next to the embedding models (`~/.cache/khipuchat/models`, hardcoded in `src/embeddings.ts` and resolved under the `node` user's home). Without it, OCR on the server would fail to write into root-owned `/app` and silently return no text (it never throws).
 
 ### Policy Layer
 
@@ -579,8 +650,28 @@ export function isConfigured(platform: Platform, registry?: AccountRegistry, env
 
 /** e.g. "[imessage] skipped: requires macos (host: linux, deployment: server)" */
 export function describeSkip(platform: Platform, decision: GateDecision, os?: NodeJS.Platform): string
+
+/** Requirement check only (no configuration check). Returns the refusal message, e.g.
+ *  "khipu sync whatsapp: whatsapp requires local-session, which this host does not provide (deployment: server)", or null. */
+export function hostRefusal(platform: Platform, deps?: Omit<GateDeps, 'registry'>): string | null
+
+/** Entry helper for platform sync scripts: prints hostRefusal to stderr and exits 1 when non-null. */
+export function exitIfHostUnsupported(platform: Platform): void
 ```
-- Postconditions: on `local` + `darwin` hosts, `gatePlatform` returns `run` for exactly the platforms today's `isConfigured` returns true for.
+- Postconditions: on `local` + `darwin` hosts, `gatePlatform` returns `run` for exactly the platforms today's `isConfigured` returns true for, and `hostRefusal` returns null for every platform.
+- `hostRefusal` ignores configuration on purpose: a one-shot sync of a supported but unconfigured platform keeps today's error from the platform itself.
+- The registry keeps synthesizing `default` accounts for iMessage, WhatsApp, and Zalo; the gate runs before `listAccounts`, so those synthetic accounts never reach adapter creation on the server.
+
+#### PlatformEntryGate and ZaloHistoryEntry
+
+| Field | Detail |
+|-------|--------|
+| Intent | One host check at the start of every one-shot sync path |
+| Requirements | 5.6, 5.9 |
+
+- Each of the 9 `src/platforms/<platform>/sync.ts` entries calls `exitIfHostUnsupported('<platform>')` as the first statement of `main()`, before `initDb` and before any client is constructed. The `@account` form spawns the same script, so it is covered.
+- `src/platforms/zalo/history/cli.ts`: its injected IO gets `hostRefusal: () => string | null` (default `() => hostRefusal('zalo')`); `run` checks it first and returns exit code 1 with the message, before `io.openArchive()`, so the archive is neither created nor modified.
+- Import-time side effects of these entries are limited to reading the env and `.env` (no network), so "without contacting the platform" holds.
 
 #### IngressAuth
 
@@ -867,8 +958,22 @@ export const INGRESS_MODULES: readonly IngressModule[] = []
 
 ### Data Layer
 
-#### DbBusyTimeout
-- `initDb` sets `PRAGMA busy_timeout = 5000` after the key pragma and before `journal_mode`, so every process waits up to 5 s on a lock (3.3). `:memory:` unaffected. Requirement 3.3's 5 second figure is this value.
+#### DbInit (`initDb` changes)
+- First statement: `ensureArchiveDir(dbPath)` (2.4).
+- `PRAGMA busy_timeout = 5000` after the key pragma and before `journal_mode`. The installed driver already defaults to 5000 ms (observed, research.md); the explicit pragma pins requirement 3.3's 5 second figure so a driver default change cannot silently alter it. Not a behavior change today; a test asserts the value on an opened handle.
+- Readers on a WAL database do not block on the writer; the waits that matter are the per-open schema and FTS work in `initDb` when several services restart together. Its duration on a large archive is a known, pre-existing cost (research.md).
+
+#### WatchStartup (`src/watch.ts` changes)
+
+| Field | Detail |
+|-------|--------|
+| Intent | Gate platforms at daemon start and stay alive when nothing is runnable |
+| Requirements | 4.2, 5.2, 5.3, 5.8, 6.5 |
+
+- Startup order: `logStartupWarnings('sync')`; `loadRegistry()`; for each platform `gatePlatform(platform, { registry })`; `unsupported` and `not-configured` each log one `describeSkip` line; `run` creates one adapter per account.
+- Zero adapters: log `Watch daemon started with no active adapters.` (unchanged text) and push `setInterval(() => undefined, IDLE_KEEPALIVE_MS)` (one hour) onto `timers`, so the process stays up under `restart: unless-stopped` and the existing shutdown clears it and exits 0.
+- `--once` keeps its current behavior (single pass, exit 0) including with zero adapters.
+- `pollCycle`, adapter factories, and the shutdown drain (30 s today) are not changed; message-events owns them.
 
 ### Operations
 
@@ -905,25 +1010,30 @@ export function runBackup(opts: BackupOptions): BackupResult
 ##### Batch / Job Contract
 - Trigger: `khipu backup [--out <path>]`, run by the operator or host cron (`docker compose exec sync khipu backup` or `docker compose run --rm sync khipu backup`).
 - Input / validation: refuse if `outPath` exists (12.5); create the `backups` directory.
-- Output: `<out>.partial` written with `VACUUM INTO` through a dedicated read connection opened with the source key; file mode set to 0600; renamed to `<out>` only after verification.
-- Verification: if `dbKey` set and the partial opens without a key, apply `PRAGMA rekey` with `dbKey`; then open with `dbKey`, `PRAGMA integrity_check` must return `ok`, `SELECT COUNT(*) FROM messages` must succeed; if `dbKey` set, opening without a key and reading `sqlite_master` must fail (12.3).
+- Output: `<out>.partial` written with `VACUUM INTO` through a dedicated connection opened with the source key and the vector extension loaded (`loadVecExtension`), so virtual tables in the schema are understood; file mode set to 0600; renamed to `<out>` only after verification.
+- Encryption: a `VACUUM INTO` copy made through a keyed connection is encrypted with the same key on the installed driver (verified, research.md), so there is no rekey step. The unkeyed-open probe below is the guard if a driver upgrade changes that (12.3 then fails the backup instead of leaving it unencrypted).
+- Verification: open the partial with `dbKey` and the vector extension; `PRAGMA integrity_check` must return `ok`; `SELECT COUNT(*) FROM messages` must succeed; if `dbKey` is set, opening without a key and reading `sqlite_master` must fail (12.3).
+- Secrets: `backup.ts` calls `resolveSecretFiles` so `DB_KEY_FILE` works for direct starts too.
 - Idempotency & recovery: on any failure delete the partial and exit 1 (12.4); never touch the source.
 - Opens the source without running `createSchema`, migrations, or the FTS rebuild (does not use `initDb`), so a backup never writes to the source.
 
 ### Infrastructure
 
 #### ContainerImage
-- Builder: `FROM node:24-bookworm-slim AS builder`, `apt-get install python3 make g++`, `ENV PUPPETEER_SKIP_DOWNLOAD=true PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true`, `npm ci`.
-- Runtime: `FROM node:24-bookworm-slim`, copy `node_modules`, `bin`, `src`, `package.json`, `tsconfig.json`; `npm link`; `mkdir -p /app/data /app/.cache/huggingface && chown -R node:node /app/data /app/.cache`; env listed in Modified Files; `USER node`; `CMD ["khipu", "mcp"]` kept.
-- `.npmrc` copied so `engine-strict` applies in the builder (1.1).
+- Builder: `FROM node:24-bookworm-slim AS builder`, `apt-get install python3 make g++`, `ENV PUPPETEER_SKIP_DOWNLOAD=true PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true`, copy `package*.json` and `.npmrc`, `npm ci` (all dependencies: `tsx` is a devDependency the runtime needs).
+- Runtime: `FROM node:24-bookworm-slim`, copy `node_modules`, `bin`, `src`, `package.json`, `tsconfig.json`, `.npmrc`; `npm link` (as root, so `khipu` is on the PATH, 1.2); `mkdir -p /app/data /home/node/.cache/khipuchat && chown -R node:node /app/data /home/node/.cache`; env listed in Modified Files; `USER node` (1.4); `CMD ["khipu", "mcp"]` kept. `/app` itself stays root-owned, so nothing writes into the code directory.
+- `KHIPU_DEPLOYMENT=server` in the image is what 1.5 means by "identifies itself without operator configuration".
+- Mount points that must exist and be owned by `node` before first start, so named volumes inherit that ownership: `/app/data`, `/home/node/.cache/khipuchat`.
 
 #### ComposeStack
-- `x-khipu` anchor: `image: khipuchat:local`, `build: .`, `env_file: .env`, `restart: unless-stopped`, `volumes: [khipu-data:/app/data, hf-cache:/app/.cache/huggingface]`.
-- `sync`: `command: ["khipu", "sync", "all"]`, `stop_grace_period: 45s` (4.1 to 4.3). It must exceed message-events' worst-case shutdown: the in-flight sync-cycle wait `CYCLE_DRAIN_TIMEOUT_MS` (15 s) plus the total daemon shutdown deadline `SERVICE_SHUTDOWN_DEADLINE_MS` (25 s, one deadline across all services, not per service), that is 15 s cycle wait + 25 s services deadline = 40 s < 45s, so the runtime never kills the daemon mid-drain (D13, D17).
+- `x-khipu` anchor: `image: khipuchat:local`, `build: .`, `env_file: .env`, `restart: unless-stopped`, `volumes: [khipu-data:/app/data, model-cache:/home/node/.cache/khipuchat]`, `logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }` (at most about 30 MB per service, 4.6). Every service uses the anchor.
+- `sync`: `command: ["khipu", "sync", "all"]`, `stop_grace_period: 45s` (4.1 to 4.3). It must exceed message-events' worst-case shutdown: the in-flight sync-cycle wait `CYCLE_DRAIN_TIMEOUT_MS` (15 s) plus the total daemon shutdown deadline `SERVICE_SHUTDOWN_DEADLINE_MS` (25 s, one deadline across all services, not per service), that is 15 s cycle wait + 25 s services deadline = 40 s < 45s, so the runtime never kills the daemon mid-drain (D13, D17). Until message-events lands, the current daemon drains for at most 30 s, which also fits; this spec sets the grace period and verifies exit 0 on SIGTERM, while the 15 s and 25 s deadlines are verified by message-events.
+- `khipu.config.json` is not mounted by default (Docker would create a directory at a missing host path); the guide's override snippet mounts it read-only at `/app/khipu.config.json` for `sync`, `web`, `ingress`, and `mcp-http` (13.13).
 - `web`: `command: ["khipu", "web"]`, `ports: ["127.0.0.1:3333:3333"]` (11.3).
 - `ingress`: `command: ["khipu", "ingress"]`, `ports: ["127.0.0.1:3334:3334"]`, `healthcheck` using `node -e` fetch of `http://127.0.0.1:3334/healthz` (7.8).
-- `mcp-http` (profile `remote-mcp`, D18): `command: ["khipu", "mcp", "--http"]`, `environment: MCP_HTTP_HOST=0.0.0.0` inside the container, `ports: ["127.0.0.1:3335:3335"]`, `healthcheck` using `node -e` fetch of `http://127.0.0.1:3335/healthz` (4.5). Runtime behavior (tokens, allowlists, Origin checks) is owned by remote-mcp.
-- `signal-cli` (profile `signal`): signal-cli daemon on a UNIX socket in volume `signal-cli-socket`, account data in `signal-cli-data`; `sync` mounts the socket volume and the guide sets `SIGNAL_BACKEND=cli`, `SIGNAL_CLI_SOCKET=/run/signal-cli/socket`. Image to verify during implementation (research.md).
+- `mcp-http` (profile `remote-mcp`, D18): `command: ["khipu", "mcp", "--http"]`, `environment: MCP_HTTP_HOST=0.0.0.0` inside the container, `ports: ["127.0.0.1:3335:3335"]`, `healthcheck` using `node -e` fetch of `http://127.0.0.1:3335/healthz` (4.5). Runtime behavior (tokens, allowlists, Origin checks, the non-loopback startup warning it prints for `0.0.0.0`) is owned by remote-mcp; the guide explains that warning in the container context.
+- Healthchecks use `node -e "fetch('http://127.0.0.1:<port>/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"` because the slim image has no `curl`.
+- Signal on the server: no compose service. No official signal-cli image could be verified (research.md), and shipping a third-party image by default is a supply-chain choice the operator should make. The guide gives an override snippet: an operator-chosen signal-cli image running `daemon --socket /run/signal-cli/socket`, a shared named volume `signal-cli-socket` mounted at `/run/signal-cli` in that service and in `sync`, and `SIGNAL_BACKEND=cli`, `SIGNAL_CLI_SOCKET=/run/signal-cli/socket`; the socket must be writable by uid 1000.
 - No `tty`/`stdin_open` (4.4). Commented `secrets:` example mapping files to `/run/secrets/*` with `<NAME>_FILE`.
 - MCP over stdio via `docker compose run --rm -T sync khipu mcp` documented; the stdio server is never a published port, and the only published MCP port is the opt-in `mcp-http` service under profile `remote-mcp`, bound to host loopback and separate from the ingress (4.5, 10.3).
 
@@ -933,13 +1043,13 @@ export function runBackup(opts: BackupOptions): BackupResult
 - `docker-image` job: `docker build -t khipuchat:ci .` (14.3), plus a QEMU + Buildx `--platform linux/arm64` build without push to cover the second release architecture (1.2); then `docker run -d -p 3334:3334 -e INGRESS_TOKEN=<32+ char test value> -e KHIPU_DB_PATH=/app/data/ci.db khipuchat:ci khipu ingress`, poll `curl -fsS http://127.0.0.1:3334/healthz` up to 30 s, then `docker run --rm khipuchat:ci node -e "require('better-sqlite3-multiple-ciphers');require('sqlite-vec');require('onnxruntime-node')"` to prove native modules load (1.3, 14.4).
 
 #### DeploymentDocs
-- `docs/DEPLOYMENT.md` sections: Prerequisites; First start; What runs where (table of platforms by requirement); Ingress behind a proxy (Caddy snippet, Cloudflare Tunnel, Tailscale Serve/Funnel), verifying with `/v1/ping`; Web UI via SSH tunnel; Secrets (`.env` vs compose secrets with `_FILE`, `openssl rand -hex 32` for `INGRESS_TOKEN` and, separately, `INGRESS_SIGNING_KEY`; table of every allowlisted secret name and pattern from 6.7); Signed links (what they are, lifetime chosen by the module, links act as credentials until expiry, they appear in proxy or tunnel access logs and browser history, Caddy `log` filter or skip for `/v1/*/a/*` and the equivalent tunnel setting, rotating the signing key invalidates all links); Data files (table from `KNOWN_DATA_FILES`: default `/app/data/<name>` on the server, override setting, owning spec); Local LLM with Ollama (optional compose service `ollama` snippet on the internal network, `KHIPU_LLM_LOCAL_HOSTS=ollama` so llm-provider treats it as local and triage `local-only` routing works without `KHIPU_LLM_ALLOW_CLOUD`; semantics owned by llm-provider); Database key; Backups and restore; Interactive-login platforms (Telegram session string generated on the laptop); Signal via signal-cli profile; Slack datacenter IP note; Stopping and restarts (the sync service `stop_grace_period` of 45 s must exceed the 15 s sync-cycle wait plus the 25 s `SERVICE_SHUTDOWN_DEADLINE_MS`, 40 s in total; raise it if either grows, D13, D17); Upgrading. Covers 13.1 to 13.6 and 13.9 to 13.12.
+- `docs/DEPLOYMENT.md` sections: Prerequisites; First start; What runs where (table of platforms by requirement); Ingress behind a proxy (Caddy snippet, Cloudflare Tunnel, Tailscale Serve/Funnel), verifying with `/v1/ping`; Web UI via SSH tunnel; Secrets (`.env` vs compose secrets with `_FILE`, `openssl rand -hex 32` for `INGRESS_TOKEN` and, separately, `INGRESS_SIGNING_KEY`; table of every allowlisted secret name and pattern from 6.7); Signed links (what they are, lifetime chosen by the module, links act as credentials until expiry, they appear in proxy or tunnel access logs and browser history, Caddy `log` filter or skip for `/v1/*/a/*` and the equivalent tunnel setting, rotating the signing key invalidates all links); Data files (table from `KNOWN_DATA_FILES`: default `/app/data/<name>` on the server, override setting, owning spec); Local LLM with Ollama (optional compose service `ollama` snippet on the internal network, `KHIPU_LLM_LOCAL_HOSTS=ollama` so llm-provider treats it as local and triage `local-only` routing works without `KHIPU_LLM_ALLOW_CLOUD`; semantics owned by llm-provider); Database key; Backups and restore; Account registry on the server (13.13: create `khipu.config.json` on the host first, make it readable by uid 1000, mount it read-only at `/app/khipu.config.json` through a `docker-compose.override.yml` snippet for every khipu service, restart; with a registry file, the signal-cli account must be listed in it because the synthesized `default` account only exists without one); Telegram session (13.5, 13.14: an interactive login inside the container cannot persist because the session is written back to `/app/.env`, which is read-only and not kept; instead create a dedicated server session on the laptop by running the Telegram login from a scratch directory holding a copy of `.env` without `TELEGRAM_SESSION_STRING`, then put the resulting `TELEGRAM_SESSION_STRING` in the server `.env` or a `TELEGRAM_SESSION_STRING_FILE` secret, which lives on the host and survives container recreation and image rebuilds; do not reuse the Mac's session string, since one authorization used from two places at once can be revoked by Telegram with `AUTH_KEY_DUPLICATED`); Signal via a signal-cli daemon (override snippet); Slack datacenter IP note; `_FILE` settings apply to `khipu` commands (compose services), not to direct `tsx` starts; Stopping and restarts (the sync service `stop_grace_period` of 45 s must exceed the 15 s sync-cycle wait plus the 25 s `SERVICE_SHUTDOWN_DEADLINE_MS`, 40 s in total; raise it if either grows, D13, D17); Moving an existing Mac archive (copy a `khipu backup` file into the `khipu-data` volume with `docker compose cp` before first start; stored media paths are absolute and are not rewritten, so images from the Mac do not follow); Log retention (per-service limit from the compose anchor); Upgrading. Covers 13.1 to 13.6 and 13.9 to 13.14.
 - `.env.example` additions (13.7, 13.11), including `INGRESS_SIGNING_KEY` and every allowlisted secret name without values. Settings owned by other specs (`KHIPU_LLM_LOCAL_HOSTS`, `KHIPU_*_CONFIG`) are named in the guide with their owning spec; they are added to the template by that spec. README Docker section links the guide.
 - The compose file is unchanged by D10: the Ollama service is a documented snippet, not a default service.
 
 #### DeployConfigTest
-- Parses `docker-compose.yml` text for `${VAR}` references and `environment` keys, plus the `INGRESS_*` names read by `loadIngressConfig` (including `INGRESS_SIGNING_KEY`), plus `KHIPU_DB_PATH`/`KHIPU_DEPLOYMENT`/`WEB_HOST`/`WEB_PORT`, plus every name in `SECRET_NAMES`; asserts each appears in `.env.example` (13.8, 13.11).
-- Asserts compose mounts `khipu-data` at a directory (`/app/data`), never at a `.db` path (3.1); every published port starts with `127.0.0.1:` (7.8, 11.3); the `sync` command has no shell loop (4.1); `Dockerfile` `FROM` lines use `node:24` (1.1). Line-oriented string checks; no YAML dependency.
+- Parses `docker-compose.yml` text for `${VAR}` references and `environment` keys, plus the `INGRESS_*` names read by `loadIngressConfig` (including `INGRESS_SIGNING_KEY`), plus `KHIPU_DB_PATH`/`KHIPU_DEPLOYMENT`/`KHIPU_OCR_CACHE_DIR`/`MEDIA_DIR`/`WEB_HOST`/`WEB_PORT` (also every `ENV` name set in the `Dockerfile`), plus every name in `SECRET_NAMES`; asserts each appears in `.env.example` (13.8, 13.11).
+- Asserts compose mounts `khipu-data` at a directory (`/app/data`), never at a `.db` path (3.1); every published port starts with `127.0.0.1:` (7.8, 11.3); the `sync` command has no shell loop (4.1); `model-cache` is a separate volume mounted under `/home/node/.cache/khipuchat` (3.4); the shared anchor sets `json-file` `max-size` and `max-file` and every service uses the anchor (4.6); `Dockerfile` `FROM` lines use `node:24` (1.1) and the runtime stage ends with `USER node` (1.4); `.dockerignore` excludes `*.db-*`, `.env.*`, `.zalo_session.json`, `.zalo_uids.json`, `.wwebjs_auth`, and `khipu.config.json`. Line-oriented string checks; no YAML dependency.
 
 ## Data Models
 No schema change and no table: this spec owns no table, so the D6 convention (`src/<area>/schema.ts` registered in `src/schema-registry.ts`) does not apply to it; it only permits those modules in the ingress isolation closure. Capability state (nonces, single use) is stored by the notifier. Physical data layout on the server:
@@ -950,7 +1060,9 @@ No schema change and no table: this spec owns no table, so the D6 convention (`s
 | `/app/data/media/` | `khipu-data` | stored images | yes (file copy) |
 | `/app/data/backups/` | `khipu-data` or host bind mount | backups | ship off-host |
 | `/app/data/khipu.triage.json`, `khipu.notify.json`, `khipu.actions.json` | `khipu-data` | feature data files (default `resolveDataFile` location) | yes (file copy) |
-| `/app/.cache/huggingface` | `hf-cache` | embedding model | no |
+| `/home/node/.cache/khipuchat/models` | `model-cache` | embedding model (re-downloadable) | no |
+| `/home/node/.cache/khipuchat/tesseract` | `model-cache` | OCR language data (re-downloadable) | no |
+| `/app/khipu.config.json` | optional read-only bind mount (override snippet) | account registry | host file, operator's own backup |
 
 ## Error Handling
 
@@ -965,14 +1077,17 @@ Fail fast at startup with one actionable line and exit 1 for configuration error
 - 503 on `/healthz`: DB unreachable.
 
 ### Monitoring
-- Container healthcheck on ingress; `restart: unless-stopped` for all services.
+- Container healthchecks on `ingress` and `mcp-http`; `restart: unless-stopped` for all services; bounded `json-file` logs per service.
 - Logs to stdout/stderr (`docker compose logs`). Auth rejections and module errors are single-line, greppable, secret-free.
 
 ## Testing Strategy
 
 ### Unit Tests
-- `db-path.test.ts`: env override absolute and relative; default independent of cwd; `--db` precedence; existing directory throws `DbPathError`; missing parent created; `:memory:` passthrough (2.1 to 2.5).
-- `deployment.test.ts` and `platform-capabilities.test.ts`: profile parsing incl. unknown value; requirement table covers all platforms; Signal cli vs beeper; server profile on linux skips imessage, whatsapp, zalo, facebook, beeper-signal and runs network platforms; local darwin matches today's `isConfigured`; `describeSkip` text; DB_KEY warning only in server profile (5.1 to 5.5, 6.5).
+- `db-path.test.ts`: env override absolute and relative; default independent of cwd; `--db` precedence; existing directory throws `DbPathError`; `resolveDbPath` creates nothing for a missing parent while `ensureArchiveDir` creates it; `:memory:` passthrough; injected project `.env` with `KHIPU_DB_PATH` used when the process env lacks it and ignored when the process env sets it; absent `.env` falls back to the default (2.1 to 2.5, 2.7).
+- `db.test.ts` addition: `initDb` on a path in a missing directory creates the directory; `PRAGMA busy_timeout` reads 5000 on an opened handle (2.4, 3.3).
+- `khipu-sync-status` test addition: with `KHIPU_DB_PATH` pointing into a missing directory, the listing prints its result and neither the file nor the directory exists afterwards (2.6).
+- `ocr` test: `KHIPU_OCR_CACHE_DIR` set passes `cachePath` to `createWorker` (mocked `tesseract.js`); unset passes no `cachePath` (3.4).
+- `deployment.test.ts` and `platform-capabilities.test.ts`: profile parsing incl. unknown value; requirement table covers all platforms; Signal cli vs beeper; server profile on linux skips imessage, whatsapp, zalo, facebook, beeper-signal and runs network platforms; local darwin matches today's `isConfigured`; `describeSkip` text; `hostRefusal` null on local darwin for every platform and a message naming platform and requirement on server linux; DB_KEY warning only in server profile (5.1 to 5.6, 6.5).
 - `secret-files.test.ts`: file value used, trailing newline stripped, conflict error, unreadable error message omits contents, non-allowlisted `_FILE` ignored, `INGRESS_TOKEN_<ID>` and `SLACK_(TOKEN|COOKIE)_<X>` patterns, each fixed name from 6.7 resolves from `_FILE` (6.1 to 6.4, 6.6, 6.7).
 - `db-path.test.ts` additions for `resolveDataFile`: env wins (absolute and relative), default next to `KHIPU_DB_PATH`, default next to the project-root DB from another cwd, `:memory:` fallback, name with separator rejected, no file created, `KNOWN_DATA_FILES` lists the three pairs (16.1 to 16.6).
 - `ingress-capability.test.ts`: sign then verify round trip; fails `invalid` for another module, tampered payload, tampered exp, tampered signature, wrong key; `expired` at `nowS == exp` and after; `malformed` for wrong part count, short payload, bad characters, padded or wrong-length signature, leading-zero exp; `signCapability` throws on bad payload or non-integer expiry; key derivation matches a fixed vector computed with `node:crypto` in the test; `capabilityFromLocals` returns null for absent and malformed values; `readSigningKey` null, ok, and too short; `redactCapabilityPath` (15.4, 15.8, 15.10, 15.11).
@@ -983,16 +1098,20 @@ Fail fast at startup with one actionable line and exit 1 for configuration error
 - `ingress-app.test.ts` (supertest, `:memory:` DB, fake modules): `/healthz` 200 without auth and 503 with a closed DB; `/v1/ping` 401 then 200; unknown path 401 unauthenticated, 404 authenticated; module mounted at `/v1/<id>` receives parsed body; 413 above limit; handler throw gives 500 with no details and next request still served; duplicate and invalid ids rejected; invalid capability declarations (bad prefix, empty methods, `PUT`) rejected naming the module; headers present incl. `Referrer-Policy: no-referrer`; `ctx.env` is the injected env; no secret or capability in captured logs (7.4, 7.5, 8.1, 8.6, 8.7, 9.1 to 9.8, 15.1, 15.12); a capability-path module handler receives `capabilityFromLocals(res)` and its body parser never runs for a rejected capability (oversized body with a bad capability gives 401, not 413) (15.6).
 - `ingress-config.test.ts`: missing and short tokens, port parsing, per-module token read only for registered ids, signing key absent gives null, short signing key gives `token-too-short` naming `INGRESS_SIGNING_KEY` (7.2, 7.3, 8.5, 15.7, 15.8).
 - `ingress-server` entrypoint test: with a capability-declaring fake module registered and no signing key, exactly one startup warning line (15.7).
-- `backup.test.ts` (temp dir, real files): plain DB backup succeeds and counts messages; encrypted DB backup opens with key and fails without; refuses existing `--out`; corrupted partial leads to deletion and failure; source unchanged; snapshot while a second connection writes (12.1 to 12.6, 3.3).
-- `khipu.test.ts` additions: `sync imessage` with injected unsupported gate returns an error result naming the requirement; `ingress` and `backup` resolve to their scripts; secret-file error yields exit 1 (5.6, 6.3).
-- `sync-all.test.ts` and `watch.test.ts` updates: unsupported platforms skipped and not counted as failures; startup logs one skip line per platform (5.2, 5.7).
+- `backup.test.ts` (temp dir, real files, source created with `initDb` so FTS5 and vector tables exist): plain DB backup succeeds and counts messages; encrypted DB backup opens with key and fails without; refuses existing `--out`; corrupted partial leads to deletion and failure; source unchanged; snapshot while a second connection writes (12.1 to 12.6, 3.3).
+- `khipu.test.ts` additions: `ingress` and `backup` resolve to their scripts; secret-file error yields exit 1 before any child is spawned; a resolved `_FILE` value reaches the child env with the `_FILE` key removed (6.2, 6.3).
+- `platform-entry-gate.test.ts` (spawned processes, cwd a temp dir, minimal env, `KHIPU_DEPLOYMENT=server`, `KHIPU_DB_PATH` in a missing directory): `src/platforms/imessage/sync.ts` and `src/platforms/whatsapp/sync.ts` exit 1 with a message naming the platform and requirement, and neither the archive nor its directory exists afterwards (5.6); `zalo-history-cli.test.ts` addition: injected `hostRefusal` returning a message gives exit 1 and `openArchive` is never called (5.9).
+- `watch-gating.test.ts` (spawned `src/watch.ts` with cwd set to a temp directory and a minimal env holding only `PATH`, `HOME`, `KHIPU_DEPLOYMENT`, and a temp `KHIPU_DB_PATH`, so no `.env`, registry file, or credentials are picked up): under `KHIPU_DEPLOYMENT=server` it logs one skip line per platform with the unmet requirement, logs `Watch daemon started with no active adapters.`, is still running after 2 s, and exits 0 within 5 s of SIGTERM (4.2, 4.3, 5.2, 5.8). Unit-level tests keep injecting env and OS for the Mac case (5.3).
+- `setup-sync.test.ts` addition: `READY_MARKERS` equals the two texts printed by `src/watch.ts`, read from its source so a text change fails the test (5.8).
+- `sync-all.test.ts` and `watch.test.ts` updates: unsupported platforms skipped before spawning and not counted as failures; `isConfigured` expectations made host-aware (5.2, 5.7).
 
 ### Static and Configuration Tests
 - `ingress-isolation.test.ts`: starts from `src/ingress/*.ts` and `src/ingress/modules.ts`, follows every relative static `import`/`export ... from` and string-literal dynamic `import()` (type-only imports are skipped because they are erased) to build the transitive closure, and fails on any forbidden module in it; permits DDL-only schema modules (`src/**/schema.ts`, `src/*-schema.ts`) and `src/schema-registry.ts`, and fails if a schema module imports anything but types or `better-sqlite3-multiple-ciphers` types, or if the registry imports anything but schema modules (10.4); fails if a file in the closure outside the listed config helpers reads `process.env` (9.8); asserts the ingress closure contains neither `src/mcp.ts` nor any file under `src/remote-mcp/**` (10.1 to 10.3).
-- `deploy-config.test.ts`: as described under DeployConfigTest (1.1, 3.1, 4.1, 7.8, 11.3, 13.8).
+- `deploy-config.test.ts`: as described under DeployConfigTest (1.1, 1.4, 3.1, 3.4, 4.1, 4.6, 7.8, 11.3, 13.8).
+- `db-path-literals.test.ts`: scans `src/**/*.ts` and fails on the string `khipuchat.db` outside `src/db-path.ts`, so a new entrypoint cannot reintroduce a private DB location (2.1, 2.2).
 
 ### E2E / CI
-- CI `docker-image` job: image builds, native modules load, ingress `/healthz` returns 200 (1.2, 1.3, 14.3, 14.4).
+- CI `docker-image` job: image builds for amd64 and arm64, native modules load, ingress `/healthz` returns 200 (1.2, 1.3, 14.3, 14.4). The arm64 job only builds (QEMU); loading the embedding runtime on arm64 is checked manually on first deployment and recorded in the guide (research.md, Research Needed).
 - Manual operator check in the guide: `docker compose up -d`, `curl -H "Authorization: Bearer $INGRESS_TOKEN" https://<host>/v1/ping`, restart services, message count unchanged (3.2).
 
 ## Security Considerations
@@ -1003,7 +1122,7 @@ Fail fast at startup with one actionable line and exit 1 for configuration error
 - Exposure in logs and history: the capability travels in the path, so it is visible to the reverse proxy or tunnel (access logs), the phone app, and browser history. The ingress itself redacts it as `<capability>` in every log line it writes and sends `Referrer-Policy: no-referrer` and `Cache-Control: no-store`; the guide shows how to filter or disable proxy access logging for capability paths. Query strings are never accepted, so links cannot be smuggled through query parameters that proxies often log in full.
 - GET on capability paths: modules must keep GET handlers free of side effects (link previews and prefetchers may fetch them); state changes require POST (notifier response pages).
 - Secrets never logged; compose secrets keep values out of `docker inspect` env.
-- Web UI on server requires basic auth when bound beyond loopback inside the container, and is still only published on host loopback.
+- Web UI on server requires basic auth when bound beyond loopback inside the container, and is still only published on host loopback. Residual risk owned by web-ui: basic auth covers `/api` only, and `GET /` renders account names without auth; host-loopback publishing limits that to the operator's SSH tunnel or private network.
 - DB at rest: SQLCipher via `DB_KEY`; backups preserve encryption or fail.
 - Non-root container user.
 

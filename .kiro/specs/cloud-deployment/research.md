@@ -246,3 +246,43 @@ Suggested order: foundation helpers, entrypoint adoption and gating, container a
 
 ## Open scope observation
 No requirement covers moving the existing Mac archive to the server, or how two independent archives (Mac-only sources on the Mac, network sources on the server) relate. The guide could describe copying a `khipu backup` file; media paths are absolute, so images would not follow without path handling.
+
+---
+
+# Design Update: cloud-deployment (2026-12-04)
+
+Run `mx8llb29dyiy`, phase design (`/kiro-spec-design cloud-deployment -y`). Merge mode: the 2026-11 `design.md` was amended in place, not regenerated.
+
+## Discovery type
+Light (extension) discovery, plus two targeted web lookups for the open items carried from the gap analysis. Skills consulted: `kiro-spec-design` rules (design principles, light discovery, synthesis, review gate). No UI, accessibility, or web-platform skill applies (no front-end work in this spec).
+
+## Codebase facts verified for this update
+- 19 DB open sites: 18 `initDb` calls (watch, web, mcp, cli, ask, list, index-embeddings, zalo history CLI, 10 platform entries including signal) plus `openArchiveReadOnly` in `khipu-sync-status.ts`; `src/remote-mcp/runner.ts` receives its path from `src/mcp.ts`.
+- `khipu sync <platform>[@account]` spawns `src/platforms/<platform>/sync.ts`; `khipu sync all` spawns `src/watch.ts`; the Mac agent runs `src/watch.ts` directly (`src/sync-agent/settings.ts`).
+- `src/watch.ts` with zero adapters registers no timer, so the process ends; under `restart: unless-stopped` that is a restart loop.
+- `src/embeddings.ts` caches models in `os.homedir()/.cache/khipuchat/models`; `HF_HOME` is not read. `src/ocr.ts` calls `createWorker('eng')`, which writes language data to the working directory; tesseract.js 5.1.1 accepts `cachePath` as a worker option. OCR errors are swallowed (returns null).
+- Telegram writes the session back only after an interactive login (`runAuthWizard`); with `TELEGRAM_SESSION_STRING` set it only connects.
+- `isLoopbackHost` lives in `src/remote-mcp/config.ts`.
+
+## External lookups
+- Telegram: one session (auth key) active in two places at once can be rejected with `AUTH_KEY_DUPLICATED` and invalidated (Pyrogram FAQ; Telegram MTProto docs allow several sessions per key within one client, not across clones). Implication: the guide tells the operator to create a dedicated server session instead of copying the Mac's. Sources: https://pyrogrom.readthedocs.io/en/latest/faq.html, https://core.telegram.org/mtproto/description, https://gram.js.org/getting-started/authorization
+- signal-cli: no official container image was found; the README points to community images listed on the wiki; maintained community images expose JSON-RPC over TCP by default. Implication: no signal-cli service in the default compose file; the guide gives an override snippet with an operator-chosen image and a UNIX socket on a shared volume (the adapter only wires the socket). Sources: https://github.com/AsamK/signal-cli, https://hub.docker.com/r/startung/signal-cli, https://github.com/bbernhard/signal-cli-rest-api
+
+## Synthesis outcomes
+- Generalization: one host check (`hostRefusal`) serves the router path, `npm run` scripts, the serial sync's children, and the Zalo history import, by living in the platform entry instead of the router. The daemon and serial sync use the fuller `gatePlatform` (requirement then configuration).
+- Generalization: one resolver owns the `KHIPU_DB_PATH` lookup, including the project-root `.env` read, so direct starts behave like router starts without loading the whole `.env` everywhere.
+- Build vs adopt: Docker `json-file` rotation for 4.6 (no in-app log handling); tesseract.js `cachePath` instead of a custom download; `dotenv.parse` for the single-key `.env` read; `VACUUM INTO` encryption inheritance instead of a rekey step.
+- Simplification: removed the router-level gate and `ResolveDeps.hostSupports`; removed the `signal` compose profile and its two volumes; removed `HF_HOME`; dropped `PRAGMA rekey`; the `busy_timeout` pragma stays only to pin the 5 s value.
+
+## Design decisions in this update
+- Resolver side-effect free; `ensureArchiveDir` called from `initDb` (2.4, 2.6).
+- Zero-adapter keep-alive timer in `watch.ts`, readiness texts unchanged, guarded by a `setup-sync` regression test (4.2, 5.8).
+- `model-cache` volume at `/home/node/.cache/khipuchat`; `KHIPU_OCR_CACHE_DIR` set by the image (3.4).
+- `_FILE` resolution happens in `khipu` commands, `ingress/server.ts`, and `backup.ts`; direct `tsx` starts of the daemon and platform scripts do not resolve it because of import-time env reads (documented).
+- `isLoopbackHost` moved to `src/loopback.ts` so the web UI does not import remote-mcp.
+- Spawned-process tests for the daemon and platform entries run with a temp cwd and a minimal env so the developer's `.env`, registry, and credentials never leak into them.
+
+## Remaining risks
+- Embedding runtime load on `linux/arm64` is only build-tested in CI (QEMU); first arm64 deployment is a manual check.
+- FTS rebuild duration per `initDb` on a production-size archive when several services restart together (pre-existing).
+- Requirement 4.3's 15 s and 25 s deadlines depend on message-events; this spec verifies only the grace period and exit 0.
