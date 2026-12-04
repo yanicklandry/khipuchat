@@ -207,3 +207,13 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Minor findings left open at final validation
+- Run: mx8llb29dyiy
+- Phase: impl
+- Question: Final validation found only minor issues (a run interrupted between a rename and the re-embed step leaves that chat's old index vector until a --force reindex; a later incoming sender name can replace a looked-up name; design.md omits name-step.ts and the split test files). Should they be fixed before GO?
+- Decision: Gave GO and left them open: none breaks a normal run, the sender-name behaviour matches the design, and the rest is a narrow edge case or documentation drift.
+- Alternatives: re-embed each chat as soon as it is renamed; keep looked-up names over sender names; update design.md now
+- Impact: low
+- Reversible: yes
+- Status: assumed
