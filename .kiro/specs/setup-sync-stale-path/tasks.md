@@ -41,7 +41,7 @@ All test runs use Node 24. Implementation tasks (1 to 4.1) must not touch the re
   - _Depends: 1_
   - _Requirements: 2.1, 2.2, 2.3, 2.4, 5.6_
 
-- [ ] 2.5 (P) Wrap the service manager and process listing calls
+- [x] 2.5 (P) Wrap the service manager and process listing calls
   - Look up the job, unload it, wait until it is gone with a timeout, enable and register it, and find the daemon as the supervisor's child; no shell involved, command runner injectable
   - Observable: tests with recorded output and a fake runner pass, including the wait timing out and an unrelated daemon process being ignored
   - _Boundary: Launchctl client_
@@ -115,3 +115,4 @@ All test runs use Node 24. Implementation tasks (1 to 4.1) must not touch the re
 ## Implementation Notes
 - 2.2: `archiveOversizedLog` keeps (does not delete) the archive when the log shrank or cannot be checked, and names its path in `error`; the installer must show that error text in full.
 - Tests: use `npm test` (single fork) for the full suite; a plain `npx vitest run` fails unrelated DB and spawn tests.
+- 2.5: the installer must decide the unload result from `waitUntilGone`, not from the `bootout` exit status (the runner's 30 s timeout is shorter than the 40 s stop timeout). `getJob()` returns `{pid:null}` (still loaded) for any failure other than "not found".
