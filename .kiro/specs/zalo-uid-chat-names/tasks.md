@@ -26,7 +26,7 @@
   - _Boundary: ChatReembedder_
   - _Requirements: 4.3, 4.4_
 
-- [ ] 2. Core: name rules and resolution
+- [x] 2. Core: name rules and resolution
 - [x] 2.1 Define the rules for what counts as a real name
   - Treat blank values and the contact's own uid as no name
   - Prefer the display name, otherwise the Zalo profile name, trimmed
@@ -36,7 +36,7 @@
   - _Depends: 1.1, 1.2_
   - _Requirements: 1.3, 1.4, 2.1, 2.2, 6.1_
 
-- [ ] 2.2 Resolve all uid-named direct chats of one account
+- [x] 2.2 Resolve all uid-named direct chats of one account
   - Detect candidates across the whole archive for the synced account; make no request when there are none
   - Look up in strictly sequential batches of at most 20 (size clamped to 1..20) with a pause between batches (default 1500 ms) and a per-request timeout (default 15000 ms), each contact once per run
   - Rename chats that get a real name; leave the rest uid-named so a later run picks them up again
