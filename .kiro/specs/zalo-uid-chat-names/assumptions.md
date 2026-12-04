@@ -157,3 +157,33 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Applying design review fixes without approval
+- Run: mx8llb29dyiy
+- Phase: validate-design
+- Question: The review found two gaps. Should design.md be updated now, or left unchanged with a NO-GO?
+- Decision: Updated design.md in place and gave GO for the revised design; spec.json approvals were left untouched.
+- Alternatives: report NO-GO and rerun the design phase; give GO and leave the fixes to task generation
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Chats named by capture count as renamed
+- Run: mx8llb29dyiy
+- Phase: validate-design
+- Question: Do uid-named chats that receive a name during capture (friend list or sender name), without a lookup, count as renamed for reporting and re-indexing?
+- Decision: Yes: snapshot uid-named chats before friend seeding, then count and re-embed those that gained a name, together with lookup renames.
+- Alternatives: report and re-index lookup renames only; run lookup before capture
+- Impact: medium
+- Reversible: yes
+- Status: assumed
+
+## Guarding against an unverified response shape
+- Run: mx8llb29dyiy
+- Phase: validate-design
+- Question: How should a wrong guess about the getUserInfo response shape be tolerated and noticed, given tests are simulated?
+- Decision: Match a profile on userId or on the response key, log a batch that returns no matching profiles (counts only), and leave one real sync as a manual check for the archive owner.
+- Alternatives: keep userId-first matching with no extra log; probe the live account during implementation
+- Impact: low
+- Reversible: yes
+- Status: assumed

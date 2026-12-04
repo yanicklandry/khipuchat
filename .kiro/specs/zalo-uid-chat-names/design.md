@@ -125,7 +125,9 @@ sequenceDiagram
     participant Db as db
     participant Port as ZaloClient
     participant Vec as index embeddings
-    Capture->>Port: stop listener
+    Capture->>Names: uidNamedChatIds before friend seeding
+    Capture->>Port: seed friends, listen, stop listener
+    Capture->>Names: uidNamedChatIds to find chats named by capture
     Capture->>Names: resolveUidChatNames account options
     Names->>Db: listChatsNamedByExternalId zalo account private
     alt no candidates
@@ -142,13 +144,14 @@ sequenceDiagram
         end
         Names-->>Capture: report
     end
-    Capture->>Vec: reembedChats renamed ids when chats indexed
+    Capture->>Vec: reembedChats capture and lookup renames when chats indexed
     Capture->>Vec: existing touched chat embedding
     Capture->>Capture: log capture summary and name report
 ```
 
 Flow decisions:
 - The step runs after `client.stop()`: the listener is closed but the logged-in HTTP API still works, and chats created during the window are included, so a new chat is never embedded under its uid.
+- Capture itself can name a uid-named chat before the resolver runs (friend seeding with a real name, or an incoming message's sender name). Those chats are no longer candidates, so `captureSession` snapshots the uid-named chat ids before friend seeding and compares them after `client.stop()`. They count as renamed and are re-embedded like lookup renames (4.1, 4.3).
 - No retry inside a run (3.2). A chat whose lookup failed or returned no name is still uid-named, so the next run's detection picks it up again (3.5).
 - The pause follows every batch except the last; with one batch there is no pause.
 
@@ -203,7 +206,7 @@ Flow decisions:
 | Requirements | 1.4, 6.1 |
 
 **Responsibilities & Constraints**
-- The only place that knows the response shape. Keys of `changed_profiles` may be a bare uid or `uid_<n>`; the uid is taken from `profile.userId` when present, else from the key, with any `_<suffix>` removed.
+- The only place that knows the response shape. Keys of `changed_profiles` may be a bare uid or `uid_<n>`. Both `profile.userId` and the key are normalised by removing any `_<suffix>`; the entry's uid is `userId` if it is in the requested set, else the key if that is in the set. The live shape is unverified, so one unexpected identifier must not drop the profile.
 - Returns only profiles whose uid is in the requested set; extra or unknown entries are dropped.
 - `unchanged_profiles` is ignored (it carries no name fields). A missing or malformed `changed_profiles` yields an empty list.
 - Name fields are passed through as strings or `null` (non-string values become `null`); no trimming or selection here.
@@ -305,6 +308,8 @@ export function chooseChatName(account: string, uid: string, candidate: string |
 - Each candidate appears in exactly one batch and is never retried within the run (3.2).
 - Each batch call is raced against `requestTimeoutMs`; a rejection or timeout marks the batch failed, keeps its chats unchanged, and continues with the next batch (3.3).
 - For each returned profile with `pickProfileName` non-null, calls `renameChat(chatId, name)` (1.3, 1.6). Profiles without a real name and uids missing from the response are left unchanged (1.4).
+- A batch that succeeds but yields no profile for any requested uid is not a failure, but is logged as `[zalo] Name lookup batch k of n returned no matching profiles (m contacts).` so that a response shape mismatch is distinguishable from contacts without a name.
+- `uidNamedChatIds(account)` returns the ids from the same detection query, for the capture snapshot. It never throws (logs and returns `[]`).
 - Never throws: any unexpected error (including a DB error) is caught, counted as a failure and reflected in the report (3.4).
 - Retry on the next sync is a consequence of state-based detection (3.5).
 
@@ -353,8 +358,14 @@ export async function resolveUidChatNames(
   options?: NameResolutionOptions,
 ): Promise<NameResolutionReport>
 
-/** One-line summary for the sync log; null when candidates is 0. */
-export function formatNameReport(report: NameResolutionReport): string | null
+/** Ids of the account's uid-named DMs; never throws. */
+export function uidNamedChatIds(account: string): number[]
+
+/**
+ * One-line summary for the sync log. The renamed count is
+ * namedByCapture + report.renamed.length; null when namedByCapture and candidates are both 0.
+ */
+export function formatNameReport(report: NameResolutionReport, namedByCapture?: number): string | null
 ```
 
 ##### Batch / Job Contract
@@ -434,10 +445,11 @@ export async function reembedChats(chatIds: readonly number[]): Promise<ReembedR
 **Responsibilities & Constraints**
 - Friend seeding: `upsertChat(mapChat({ threadId, name: chooseChatName(account, threadId, friend.name) }, account))`. `getFriends` keeps returning `displayName || zaloName || userId`; the uid fallback is neutralised by the guard (2.1).
 - First message of an unseen thread: candidate is `msg.isSelf ? null : msg.senderName` (2.2), passed through `chooseChatName`.
-- After `client.stop()`: `report = await resolveUidChatNames(client, account, names)`, wrapped in a try/catch that logs and continues (3.4).
-- When `report.renamed` is non-empty and `isIndexed('chats')`: `reembedChats(ids)`; each failed id is logged as `[zalo] Search index update failed for chat <id>`; the rename stays (4.3, 4.4).
+- Before friend seeding: `before = uidNamedChatIds(account)`.
+- After `client.stop()`: `namedByCapture` = ids in `before` that are not in a fresh `uidNamedChatIds(account)`. Then `report = await resolveUidChatNames(client, account, names)`, wrapped in a try/catch that logs and continues (3.4). The two sets are disjoint, since a chat named by capture is no longer a candidate.
+- `renamedIds` = `namedByCapture` plus the ids in `report.renamed`. When non-empty and `isIndexed('chats')`: `reembedChats(renamedIds)`; each failed id is logged as `[zalo] Search index update failed for chat <id>`; the rename stays (4.3, 4.4).
 - Then the existing touched-chat embedding loop runs unchanged.
-- Logs `formatNameReport(report)` when non-null, e.g. `[zalo] Chat names: 20 renamed, 6 still named by uid (1 of 2 lookups failed).` (4.1).
+- Logs `formatNameReport(report, namedByCapture.length)` when non-null, e.g. `[zalo] Chat names: 20 renamed, 6 still named by uid (1 of 2 lookups failed).` (4.1).
 - Signature change: `runBackfillImpl(client, account?, windowMs?, names?)` and `runIncrementalImpl(client, since, account?, windowMs?, names?)`; production callers pass nothing.
 
 **Contracts**: Service [x]
@@ -482,7 +494,7 @@ Name maintenance is best effort and isolated from capture: nothing in it can fai
 All tests use `:memory:` SQLite and simulated Zalo responses; zca-js is never loaded or contacted (6.1).
 
 ### Unit Tests (`tests/zalo-uid-names.test.ts`)
-- `parseUserInfo`: keys as bare uid and as `uid_0`; `userId` field preferred over key; entries for uids not requested are dropped; `unchanged_profiles`-only and malformed responses yield `[]` (1.4).
+- `parseUserInfo`: keys as bare uid and as `uid_0`; `userId` field preferred over key; key used when `userId` is missing or not a requested uid; entries matching neither are dropped; `unchanged_profiles`-only and malformed responses yield `[]` (1.4).
 - `pickProfileName` and `isRealName`: display name wins; profile name used when display name is blank or equals the uid; whitespace-only and uid-only profiles give `null` (1.3, 1.4).
 - `resolveUidChatNames` detection: only chats of the given account, `type = 'private'`, `name = external_id` are requested, including chats with no messages in the run; groups, other accounts, other platforms and already named chats are not requested (1.1, 1.7).
 - `resolveUidChatNames` batching: 45 candidates give batches of 20, 20, 5 in order, never concurrent, `sleep` called twice with `pauseMs`, each uid requested once (3.1, 3.2); zero candidates make no port call and `formatNameReport` returns `null` (1.5).
@@ -494,6 +506,8 @@ All tests use `:memory:` SQLite and simulated Zalo responses; zca-js is never lo
 - Guard: a friend returned with the uid as name does not overwrite a stored real name; an outgoing message (`isSelf: true`, `senderName: 'Me'`) for an unseen thread creates the chat under the uid, not "Me", and the resolver then names it in the same run; an incoming message with a real `senderName` still names a new chat (2.1, 2.2).
 - Lookup rejection for every batch: capture still stores all messages and the run resolves (3.4).
 - The run logs `renamed` and `remaining` counts when at least one candidate exists, and logs nothing about names when none exist (4.1).
+- A pre-seeded, already indexed uid-named chat that capture itself names (once through a friend with a real name, once through an incoming `senderName`) is counted as renamed, is re-embedded, and is not looked up (4.1, 4.3).
+- A successful lookup with no matching profile logs the batch line and leaves the chats unchanged (1.4).
 
 ### Index Tests
 - With `vec_chats` enabled and an existing vector for a uid-named chat, a rename replaces the vector (embedding input contains the new name; `embedOne` mocked) (4.3).
@@ -501,6 +515,9 @@ All tests use `:memory:` SQLite and simulated Zalo responses; zca-js is never lo
 
 ### Surface Check
 - After a rename, `handleListChats` returns the chat under the new name and `handleFindChatByName` finds it by that name; both handlers are shared by MCP, CLI and web (4.2).
+
+### Live Verification (manual, owner-run)
+- The `getUserInfo` response shape cannot be proven by simulated tests. After implementation, the archive owner runs one real sync and checks the report line and any "no matching profiles" line. This is not an automated task and agents do not run it.
 
 ### Existing Coverage Kept
 - `tests/zalo-history-importer.test.ts` already verifies 2.3 and 2.4; it must pass unchanged.
