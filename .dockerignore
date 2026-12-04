@@ -1,8 +1,42 @@
-*.db
-.env
-node_modules
-tests/
+# Patterns are matched from the context root: "**/" makes them apply at any depth.
+
+# Secrets, env variants, and the account registry
+**/.env
+**/.env.*
+**/.envrc
+**/.wechat-keys*
+**/khipu.config.json
+**/khipu.triage.json
+**/khipu.notify.json
+**/khipu.actions.json
+
+# Local session files
+**/.zalo_session.json
+**/.zalo_uids.json
+**/.zalo_uids.json.tmp-*
+**/khipu-zalo-qr.png
+**/.wwebjs_auth
+**/.wwebjs_cache
+
+# Databases, companion files, backups, and stored media
+**/*.db
+**/*.db-*
+**/*.partial
+**/backups
+**/media
+
+# Local caches and tool state
+**/node_modules
+**/.cache
+**/.lean-ctx
+**/eng.traineddata
+**/demo.png
+.tukuy
+.claude
+.opencode
+
+# Not needed to build the image
 .git
 .kiro
 docs
-media/
+tests

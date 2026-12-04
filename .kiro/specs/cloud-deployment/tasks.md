@@ -179,7 +179,7 @@
   - _Depends: 1.4, 4.5, 6_
 
 - [ ] 8. Container, compose, CI, and operator guidance
-- [ ] 8.1 Rebuild the container image on Node 24
+- [x] 8.1 Rebuild the container image on Node 24
   - Two-stage image on the Node 24 Debian slim base with a native build toolchain only in the builder, engine-strict install, all dependencies kept, browser download skipped, the khipu command linked, a read-only application directory, a non-root runtime user owning the data and cache directories, and server defaults for deployment profile, archive location, media directory, OCR cache directory, and web and ingress listen hosts; remove the unused model cache setting
   - Exclude from the build context local session files, env variants, the account registry file, backups, local caches, and database and companion files at any depth
   - Building the image locally succeeds for the host architecture, and inside it the SQLite driver, vector extension, and embedding runtime load, the khipu command is on the PATH, and the running user is not root
@@ -269,3 +269,4 @@
 - Web UI basic auth now covers every route when WEB_USER and WEB_PASS are set (was /api only, case-sensitive). Docs must say so (8.5), and 8.6 should correct the stale line in .kiro/steering/tech.md about /api/* only.
 - 8.5: a killed backup leaves `<out>.partial` (delete by hand); the --out parent directory must exist. 7: `khipu backup` runs src/backup.ts and must keep the caller's cwd (relative --out). 9: open hardening from the task 6 review: --out `<archive>-journal` is accepted and the file is later discarded by SQLite.
 - 8.5: `_FILE` settings written only in `.env` apply to backup and ingress, not to other khipu subcommands; the same `<NAME>_FILE` set both in the process env and the cwd `.env` makes backup/ingress report a false conflict; a broken secret setting makes every khipu command exit 1.
+- 8.2: `khipu web` has no SIGTERM handler (exits 143 on docker stop). 8.3: .dockerignore patterns carry a `**/` prefix, so test by substring or parsed pattern, not exact line. 8.5: `khipu setup-env` does not work in the image (scripts/ not copied).
