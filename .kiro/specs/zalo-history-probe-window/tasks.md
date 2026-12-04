@@ -11,7 +11,7 @@
   - _Requirements: 3.1, 3.2, 3.3, 3.4, 4.3, 5.3_
 
 - [ ] 2. Build the waiting and readiness-check building blocks
-- [ ] 2.1 Bounded wait with progress and interrupt
+- [x] 2.1 Bounded wait with progress and interrupt
   - Generic wait that runs a check repeatedly until ready or failed, with 2 s pacing, a time budget, exactly one final check at the budget and never two checks in flight
   - A failed check ends the wait at once with no further pause; an unexpected error thrown by the check rejects the wait (not turned into a failed outcome) after timers and listeners are cleared
   - Progress from its own timer (first at 10 s, then every 30 s), also during a slow check, and none after the wait ends
