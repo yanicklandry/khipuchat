@@ -1,4 +1,5 @@
 import { spawn, spawnSync, type ChildProcess } from 'child_process'
+import { lookup } from 'dns/promises'
 import * as fs from 'fs'
 import { createServer, type AddressInfo } from 'net'
 import * as os from 'os'
@@ -169,6 +170,10 @@ describe('web UI entrypoint (6.5, 11.1, 11.2)', () => {
 
     expect(output).toContain(`running at http://localhost:${port}`)
     expect(output).toContain('[web] warning: archive stored unencrypted')
-    expect((await fetch(`http://localhost:${port}/api/chats`)).status).toBe(200)
+    // The hosts file decides whether localhost is 127.0.0.1 or ::1. The server binds the
+    // first address of this lookup, so request that address rather than the name.
+    const { address, family } = await lookup('localhost')
+    const target = family === 6 ? `[${address}]` : address
+    expect((await fetch(`http://${target}:${port}/api/chats`)).status).toBe(200)
   }, TEST_TIMEOUT_MS)
 })
