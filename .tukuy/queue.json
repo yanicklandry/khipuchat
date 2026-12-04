@@ -1,7 +1,8 @@
 {
-  "backlog": [],
+  "backlog": [
+    "facebook-direct"
+  ],
   "ready": [
-    "setup-sync-stale-path",
     "sync-status-env-accounts",
     "khipu-doctor",
     "zalo-uid-chat-names",
@@ -16,7 +17,9 @@
     "notifier",
     "action-runner"
   ],
-  "in-progress": [],
+  "in-progress": [
+    "setup-sync-stale-path"
+  ],
   "done": [
     "platform-abstraction",
     "imessage-sync",

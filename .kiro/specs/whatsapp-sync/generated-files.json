@@ -2,5 +2,19 @@
   "slug": "whatsapp-sync",
   "implCompletedAt": "2026-08-17T16:48:29.692Z",
   "files": [],
-  "acknowledgement": null
+  "acknowledgement": null,
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "028457f88cbff305e803641519158c3724dd72094ee0b73717b6b610bc72de5f"
+    },
+    {
+      "path": "design.md",
+      "sha256": "c88574ba7c4cd273b7a7a3133fd4d443d35c589117d6bf050b75a3fd2fedd39d"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "a966e7d2ed23ec11da4f011e6f432a0d23811cf779423d2678e7d7f4e4c0c9b4"
+    }
+  ]
 }

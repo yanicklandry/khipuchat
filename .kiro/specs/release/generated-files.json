@@ -2,5 +2,19 @@
   "slug": "release",
   "implCompletedAt": "2026-08-17T16:48:29.690Z",
   "files": [],
-  "acknowledgement": null
+  "acknowledgement": null,
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "f9e2bad93aea450d7c5d2c04518802dcba300719afa6089c1bfc3450558777e4"
+    },
+    {
+      "path": "design.md",
+      "sha256": "e009da70834fb2ba6b64ef66b398ad2087ec04f867c86020127525628feb3e8f"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "0a9e555796dfe65370d925a4fe72d1509945def82e7ac2b345cd5c5ad09e0952"
+    }
+  ]
 }

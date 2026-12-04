@@ -2,5 +2,19 @@
   "slug": "incremental-sync",
   "implCompletedAt": "2026-08-17T16:48:29.689Z",
   "files": [],
-  "acknowledgement": null
+  "acknowledgement": null,
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "eb7bd4279a8091b6c2102768abca6481f892a677dbdace2260858450cf18ae0a"
+    },
+    {
+      "path": "design.md",
+      "sha256": "5a8f862e29b390931a42fa72d4689bda55546f95c884b1c9f89ac03befe63686"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "309bc868c491826a86b91db4f9baaf9c01e1584957725a2140599154df307851"
+    }
+  ]
 }

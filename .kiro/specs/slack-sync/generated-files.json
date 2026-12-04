@@ -2,5 +2,19 @@
   "slug": "slack-sync",
   "implCompletedAt": "2026-08-17T16:48:29.692Z",
   "files": [],
-  "acknowledgement": null
+  "acknowledgement": null,
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "27fee9f2ed4d33338929ea297b1a60424675935dff0ccc89f62039d95bffb5ff"
+    },
+    {
+      "path": "design.md",
+      "sha256": "e157cade22a095ce617b99a433e01395911a73c9e071a13c18927410ee339c2e"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "2a65d5080d99a6f4e1bb2043c275fb8314ab4c1cdf1f4cfd7705c0c4c88900da"
+    }
+  ]
 }

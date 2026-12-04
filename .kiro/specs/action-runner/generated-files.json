@@ -1,0 +1,20 @@
+{
+  "slug": "action-runner",
+  "implCompletedAt": "2026-12-04T06:23:42.706Z",
+  "files": [],
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "6f9a5d9ab1db5f634a41c5789a4632b4701557050f20ae80acc7d15e3229f1e2"
+    },
+    {
+      "path": "design.md",
+      "sha256": "aafabbd64a0489b271a3c291d9d4402057377ae39b5841ff5077d400aba2eacb"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "895c22897132c76f93f5ac4901f32334e7dbeab1c24af6e1a24b9759e29f285e"
+    }
+  ],
+  "acknowledgement": null
+}

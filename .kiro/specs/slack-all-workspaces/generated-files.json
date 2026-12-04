@@ -1,0 +1,20 @@
+{
+  "slug": "slack-all-workspaces",
+  "implCompletedAt": "2026-12-04T06:23:42.705Z",
+  "files": [],
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "d7e3258317e4858c346900bfc3fdd743a47db602d7f8b4b50a061941dbcc5a66"
+    },
+    {
+      "path": "design.md",
+      "sha256": "88757e92a1a3100201ec0924a1728bc4ced9d90ae73b6e954cd66e156d535d58"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "d3aeea4006e192e1985e57873c49a7da577ee25836ed0a24143c316acbaf5e56"
+    }
+  ],
+  "acknowledgement": null
+}

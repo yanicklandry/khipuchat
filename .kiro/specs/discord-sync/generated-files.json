@@ -2,5 +2,19 @@
   "slug": "discord-sync",
   "implCompletedAt": "2026-08-17T16:48:29.685Z",
   "files": [],
-  "acknowledgement": null
+  "acknowledgement": null,
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "0af3b08f657175ce97d6db03057e882d0296da9c07c9cda2773a838a4236ac2f"
+    },
+    {
+      "path": "design.md",
+      "sha256": "e9ead752b5cd7a8ee849142cd080e811d7b8a6180433a9af80a7febebcdfde0c"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "5af0d20bd41420a28675e2b4daf73d93693d1f580065077758684dcf85080488"
+    }
+  ]
 }

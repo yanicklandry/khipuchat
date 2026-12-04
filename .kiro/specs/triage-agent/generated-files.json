@@ -1,0 +1,20 @@
+{
+  "slug": "triage-agent",
+  "implCompletedAt": "2026-12-04T06:23:42.707Z",
+  "files": [],
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "86093cae031da2ca72871009668d9fbe4f977daa3579bd360bf0151428d4ae40"
+    },
+    {
+      "path": "design.md",
+      "sha256": "525a867cdeaa9edad6c0f5ea5263993cc523f98b2666c2e056f4522d6eafab59"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "26de3f00d458882329e4e9ed3cc691d102aabe76708b6e09ec96e84fbbe29f97"
+    }
+  ],
+  "acknowledgement": null
+}

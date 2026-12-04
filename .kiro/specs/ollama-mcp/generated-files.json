@@ -1,0 +1,20 @@
+{
+  "slug": "ollama-mcp",
+  "implCompletedAt": "2026-12-04T06:23:42.704Z",
+  "files": [],
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "756f8975fcc707f7ada9ea2bdc9ae2c65dec6e931cfd2d1b1bc78211dae1d157"
+    },
+    {
+      "path": "design.md",
+      "sha256": "8007d70e6213faee5a14cb5726b69b5085ae6985baec4b8a20fa479a03fb0f59"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "0a401c04c75de8416c0e2f01e679ba3a8f26f0d119010c6da580f0786a0b5596"
+    }
+  ],
+  "acknowledgement": null
+}

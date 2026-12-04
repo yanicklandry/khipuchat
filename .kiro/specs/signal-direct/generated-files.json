@@ -1,0 +1,20 @@
+{
+  "slug": "signal-direct",
+  "implCompletedAt": "2026-12-04T06:23:42.708Z",
+  "files": [],
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "02ce470acffa49a3509f1bcc7a64ebccdfab455fdeab13efa84c5c526904490b"
+    },
+    {
+      "path": "design.md",
+      "sha256": "f5a70d31a19761ab13466ffa18d47a7b4311ac17cba23b2055b116a3318a43fe"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "0d608a1f60ca8f62d3f3a6a0ddb5f78f1a808e97f272435199caa3838fa91bbf"
+    }
+  ],
+  "acknowledgement": null
+}

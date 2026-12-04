@@ -2,5 +2,19 @@
   "slug": "web-ui",
   "implCompletedAt": "2026-08-17T16:48:29.692Z",
   "files": [],
-  "acknowledgement": null
+  "acknowledgement": null,
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "baf33ee5efd56f4b75e22f171bd72f11ff5365d1e98706221ba42c18f21dcfa2"
+    },
+    {
+      "path": "design.md",
+      "sha256": "85a515169dbfdb9aa1f88c09e2cd63e18c106795df7942b8637123c74f3221d4"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "b22842e91a0d7936fa0d0f42c52becb181fd917a71ad99724e895b4017b487d5"
+    }
+  ]
 }

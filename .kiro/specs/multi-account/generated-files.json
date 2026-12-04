@@ -2,5 +2,19 @@
   "slug": "multi-account",
   "implCompletedAt": "2026-08-17T16:48:29.689Z",
   "files": [],
-  "acknowledgement": null
+  "acknowledgement": null,
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "84a2214074026c483bf6e13518ef990a397bb9041167aeb2c0a8ba50686df153"
+    },
+    {
+      "path": "design.md",
+      "sha256": "89740d8a568371d33ab94589702362fe99ce304fda752420a0e84b473ed6d494"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "0781d97a8f08bcf5fd115661dbf5e2e379acbe8ea5f36661eec39cceb350bff3"
+    }
+  ]
 }

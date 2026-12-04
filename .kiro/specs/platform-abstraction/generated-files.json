@@ -2,5 +2,19 @@
   "slug": "platform-abstraction",
   "implCompletedAt": "2026-08-17T16:48:29.690Z",
   "files": [],
-  "acknowledgement": null
+  "acknowledgement": null,
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "324886e37574484fba892b5076ccdb825b07aae7f89d8148fb27622f90193de9"
+    },
+    {
+      "path": "design.md",
+      "sha256": "46239998b9608acc0ad4542526cfb4cdf5c51f5d20084a73af36b2f359b0d717"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "006522d3baec156dde1a2a9be508a5e621137c5888ca164060e96900997ba973"
+    }
+  ]
 }

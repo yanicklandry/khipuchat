@@ -2,5 +2,19 @@
   "slug": "imessage-sync",
   "implCompletedAt": "2026-08-17T16:48:29.689Z",
   "files": [],
-  "acknowledgement": null
+  "acknowledgement": null,
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "5ce4cb8ff5eaa97037e4d22f89007ca9367e2068d81b4950095f32eff4b3f020"
+    },
+    {
+      "path": "design.md",
+      "sha256": "3fc85b62489292a37b8c850e38ba46fdce13b376f691de64fcf1c901bf37d2ad"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "3410df5eb3f80a222378e4f98496d54980c37eb0ee20a3ab645ac806c881b69c"
+    }
+  ]
 }

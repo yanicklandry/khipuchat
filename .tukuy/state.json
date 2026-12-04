@@ -1,18 +1,7 @@
 {
-  "specName": "facebook-messenger",
-  "completedPhases": [
-    "steering",
-    "discovery",
-    "init",
-    "requirements",
-    "validate-gap",
-    "design",
-    "validate-design",
-    "tasks",
-    "impl",
-    "validate-impl"
-  ],
-  "done": true,
+  "specName": "setup-sync-stale-path",
+  "completedPhases": [],
+  "done": false,
   "completedQueueSpecs": [
     "platform-abstraction",
     "imessage-sync",
@@ -37,10 +26,14 @@
     "facebook-messenger"
   ],
   "run": {
-    "runId": "unknown",
-    "pid": 27916,
-    "startedAt": "2026-08-17T18:17:33.841Z",
-    "heartbeatAt": "2026-08-17T18:17:33.841Z",
-    "exit": "clean"
-  }
+    "runId": "mx8llb29dyiy",
+    "pid": 19803,
+    "startedAt": "2026-12-04T06:23:42.780Z",
+    "heartbeatAt": "2026-12-04T06:23:42.841Z",
+    "exit": null,
+    "spec": "setup-sync-stale-path",
+    "phase": "steering",
+    "phaseStartedAt": "2026-12-04T06:23:42.841Z"
+  },
+  "briefPath": ".kiro/brief.md"
 }

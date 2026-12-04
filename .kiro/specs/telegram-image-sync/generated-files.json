@@ -2,5 +2,19 @@
   "slug": "telegram-image-sync",
   "implCompletedAt": "2026-08-17T16:48:29.692Z",
   "files": [],
-  "acknowledgement": null
+  "acknowledgement": null,
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "637b746f0f644eac2d0dc30c9195b9bb1d1a98fed2b64bbd77dc9fffaee0c48b"
+    },
+    {
+      "path": "design.md",
+      "sha256": "27891dfe29ab27a540d12087aa0c45da8c23329b112f69238111079aea1e99c5"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "1ca7c7b181f2885973feaed8d6116e41e44054d89cf3faf109b57504b34c5ebb"
+    }
+  ]
 }

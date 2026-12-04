@@ -1,0 +1,20 @@
+{
+  "slug": "llm-provider",
+  "implCompletedAt": "2026-12-04T06:23:42.701Z",
+  "files": [],
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "e2f59957b50221eb4188962432f3a98aae86864f27335c693660158cabfc5ccb"
+    },
+    {
+      "path": "design.md",
+      "sha256": "dfb3f187b3423b95a81d32714a0e377ccd53138d4d0995315d942536578f61b2"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "86641d2a5b968a9bfaa0260a5acdd243db3fcd1b324b5097f8a9e6bd867682a4"
+    }
+  ],
+  "acknowledgement": null
+}

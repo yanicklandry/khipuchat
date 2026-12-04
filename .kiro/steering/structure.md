@@ -2,14 +2,14 @@
 
 ## Organization Philosophy
 
-Flat top-level `src/` with platform adapters isolated under `src/platforms/<name>/`. Shared infrastructure (DB, embeddings, MCP, web) lives directly in `src/`. No feature directories outside platforms.
+Flat top-level `src/` with platform adapters isolated under `src/platforms/<name>/`. Shared infrastructure (DB, embeddings, MCP, web) lives directly in `src/`. A feature large enough to need several modules gets its own directory (`src/web/`, `src/remote-mcp/`, `src/platforms/zalo/history/`).
 
 ## Directory Patterns
 
 ### Platform Adapters
 **Location**: `src/platforms/<name>/`
 **Purpose**: All code specific to one messaging platform
-**Pattern**: Each adapter has at minimum a `sync.ts` (the runnable sync script). Complex platforms add `client.ts` (API wrapper), `contacts.ts` (contact resolution), or `image-meta.ts` (media metadata extraction from platform-specific formats). The adapter exports an object implementing `PlatformAdapter` from `src/platforms/types.ts`; the factory function that constructs it from credentials implements `AdapterFactory` (also from `types.ts`). Adapters use `AccountRegistry` to iterate over configured accounts and call `runPlatformSync` per account.
+**Pattern**: Each adapter has at minimum a `sync.ts` (the runnable sync script). Complex platforms add `client.ts` (API wrapper), `contacts.ts` (contact resolution), or `image-meta.ts` (media metadata extraction from platform-specific formats). The adapter exports an object implementing `PlatformAdapter` from `src/platforms/types.ts`; the factory function that constructs it from credentials implements `AdapterFactory` (also from `types.ts`). Each `sync.ts` entry point calls `runSyncEntrypoint(platform, factory, db, argv)`, which iterates configured accounts (or the one named by `--account`) and runs `runPlatformSync` for each.
 
 **`PlatformAdapter` interface** (from `src/platforms/types.ts`):
 - `readonly platform: Platform` — identifies the platform
@@ -17,7 +17,9 @@ Flat top-level `src/` with platform adapters isolated under `src/platforms/<name
 - `runBackfill(db)` — full re-read of all history; always required
 - `startListener(db)` — begin continuous watching (called by the watch daemon)
 - `syncIncremental?(db, since)` — optional; if present, called instead of `runBackfill` when incremental mode is active and `since` is known
-**Implemented**: telegram, imessage, discord, slack, email, whatsapp, signal
+**Implemented**: telegram, imessage, discord, slack, email, whatsapp, signal, facebook, zalo (`PLATFORMS` in `src/sync-all.ts`)
+**Alternate backends**: one platform may offer several factories behind a selector (`signal/backend.ts`, `SIGNAL_BACKEND`); both emit the same `platform` value so query surfaces do not change
+**One-shot importers**: history recovery that is not continuous sync lives in a subdirectory (`zalo/history/`), runs via `khipu import <target>`, and is not a `PlatformAdapter`
 **Example**: `src/platforms/telegram/sync.ts`, `src/platforms/discord/sync.ts`
 
 ### Shared Infrastructure
@@ -28,7 +30,9 @@ Flat top-level `src/` with platform adapters isolated under `src/platforms/<name
 - `src/db-migrations.ts` — migration helpers and `columnExists` utilities extracted from `db.ts`
 - `src/account-registry.ts` — loads `khipu.config.json`; exposes `AccountRegistry` with `listAccounts(platform)` and `credentialsFor(platform, account)`; falls back to legacy env-var resolution when no config file is present
 - `src/query-handlers.ts` — shared query/search logic (temporal filter parsing, semantic search orchestration) shared by MCP and CLI surfaces
-- `src/mcp.ts` — MCP server and tool definitions
+- `src/mcp.ts` — stdio MCP server and entry point (`--http` selects remote mode)
+- `src/tool-registry.ts` — MCP tool definitions, dispatch, and result formatting shared by stdio MCP, remote MCP, and `ask.ts`
+- `src/ask.ts` — `khipu ask`: Ollama tool-call loop over the tool registry
 - `src/cli.ts` — CLI entry point
 - `src/embeddings.ts` — embedding generation helpers
 - `src/index-embeddings.ts` — runnable script to build/rebuild the embeddings index; exports `rebuildEmbeddings(platform?)` for programmatic use
@@ -63,7 +67,7 @@ Flat top-level `src/` with platform adapters isolated under `src/platforms/<name
 - `src/setup-sync.ts` — installs/uninstalls a macOS LaunchAgent (`com.khipuchat.sync`) that runs `sync-all` on a schedule; entry point for `npm run setup-sync`
 - `src/watch.ts` — continuous-poll daemon; iterates all configured platforms in a loop (sync => index => wait); per-platform interval configurable via `WATCH_INTERVAL_<PLATFORM>_MS` env var (default 5 min); skips platforms whose credentials are absent; used by `khipu sync all`
 
-**Pattern**: Every platform adapter calls `runPlatformSync` from `sync-runner.ts` rather than implementing sync state logic directly. Incremental mode reads `sync_state` (keyed by platform) to fetch only messages newer than last sync. `--force` flag triggers a full re-read + FTS + embeddings rebuild.
+**Pattern**: Every platform adapter goes through `sync-runner.ts` (`runSyncEntrypoint` / `runPlatformSync`) rather than implementing sync state logic directly. Incremental mode reads `sync_state` (keyed by platform and account) to fetch only messages newer than last sync. `--force` flag triggers a full re-read + FTS + embeddings rebuild.
 
 ### Web UI
 **Location**: `src/web/`
@@ -71,6 +75,11 @@ Flat top-level `src/` with platform adapters isolated under `src/platforms/<name
 **Pattern**: `server.ts` exports `createApp()` (builds and returns the Express app) and `startServer(app, host?, port?)` (binds it; defaults to `127.0.0.1:3333`). Routes are registered in `routes.ts`. UI is plain HTML strings assembled in `ui.ts` / `ui-scroll.ts` / `ui-chats.ts`. `icons.ts` provides SVG icon helpers (simple-icons). `ui-chats.ts` handles chat list rendering with multi-account filter UI. No client-side framework.
 
 **Parity mechanism**: `routes.ts` calls exported handler functions from `mcp.ts` directly (`handleListChats`, `handleSearchMessages`, `handleListMessages`). This is how agent-native parity is enforced at the code level: the same logic runs for MCP tools and web API routes.
+
+### Remote MCP
+**Location**: `src/remote-mcp/`
+**Purpose**: Streamable HTTP endpoint for cloud clients, run as its own process
+**Pattern**: One module per concern (config, auth, audit, session, app, runner). Dependencies are injected so each is testable alone. It reuses the tool registry and never defines tools of its own.
 
 ### Binary Entry Point
 **Location**: `bin/khipu`
@@ -87,11 +96,11 @@ Flat top-level `src/` with platform adapters isolated under `src/platforms/<name
 
 ### Documentation Assets
 **Location**: `docs/`
-**Purpose**: Static assets for README (demo screenshots/GIFs)
+**Purpose**: Operator guides (`TOKENS.md`, `REMOTE-MCP.md`) and README assets
 
 ### Tests
 **Location**: `tests/`
-**Purpose**: Vitest test files; use `:memory:` SQLite, not mocks
+**Purpose**: Vitest test files, flat, named `<feature>.test.ts` (multi-module features share a prefix: `remote-mcp-*`, `zalo-history-*`); use `:memory:` SQLite, not mocks
 
 ## Naming Conventions
 
@@ -105,5 +114,7 @@ Flat top-level `src/` with platform adapters isolated under `src/platforms/<name
 - Adapters call `db.ts` exports only — never import from other adapter directories
 - `src/db.ts` is the shared seam: schema changes here propagate everywhere
 - `src/platforms/types.ts` is the adapter contract: `PlatformAdapter` interface changes require all adapters to be updated
-- `src/mcp.ts` is the query reference implementation: new filter/search capabilities land here first
+- MCP is the query reference implementation: new filter/search capabilities land first as a handler in `src/query-handlers.ts` plus its definition in `src/tool-registry.ts` (`mcp.ts` re-exports handlers for the web routes)
 - 200-line file limit: if a file grows past this, extract a helper module
+
+_updated_at: 2026-12-04 (sync: tool registry, ask, remote-mcp, zalo history, sync entry pattern, Facebook/Zalo)_

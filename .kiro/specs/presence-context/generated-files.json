@@ -1,0 +1,20 @@
+{
+  "slug": "presence-context",
+  "implCompletedAt": "2026-12-04T06:23:42.703Z",
+  "files": [],
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "85559b641b477903a07220745779cf968f7f83b83ecec8c510203eb4a9c60a86"
+    },
+    {
+      "path": "design.md",
+      "sha256": "a483dd2ff4ace460c554d733cda1ffa2129722beae6cc3b821a18273edcefeb9"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "37766a0e78cb126b001ada1cbb9f691a9e69bbe11f8f4896ff2eaf3e6e2c8adb"
+    }
+  ],
+  "acknowledgement": null
+}

@@ -2,5 +2,19 @@
   "slug": "semantic-search",
   "implCompletedAt": "2026-08-17T16:48:29.690Z",
   "files": [],
-  "acknowledgement": null
+  "acknowledgement": null,
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "f17acf4d41936b4187fb47ddf8306bb2df40504a46983af99eef769024aa2289"
+    },
+    {
+      "path": "design.md",
+      "sha256": "e524713d31e5775a80f429490c5c219fcd9ef69b50b4a275da686f8a16859456"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "1cdc123c78e1ebb3ea616942d1bbbb6d44b7ab04eb01e2306121ca535ddc4395"
+    }
+  ]
 }

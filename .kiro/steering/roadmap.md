@@ -66,8 +66,11 @@ All Phase 1/2 specs above are implemented and validated. This phase adds new que
 
 ## Phase 4 (2026-11-12 discovery) — Specs
 Discovery + viability research recorded in each spec's brief.md/research.md.
-- [ ] zalo-full-history -- Recover full Zalo DM history (not just live-sync/recent-window) by reading the official Zalo PC desktop app's already-decrypted renderer store via the Chrome DevTools Protocol (CDP) — a pure local read of the user's own authenticated session, no new server-facing calls, lower risk than the existing live zca-js adapter. DM full-history APIs were confirmed removed server-side by Zalo; this is the only viable recovery mechanism found. **Unverified on macOS** (prior art `baok1210/ZaloBackup` is Windows-only) — first task/milestone is an explicit go/no-go spike confirming the renderer-store shape and CDP-attach flow against a real macOS Zalo PC install before the rest of the importer is built. Dependencies: zalo-sync. Next: `/kiro-spec-init zalo-full-history`.
+- [x] zalo-full-history -- Recover full Zalo DM history (not just live-sync/recent-window) by reading the official Zalo PC desktop app's already-decrypted renderer store via the Chrome DevTools Protocol (CDP) — a pure local read of the user's own authenticated session, no new server-facing calls, lower risk than the existing live zca-js adapter. DM full-history APIs were confirmed removed server-side by Zalo; this is the only viable recovery mechanism found. **Unverified on macOS** (prior art `baok1210/ZaloBackup` is Windows-only) — first task/milestone is an explicit go/no-go spike confirming the renderer-store shape and CDP-attach flow against a real macOS Zalo PC install before the rest of the importer is built. Dependencies: zalo-sync. Shipped (PR #8): the macOS spike was GO and the importer is implemented.
 - [x] facebook-direct -- Discovery concluded **not recommended**: no first-party "linked device" mechanism exists for Facebook Messenger (unlike Signal); every technical path (unofficial fca-unofficial-style session emulation, browser automation) is a ToS violation with real account-ban risk, and the main unofficial library was archived May 2026. Staying on the Beeper adapter for Facebook Messenger is the pragmatic choice. No requirements/design/tasks generated; not proceeding unless the risk tradeoff is explicitly revisited.
+
+## Remote MCP (2026-11-13)
+- [x] remote-mcp -- Shipped: `khipu mcp --http`, Streamable HTTP with one bearer token per client (decision D18). Open follow-ups: GitHub issues #10 (secret files, blocked on cloud-deployment) and #11 (remote-mcp-followups).
 
 ## Phase 5 (2026-11-12 discovery): Important-message alerting
 Scenario driving this phase: a new transaction lands in Slack `#08-expedition`, which means an ADV report must be generated. khipuchat, always running on a cloud server, sees the message within minutes, an intermediate LLM (Muse Spark, or a local Ollama model) triages it with knowledge of whether the user's phone and laptop are together and where, decides it is important, and pushes a notification to the right device (and, later, kicks off the action itself).
@@ -93,6 +96,8 @@ Scenario driving this phase: a new transaction lands in Slack `#08-expedition`, 
 - No new Beeper dependency.
 
 ### Phase 5 specs (dependency order)
+A checked box in Phase 5 and Phase 6 means the spec is written, not that the feature is implemented. Implementation state lives in each spec's `tasks.md`.
+
 Cross-spec decisions binding all Phase 5 specs: `.kiro/specs/phase5-cross-spec-decisions.md`.
 - [x] cloud-deployment -- (P1) Make khipuchat run unattended on a Linux server: fix Dockerfile (Node 24), DB volume path, compose sync loop; Linux-safe platform gating replacing hardcoded `LOCAL_ONLY_PLATFORMS`; authenticated HTTP ingress for later specs; secrets and backup guidance. Dependencies: none
 - [x] message-events -- (P1) Durable "new message" event stream: `insertMessage` distinguishes insert vs update, `pollCycle` records new rows into a `message_events` outbox with consumer cursors (at-least-once); consumers are pluggable. Dependencies: none (owns `src/schema-registry.ts`, `src/daemon-services.ts`, `src/daemon-wiring.ts`, the CLI-entry pattern (D14), and the daemon sync-time write formerly listed as watch-lastsync)
