@@ -1,8 +1,26 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest'
 import * as path from 'path'
+import type { SpawnOptions } from 'child_process'
 
 // resolveCommand is a pure function — import it directly, no mocking needed.
-import { resolveCommand, spawnScript } from '../src/khipu'
+import { main, resolveCommand, spawnScript } from '../src/khipu'
+
+// The real installer changes this machine, so spawn never launches it from this file:
+// it records the attempt and reports success. Every other script is spawned for real.
+const { installerSpawns } = vi.hoisted(() => ({ installerSpawns: [] as string[][] }))
+
+vi.mock('child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('child_process')>()
+  const { EventEmitter } = await import('events')
+  const spawn = (command: string, args: readonly string[], options: SpawnOptions) => {
+    if (!args.some((arg) => arg.endsWith('setup-sync.ts'))) return actual.spawn(command, args, options)
+    installerSpawns.push([...args])
+    const child = new EventEmitter()
+    process.nextTick(() => child.emit('close', 0))
+    return child
+  }
+  return { ...actual, spawn, default: { ...actual, spawn } }
+})
 
 const SRC = path.join(__dirname, '..', 'src')
 
@@ -399,5 +417,53 @@ describe('resolveCommand — import subcommand', () => {
 
   it('the root usage lists the import command', () => {
     expect(resolveCommand([]).message).toMatch(/import zalo-history/)
+  })
+})
+
+// ── setup-sync help (setup-sync-stale-path 3.3) ──────────────────────────────
+
+describe('khipu setup-sync help', () => {
+  // Proves the spawn guard is active before any test here can reach the router. The path
+  // does not exist, so nothing runs even without the guard; a failure here skips the block.
+  beforeAll(async () => {
+    await spawnScript('/nonexistent-khipu-guard/setup-sync.ts', [])
+    expect(installerSpawns).toHaveLength(1)
+  }, 15_000)
+
+  beforeEach(() => {
+    installerSpawns.length = 0
+  })
+
+  async function runMain(argv: readonly string[]) {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const exitCode = await main(argv)
+      return { exitCode, stdout: log.mock.calls.join('\n'), stderr: error.mock.calls.join('\n') }
+    } finally {
+      log.mockRestore()
+      error.mockRestore()
+    }
+  }
+
+  for (const flag of ['--help', '-h']) {
+    it(`'khipu setup-sync ${flag}' prints its usage and exits 0 without running the installer`, async () => {
+      const { exitCode, stdout } = await runMain(['setup-sync', flag])
+      expect(installerSpawns).toEqual([])
+      expect(exitCode).toBe(0)
+      expect(stdout).toMatch(/^Usage: khipu setup-sync\n/)
+      expect(stdout).toContain('macOS only')
+    })
+  }
+
+  it("'khipu help setup-sync' is rejected like any 'help <command>', without running the installer", async () => {
+    const { exitCode, stderr } = await runMain(['help', 'setup-sync'])
+    expect(installerSpawns).toEqual([])
+    expect(exitCode).toBe(1)
+    expect(stderr).toContain('Unknown command: "help"')
+  })
+
+  it('the root usage describes setup-sync as installing the macOS background sync agent', () => {
+    expect(resolveCommand([]).message).toContain('setup-sync                 Install the macOS background sync agent\n')
   })
 })

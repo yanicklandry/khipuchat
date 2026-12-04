@@ -66,7 +66,7 @@ Operational commands:
   sync all [--once] [--force] Run the sync daemon
   sync <platform>[@account]  Sync a specific platform or account
   setup-claude               Run Claude Desktop setup
-  setup-sync                 Run sync setup
+  setup-sync                 Install the macOS background sync agent
   setup-env                  Interactively fill .env (missing credentials)
   index                      Index embeddings
   import zalo-history        Import DM history from the Zalo PC desktop app (macOS)
@@ -88,6 +88,14 @@ Without flags, serve MCP over stdio for local clients (Claude Desktop, Claude Co
            Optional: MCP_TOOLS_<CLIENT>, MCP_HTTP_HOST, MCP_HTTP_PORT, MCP_ALLOWED_ORIGINS.
 
 See docs/REMOTE-MCP.md for publishing through Tailscale Funnel or Cloudflare Tunnel.`.trim(),
+
+  'setup-sync': `Usage: khipu setup-sync
+
+Install the macOS background sync agent, which runs the continuous sync daemon now and
+at each login. macOS only. Takes no options and requires Node 24.
+
+The agent runs from this project directory and logs to ~/Library/Logs/khipuchat-sync.log.
+Run this again to replace a broken agent, after a Node upgrade or after moving the project.`.trim(),
 
   import: `Usage: khipu import <target> [options]
 

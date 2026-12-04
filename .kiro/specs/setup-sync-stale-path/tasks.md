@@ -81,7 +81,7 @@ All test runs use Node 24. Implementation tasks (1 to 4.1) must not touch the re
   - _Boundary: Installer_
   - _Requirements: 1.5, 1.6, 2.5, 2.6, 2.7, 5.5, 6.2_
 
-- [ ] 3.3 (P) Add command help for background sync setup
+- [x] 3.3 (P) Add command help for background sync setup
   - Give the command its own usage text, stating that it is macOS only, and a clearer one-line description in the main usage
   - Observable: `khipu setup-sync --help` prints the usage and exits 0 without running the installer, covered by a router test
   - _Boundary: CLI router_
