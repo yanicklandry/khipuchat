@@ -367,3 +367,13 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Ingress module context carries the opened archive path
+- Run: mx8llb29dyiy
+- Phase: impl
+- Question: The design only says the module context gets the resolved env. Should KHIPU_DB_PATH in it be the path actually opened?
+- Decision: Yes. ctx.env.KHIPU_DB_PATH is set to the opened archive path so module data files resolve next to the real archive.
+- Alternatives: Pass the env unchanged
+- Impact: low
+- Reversible: yes
+- Status: assumed

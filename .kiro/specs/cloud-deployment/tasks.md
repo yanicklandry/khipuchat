@@ -135,7 +135,7 @@
   - _Requirements: 7.4, 7.5, 8.1, 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 9.7, 9.8, 10.1, 15.1, 15.6, 15.12_
   - _Boundary: IngressApp_
 
-- [ ] 4.5 Run the ingress as its own process
+- [x] 4.5 Run the ingress as its own process
   - Add the single, empty module registration list
   - The ingress entrypoint loads env and secret files, validates modules and configuration, opens the archive through the shared resolver, logs startup warnings (including exactly one "signed links disabled" warning when no signing key is set and a registered module declares capability paths), passes the resolved environment to the app, listens on the configured address, and logs the listen address plus each mounted module and base path (or that none are registered); its start routine accepts the module list so tests can inject a fake module
   - On a stop signal it stops accepting connections, closes remaining ones after 10 seconds, closes the archive, and exits 0; configuration errors and a busy port exit 1 with a secret-free message
@@ -262,3 +262,5 @@
 - 4.3/4.4: redactCapabilityPath matches exactly, so //v1/..., /v1/Notify/A/..., or percent-encoded segments leak a live token into logs. Make log redaction also mask token-shaped segments and consider case-sensitive, strict routing.
 - 4.4: use safeLogPath (src/ingress/auth.ts) for every logged path; the auth log line already starts with [ingress], so the injected logger must not prefix it again; use case-sensitive strict routing. Log hardening from 4.3 review: strip scheme/authority from absolute-form targets; restrict the logged client address to IP characters or 'unknown'.
 - 4.5: createIngressApp's input.log must be an unprefixed sink (lines arrive already prefixed); port tests pick a free port; HEAD /healthz needs auth (guide, 8.5); module routers must set case-sensitive strict routing themselves if they nest routers.
+- 8.2: give the ingress service a stop_grace_period above 10 s (its forced close is 10 s, equal to Docker's default grace).
+- 4.6: src/ingress/server.ts is the only ingress file that reads or writes process.env. 7: `khipu ingress` runs src/ingress/server.ts, which resolves secret files itself. Ingress modules must log through ctx.log, never console.
