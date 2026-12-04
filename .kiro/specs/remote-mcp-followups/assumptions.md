@@ -208,3 +208,23 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## How final validation booted both MCP paths
+- Run: mx8llb29dyiy
+- Phase: validate-impl
+- Question: How should both paths be smoke booted without touching the owner's .env file or message archive?
+- Decision: Temporary scripts with temporary databases. Remote: runRemoteMcp with a fake token on a loopback port. Stdio: createMcpServer connected to a stdio transport. The `khipu` command wrapper was not booted by hand.
+- Alternatives: run `khipu mcp` against the real settings and archive; rely on tests only
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Secrets grep matches in remote MCP tests
+- Run: mx8llb29dyiy
+- Phase: validate-impl
+- Question: The secrets grep matches four literal tokens in the remote MCP tests. Are they critical findings?
+- Decision: No. They are made-up test fixtures, and this feature added none of those lines.
+- Alternatives: report them as critical and return NO-GO
+- Impact: low
+- Reversible: yes
+- Status: assumed
