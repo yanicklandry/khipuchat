@@ -2,7 +2,7 @@
 
 All test runs use Node 24. Implementation tasks (1 to 4.1) must not touch the real launch agent, plist or Sync log: tests use temporary directories and fake service-manager calls. Only task 4.2 changes the maintainer's Mac.
 
-- [ ] 1. Foundation: shared sync agent settings
+- [x] 1. Foundation: shared sync agent settings
   - Provide one source for the agent label, all numeric limits and the resolved project, runtime, plist and log paths, as defined in the design
   - Observable: tests confirm the resolved paths for a given project root, home directory and Node binary, that twice the active log limit fits in the total limit, and that the stop timeout is at least 35 s
   - _Boundary: Settings_
