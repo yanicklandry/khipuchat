@@ -198,7 +198,7 @@
   - _Boundary: ComposeStack_
   - _Depends: 3.2, 5, 8.1_
 
-- [ ] 8.3 Complete the environment template and guard the configuration with a test
+- [x] 8.3 Complete the environment template and guard the configuration with a test
   - Add every setting the compose stack, the image, the ingress, the archive location, web binding, signal-cli, and the remote MCP endpoint rely on, each with a one-line description; settings with a default appear as commented lines, never empty assignments; list every fixed secret name without values, describe the three name patterns and the companion file settings; remove the obsolete sync interval
   - A configuration test fails if any such setting or fixed secret name is missing from the template; if the template actively assigns a setting that has a default; if the data volume is mounted at a database file path, the model cache is not a separate volume, a published port is not loopback-only, the sync command contains a shell loop, a service lacks the shared anchor with log limits, or a container-fixed setting is not pinned; if the image base is not Node 24 or does not end as the non-root user; or if the build context exclusions are missing
   - The test passes on the updated files
