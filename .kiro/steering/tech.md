@@ -119,7 +119,8 @@ npm test
 
 - **Synchronous DB**: `better-sqlite3` keeps sync semantics simple; no async/await in DB layer
 - **One tool registry**: `src/tool-registry.ts` (`TOOL_DEFINITIONS` + `dispatchTool`) is shared by stdio MCP, remote MCP, and `khipu ask`, so a tool is defined once
-- **`.env` loading is per entry point**: there is no global loader. Some entry points import `dotenv` and others do not (`khipu web` and stdio `khipu mcp` do not), so a new entry point that needs credentials must load `.env` explicitly
+- **`.env` loading is per entry point**: there is no global loader. Some entry points import `dotenv` and others do not (`khipu web` and stdio `khipu mcp` do not), so a new entry point that needs credentials must load `.env` explicitly. The `khipu sync` status view reads `.env` from the run directory and only fills keys that are not already set
+- **Inspection commands do not write**: a command that only reports on the archive opens it through `src/db-readonly.ts`, not `initDb`, and its error text never includes secrets, file content or driver messages
 - **Background sync is supervised, not restarted by launchd**: launchd starts a shell guard, then a supervisor, which runs `src/watch.ts` as its only child and owns the restart limit and log rotation. This prevents endless crash loops and unbounded logs. The agent records absolute Node and project paths, so it is reinstalled after either changes.
 - **A platform failure must not stop the daemon**: errors inside an adapter's sync methods are thrown, not turned into `process.exit`; only the entry point exits. **Drift**: the Slack, Discord, email, Signal and Facebook adapters still call `process.exit(1)` on some failures (for example a missing credential), which stops the whole daemon.
 - **No build step**: `tsx` runs TypeScript directly; there is no `dist/` output, Docker runs `tsx` too
@@ -132,4 +133,4 @@ npm test
 - **Media fields**: `messages` schema includes `media_file_path`, `media_url`, `media_width`, `media_height` columns (nullable) for image and media messages; added via migration using `columnExists` from `src/db-migrations.ts`.
 - **Multi-account**: `khipu.config.json` is the canonical account registry (optional). When absent, the system falls back to legacy single-account env-var resolution. The `account` column on messages/chats distinguishes accounts within a platform.
 
-_updated_at: 2026-12-04 (sync: Zalo and Ollama libraries, tool registry, .env loading, Docker/CI drift, planned compose service; sync agent supervision, adapter error rule, test conventions)_
+_updated_at: 2026-12-04 (sync: Zalo and Ollama libraries, tool registry, .env loading, Docker/CI drift, planned compose service; sync agent supervision, adapter error rule, test conventions; read-only inspection commands)_

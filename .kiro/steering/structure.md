@@ -28,6 +28,7 @@ Flat top-level `src/` with platform adapters isolated under `src/platforms/<name
 **Key files**:
 - `src/db.ts` — schema, all exported DB functions (the only entry point adapters may call)
 - `src/db-migrations.ts` — migration helpers and `columnExists` utilities extracted from `db.ts`
+- `src/db-readonly.ts` — read-only archive reader for commands that only inspect: never creates or migrates the database, and reports failures as fixed, value-free messages
 - `src/account-registry.ts` — loads `khipu.config.json`; exposes `AccountRegistry` with `listAccounts(platform)` and `credentialsFor(platform, account)`; falls back to legacy env-var resolution when no config file is present
 - `src/query-handlers.ts` — shared query/search logic (temporal filter parsing, semantic search orchestration) shared by MCP and CLI surfaces
 - `src/mcp.ts` — stdio MCP server and entry point (`--http` selects remote mode)
@@ -42,7 +43,7 @@ Flat top-level `src/` with platform adapters isolated under `src/platforms/<name
 - `src/khipu.ts` — command router for the `khipu` global binary; maps subcommands (`sync`, `mcp`, `web`, `index`, `setup-claude`, `setup-sync`, `list`) to the appropriate `tsx` script, and forwards query subcommands to `src/cli.ts`; exports `resolveCommand` and `ResolveDeps` interface for unit testing (dependency injection allows tests to supply a fake account registry without touching the filesystem)
 - `src/cli-filters.ts` — shared CLI filter parsing (platform, date range, account, type) producing `QueryFilters`; used by `cli.ts` and `khipu-list.ts`
 - `src/khipu-list.ts` — runnable entry point for `khipu list`; delegates to `query-handlers.ts` to list chats, messages, or accounts
-- `src/khipu-sync-status.ts` — runnable entry point for `khipu sync` (status view); reads `sync_state` and prints per-platform/account sync timestamps
+- `src/khipu-sync-status.ts` — runnable entry point for `khipu sync` (status view); loads the run directory's `.env` and account registry, then prints per-platform/account freshness through `db-readonly.ts`: the recorded sync time, else the newest message (labelled as such), else "never"
 
 ### Media Infrastructure
 **Location**: `src/` (shared) + platform-specific helpers under `src/platforms/<name>/`
@@ -120,4 +121,4 @@ Flat top-level `src/` with platform adapters isolated under `src/platforms/<name
 - MCP is the query reference implementation: new filter/search capabilities land first as a handler in `src/query-handlers.ts` plus its definition in `src/tool-registry.ts` (`mcp.ts` re-exports handlers for the web routes)
 - 200-line file limit: if a file grows past this, extract a helper module
 
-_updated_at: 2026-12-04 (sync: tool registry, ask, remote-mcp, zalo history, sync entry pattern, Facebook/Zalo; sync-agent)_
+_updated_at: 2026-12-04 (sync: tool registry, ask, remote-mcp, zalo history, sync entry pattern, Facebook/Zalo; sync-agent; read-only status)_

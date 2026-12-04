@@ -4,7 +4,6 @@
   ],
   "ready": [
     "khipu-doctor",
-    "zalo-uid-chat-names",
     "zalo-history-probe-window",
     "remote-mcp-followups",
     "cloud-deployment",
@@ -17,7 +16,7 @@
     "action-runner"
   ],
   "in-progress": [
-    "sync-status-env-accounts"
+    "zalo-uid-chat-names"
   ],
   "done": [
     "platform-abstraction",
@@ -46,7 +45,8 @@
     "signal-direct",
     "zalo-sync",
     "zalo-full-history",
-    "remote-mcp"
+    "remote-mcp",
+    "sync-status-env-accounts"
   ],
   "failed": [
     "setup-sync-stale-path"

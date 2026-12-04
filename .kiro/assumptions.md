@@ -48,3 +48,13 @@
 - Impact: medium
 - Reversible: yes
 - Status: assumed
+
+## Third steering sync scope
+- Run: mx8llb29dyiy
+- Phase: steering
+- Question: Steering was synced twice earlier in this run; what should this pass cover?
+- Decision: Only the sync-status-env-accounts changes: the read-only archive reader, the status view description and .env loading, the inspection-command rule, and a roadmap status note. Edits left uncommitted for tukuy.
+- Alternatives: full re-analysis of the codebase; no changes
+- Impact: low
+- Reversible: yes
+- Status: assumed

@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "runId": "mx8llb29dyiy",
   "startedAt": "2026-12-04T06:23:42.657Z",
-  "endedAt": "2026-12-04T09:01:36.181Z",
-  "generatedAt": "2026-12-04T09:01:36.181Z",
+  "endedAt": "2026-12-04T09:49:31.959Z",
+  "generatedAt": "2026-12-04T09:49:31.959Z",
   "specs": [
     {
       "specName": "setup-sync-stale-path",
@@ -94,9 +94,111 @@
         "logPath": ".tukuy/logs/mx8llb29dyiy/setup-sync-stale-path__impl.log"
       },
       "implContinuations": 1
+    },
+    {
+      "specName": "sync-status-env-accounts",
+      "startedAt": "2026-12-04T09:01:36.218Z",
+      "endedAt": "2026-12-04T09:49:31.958Z",
+      "phases": [
+        {
+          "phase": "steering",
+          "status": "completed",
+          "elapsedMs": 44969,
+          "costUsd": null,
+          "executions": 1,
+          "exitCode": 0,
+          "attempts": 1
+        },
+        {
+          "phase": "discovery",
+          "status": "skipped",
+          "elapsedMs": 0,
+          "costUsd": null
+        },
+        {
+          "phase": "init",
+          "status": "completed",
+          "elapsedMs": 18758,
+          "costUsd": null,
+          "executions": 1,
+          "exitCode": 0,
+          "attempts": 1
+        },
+        {
+          "phase": "requirements",
+          "status": "completed",
+          "elapsedMs": 67333,
+          "costUsd": null,
+          "executions": 1,
+          "exitCode": 0,
+          "attempts": 1
+        },
+        {
+          "phase": "validate-gap",
+          "status": "completed",
+          "elapsedMs": 104510,
+          "costUsd": null,
+          "executions": 1,
+          "exitCode": 0
+        },
+        {
+          "phase": "design",
+          "status": "completed",
+          "elapsedMs": 273642,
+          "costUsd": null,
+          "executions": 1,
+          "exitCode": 0,
+          "attempts": 1
+        },
+        {
+          "phase": "validate-design",
+          "status": "completed",
+          "elapsedMs": 102037,
+          "costUsd": null,
+          "executions": 1,
+          "exitCode": 0
+        },
+        {
+          "phase": "tasks",
+          "status": "completed",
+          "elapsedMs": 170858,
+          "costUsd": null,
+          "executions": 1,
+          "exitCode": 0,
+          "attempts": 1
+        },
+        {
+          "phase": "impl",
+          "status": "completed",
+          "elapsedMs": 1928617,
+          "costUsd": null,
+          "executions": 1,
+          "exitCode": 0
+        },
+        {
+          "phase": "validate-impl",
+          "status": "completed",
+          "elapsedMs": 119162,
+          "costUsd": null,
+          "executions": 1,
+          "exitCode": 0
+        }
+      ],
+      "totalElapsedMs": 2829886,
+      "totalCostUsd": 0,
+      "validateImpl": {
+        "gate": "GO",
+        "executions": 1,
+        "tests": {
+          "line": "Tests: PASS (`npm test`, exit 0, Node v24.15.0): 1658 passed, 0 failed, 0 skipped",
+          "result": "pass",
+          "skipped": 0
+        }
+      },
+      "implContinuations": 0
     }
   ],
-  "totalElapsedMs": 9343679,
+  "totalElapsedMs": 12173565,
   "totalCostUsd": 0,
   "failedSpecs": [
     {

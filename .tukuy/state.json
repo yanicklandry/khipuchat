@@ -1,27 +1,7 @@
 {
-  "specName": "sync-status-env-accounts",
-  "completedPhases": [
-    "steering",
-    "discovery",
-    "init",
-    "requirements",
-    "validate-gap",
-    "design",
-    "validate-design",
-    "tasks",
-    "impl"
-  ],
+  "specName": "zalo-uid-chat-names",
+  "completedPhases": [],
   "done": false,
-  "run": {
-    "runId": "mx8llb29dyiy",
-    "pid": 19803,
-    "startedAt": "2026-12-04T06:23:42.780Z",
-    "heartbeatAt": "2026-12-04T09:47:32.737Z",
-    "exit": null,
-    "spec": "sync-status-env-accounts",
-    "phase": "validate-impl",
-    "phaseStartedAt": "2026-12-04T09:47:32.737Z"
-  },
   "completedQueueSpecs": [
     "platform-abstraction",
     "imessage-sync",
@@ -43,8 +23,19 @@
     "image-support",
     "telegram-image-sync",
     "setup-wizard",
-    "facebook-messenger"
+    "facebook-messenger",
+    "sync-status-env-accounts"
   ],
+  "run": {
+    "runId": "mx8llb29dyiy",
+    "pid": 19803,
+    "startedAt": "2026-12-04T06:23:42.780Z",
+    "heartbeatAt": "2026-12-04T09:49:31.988Z",
+    "exit": null,
+    "spec": "zalo-uid-chat-names",
+    "phase": "steering",
+    "phaseStartedAt": "2026-12-04T09:49:31.988Z"
+  },
   "briefPath": ".kiro/brief.md",
   "checkpoints": {
     "setup-sync-stale-path": [
