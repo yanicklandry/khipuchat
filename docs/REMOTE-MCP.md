@@ -45,7 +45,7 @@ MCP_TOOLS_MUSE=search_messages,list_chats,get_chat_summary
 MCP_TOKEN_AGENT=<another 64-hex-character token>
 ```
 
-`MCP_TOOLS_<CLIENT>` is optional. When it is set, the client sees and can call only the listed tools (comma-separated). When it is absent, the client can use every tool. Available tool names:
+`MCP_TOOLS_<CLIENT>` is optional. When it is set, the client sees and can call only the listed tools (comma-separated). Empty entries, such as the one left by a trailing comma, are ignored. When the setting is absent, the client can use every tool. Available tool names:
 
 | Tool | Notes |
 |---|---|
@@ -65,7 +65,7 @@ Startup fails (exit status 1, with a message naming the setting) when:
 - no `MCP_TOKEN_<CLIENT>` is set,
 - a client name is invalid,
 - a token is shorter than 32 characters, or two clients share a token,
-- an `MCP_TOOLS_<CLIENT>` lists no tools, names an unknown tool, or has no matching `MCP_TOKEN_<CLIENT>`,
+- an `MCP_TOOLS_<CLIENT>` contains no tool name (empty, or only commas and spaces), names an unknown tool, or has no matching `MCP_TOKEN_<CLIENT>`,
 - `MCP_HTTP_PORT` is not an integer from 1 to 65535.
 
 The stdio setting `MCP_SECRET` is not used by the remote endpoint.

@@ -10,7 +10,7 @@
   - _Boundary: AllowlistParser, AllowlistValidator_
   - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6_
 
-- [ ] 2. State the allowlist rule in the remote MCP operator guide
+- [x] 2. State the allowlist rule in the remote MCP operator guide
   - Say that empty entries, such as a trailing comma, are ignored
   - Say that an allowlist with no tool name (empty, or only commas and spaces) stops startup
   - Done when the guide contains both statements and agrees with the behavior of task 1
