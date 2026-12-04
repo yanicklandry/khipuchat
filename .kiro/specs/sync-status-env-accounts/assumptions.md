@@ -257,3 +257,13 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Stale steering text after validation
+- Run: mx8llb29dyiy
+- Phase: impl
+- Question: Final validation found that .kiro/steering/structure.md no longer describes the status command fully and does not list src/db-readonly.ts. Update it in this run?
+- Decision: Left unchanged; it is outside the task boundaries and non-blocking. Flagged as a follow-up for a steering sync.
+- Alternatives: edit structure.md now
+- Impact: low
+- Reversible: yes
+- Status: assumed
