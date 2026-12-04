@@ -327,3 +327,13 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Commit locally, do not push
+- Run: mx8llb29dyiy
+- Phase: impl
+- Question: Stored preference says to push to master after each step, but this run only pre-approves the commit form. Push too?
+- Decision: Commit each approved task locally on master and do not push.
+- Alternatives: Push to origin master after each task
+- Impact: low
+- Reversible: yes
+- Status: assumed

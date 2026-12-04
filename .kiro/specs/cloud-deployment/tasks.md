@@ -9,7 +9,7 @@
 > Safety note for verification: never edit or overwrite the existing `.env`, `khipu.config.json`, or `khipuchat.db`, and never run a verification sync with real platform credentials or session strings (a Telegram session used from two places can be revoked). Container and compose verification runs from a scratch copy of the project with a throwaway env file and its own compose project name.
 
 - [ ] 1. Foundation: shared runtime configuration helpers
-- [ ] 1.1 Resolve the archive location from one setting
+- [x] 1.1 Resolve the archive location from one setting
   - Provide the single, side-effect-free resolver for the database file location with this order: explicit command argument, process setting, the same setting read from the project-root `.env` file (only that key; a missing or unreadable file means not set), otherwise the existing project-root default that does not depend on the working directory; relative values resolve against the working directory; the in-memory test path passes through
   - Refuse a location that is an existing directory with a typed error whose message names the path and asks for a file path; never create anything while resolving
   - Provide a separate step that creates a missing parent directory, a no-op for the in-memory path, for writers only
