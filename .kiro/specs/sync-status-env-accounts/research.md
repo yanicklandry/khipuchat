@@ -115,3 +115,95 @@ Add a read-only open and a newest-message query to `src/db.ts` next to `getPlatf
 ### Research Needed
 - Behaviour of a read-only open when the database or its directory is not writable and no `-shm` file exists (the temporary probe succeeded, but did not cover every permission combination).
 - Behaviour of a read-only open with `DB_KEY` set against an encrypted fixture.
+
+---
+
+# Design Phase Research (kiro-spec-design)
+
+## Summary
+- **Feature**: `sync-status-env-accounts`
+- **Discovery Scope**: Extension (light discovery). One CLI script, one new read-only database module, tests. No new dependency.
+- **Key Findings**:
+  - A read-only connection (`{ readonly: true, fileMustExist: true }`) of `better-sqlite3-multiple-ciphers` reads WAL archives, encrypted archives (with the right key) and refuses writes (`SQLITE_READONLY`). It never creates a file when the database is missing.
+  - A missing file and an unreadable file both fail with `SQLITE_CANTOPEN`, so "missing" must be decided by `fs.statSync` reporting `ENOENT` before the open.
+  - A WAL archive in a directory that is not writable, with no `-shm` file present, fails with `SQLITE_READONLY_DIRECTORY`. This is reported as an unreadable archive (Requirement 4.4), not as "never".
+  - dotenv 16.6.1 is quiet by default and never overrides keys already present. Its `processEnv` option is typed `{ [name: string]: string }`, which `NodeJS.ProcessEnv` does not satisfy without a cast, so the design reads the file and uses `dotenv.parse`, copying only keys absent from the target env (same precedence, typed test seam).
+
+## Skills and guidance consulted
+- `kiro-spec-design` rules: `design-principles.md` (boundary first, typed errors as discriminants, Mermaid label rules), `design-discovery-light.md` (extension discovery), `design-synthesis.md` (generalize, build vs adopt, simplify), `design-review-gate.md` (mechanical and judgment checks).
+- No UI, accessibility or web skill applies: the change is a terminal command with fixed text output.
+
+## Research Log
+
+### Read-only open probe (temporary databases, 2026-12-04)
+- **Context**: Open questions left by the gap analysis (non-writable directory, encrypted archive).
+- **Sources Consulted**: Local probe script against `better-sqlite3-multiple-ciphers` under Node 24.15.0, on throwaway databases in `/tmp` (deleted afterwards).
+- **Findings**:
+  - Non-writable directory, WAL database, no `-shm`: `SQLITE_READONLY_DIRECTORY` at first query.
+  - File mode `000`: `SQLITE_CANTOPEN`; `fs.statSync` still succeeds.
+  - Missing file with `fileMustExist`: `SQLITE_CANTOPEN`, nothing created.
+  - Encrypted database: right key reads; wrong key and no key both give `SQLITE_NOTADB` at first statement. `-shm` and `-wal` appear beside the file after a read-only open.
+  - Database with no tables: `SQLITE_ERROR` "no such table" at prepare time.
+  - Write through a read-only connection: `SQLITE_READONLY`.
+- **Implications**: Statements are prepared eagerly at open so every failure mode surfaces before any output. Error reasons are mapped from SQLite codes to fixed, value-free messages.
+
+### Router and working directory
+- **Context**: Requirement 1.1 reads `.env` from the run directory.
+- **Findings**: `src/khipu.ts` `spawnScript` spawns the status script with `stdio: 'inherit'` and no `cwd`, so the child inherits the user's working directory. `loadRegistry` already defaults to a relative `khipu.config.json`.
+- **Implications**: The script resolves `.env` and `khipu.config.json` against `process.cwd()`; the router stays unchanged.
+
+### Existing test coupling
+- **Context**: `tests/khipu-sync-status.test.ts` imports the module, which today runs `initDb` on the real archive at import time.
+- **Implications**: Moving the open inside the entrypoint removes the side effect. `printSyncStatus` changes signature, so its tests are rewritten against the new render function.
+
+## Architecture Pattern Evaluation
+
+| Option | Description | Strengths | Risks / Limitations | Notes |
+|--------|-------------|-----------|---------------------|-------|
+| A: all in script | dotenv, open, SQL in `khipu-sync-status.ts` | Fewest files | SQL outside the database layer | Rejected: steering keeps SQL in the db layer |
+| B: status service module | Separate data module plus thin script | Clean seam for future MCP or web | More structure than two queries need; exposure out of scope | Rejected (YAGNI) |
+| C: read-only module beside `db.ts` | New `src/db-readonly.ts` for open and two queries; script owns env, registry, formatting, errors | SQL stays in the db layer; `db.ts` (already over 200 lines) is untouched; no singleton coupling | Repeats the one-line key pragma rule of `initDb` | Selected (variant of the gap analysis Option C) |
+
+## Design Decisions
+
+### Decision: Read-only module as a sibling of `db.ts`
+- **Context**: Requirement 4 forbids `initDb`; the gap analysis suggested adding functions to `db.ts`.
+- **Alternatives Considered**:
+  1. Add functions to `db.ts` next to `getPlatformLastSyncedAt`.
+  2. New sibling module `src/db-readonly.ts`, like `src/db-migrations.ts`.
+- **Selected Approach**: Option 2. The module owns its own connection handle (no use of the `db.ts` singleton), applies `DB_KEY`, prepares two statements, and exposes a small reader.
+- **Rationale**: `db.ts` is already over the 200-line target and its API is built around a write-capable singleton. A separate handle keeps read-only use from leaking into that singleton.
+- **Trade-offs**: The key pragma rule (strip double quotes, `key="..."`) exists in two places. Recorded as a revalidation trigger.
+- **Follow-up**: If `initDb` changes cipher settings, update `db-readonly.ts` in the same change.
+
+### Decision: Freshness as a discriminated union
+- **Context**: Requirements 2.3 and 3.3 need the source of the time; the current lookup returns only `number | null`.
+- **Selected Approach**: `Freshness = recorded | newest_message | never`, resolved per account in the script from the reader.
+- **Rationale**: Generalizes the lookup without new behaviour; the renderer stays a pure function.
+
+### Decision: Collect, then print
+- **Context**: Gap analysis asked whether errors can leave a partial listing.
+- **Selected Approach**: Render all lines into an array before writing anything; on any error, write only one line to stderr and exit 1.
+- **Rationale**: Scripts never see a half listing followed by an error.
+
+### Decision: Label wording
+- **Selected Approach**: ` (newest message, no sync recorded)` appended after the time on the account line.
+
+### Decision: Sanitized errors
+- **Context**: Requirement 3.5 and gap finding 3.3 (JSON parser text can quote secrets).
+- **Selected Approach**: Fixed messages per error kind. Registry errors with a `kind` (missing variable, duplicate or empty name) carry only names and are passed through. JSON syntax errors print only "is not valid JSON". File system errors print only the error code. SQLite errors map to a fixed reason per code.
+
+### Synthesis outcomes
+- **Generalization**: Recorded time, newest message time and "never" are one concept (freshness with a source); one union covers 2.1 to 2.4 and 3.2, 3.3.
+- **Build vs adopt**: Adopt dotenv (already a dependency, same as the daemon) and the driver's native read-only mode. Nothing new to build beyond two queries.
+- **Simplification**: No status service, no new command or option, no change to `db.ts`, the router or the registry. A missing archive is modelled as a reader that returns no data, so the command has one code path.
+
+## Risks & Mitigations
+- Non-writable archive directory without `-shm` gives an error instead of a listing: acceptable under 4.4; the message names the reason so the user can fix permissions.
+- File permission tests behave differently when run as root: tests skip the `chmod` cases when `process.getuid()` is 0.
+- An unreadable `.env` is ignored like in the daemon (`sync all`), which could hide env-only accounts: parity with the reference command wins; noted in the ledger.
+- Recorded times can be older than the archive because the daemon never records them: out of scope, follow-up spec candidate.
+
+## References
+- dotenv 16.6.1 `lib/main.d.ts` (`path`, `processEnv`, `quiet`, `override` options) in `node_modules/dotenv`.
+- `better-sqlite3` API: `new Database(path, { readonly, fileMustExist })`.

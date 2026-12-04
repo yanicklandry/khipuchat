@@ -107,3 +107,83 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Requirements auto-approved
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: Requirements were not yet approved; proceed with design?
+- Decision: Auto-approved requirements in spec.json as the `-y` flag requests, and generated the design.
+- Alternatives: stop and wait for a human approval
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Where the read-only archive access lives
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: Add the read-only open and freshness queries to `src/db.ts` (gap analysis option C) or to a new module?
+- Decision: New sibling module `src/db-readonly.ts` with its own connection; `db.ts`, `initDb` and its singleton stay untouched. The one-line DB_KEY pragma rule is repeated and listed as a revalidation trigger.
+- Alternatives: add functions to `db.ts`; keep SQL inside the status script; a full status service module
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Fallback label wording
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: What exact text labels a newest-message time?
+- Decision: Append ` (newest message, no sync recorded)` after the time on the account line.
+- Alternatives: `(no sync recorded)`; `(from archive)`; a marker character such as `*`
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Error output and partial listings
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: How are errors reported, and may a listing be partly printed before an error?
+- Decision: Render every line before writing. On a config or archive error, write one sanitized line `khipu sync: <reason>` to stderr, nothing to stdout, and exit 1. Error texts are fixed per kind and never include parser, driver or setting values.
+- Alternatives: print accounts until the first failure; print the raw error message
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Non-writable archive directory
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: A read-only open of a WAL archive fails with SQLITE_READONLY_DIRECTORY when the directory is not writable and no -shm file exists. Error, or work around it?
+- Decision: Report it as an unreadable archive (Requirement 4.4) with a message naming the cause; no workaround.
+- Alternatives: retry with the `immutable` URI flag (unsafe during a sync); read a temporary copy of the archive
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Unreadable .env file
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: Requirement 1.6 covers a missing .env only. What if .env exists but cannot be read?
+- Decision: Treat it as absent, like `khipu sync all` (dotenv ignores read errors), so the two commands keep listing the same accounts.
+- Alternatives: fail with an error naming the file
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## How .env is applied
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: Use `dotenv.config({ processEnv })` or parse the file directly?
+- Decision: Read `<cwd>/.env` and use `dotenv.parse`, copying only keys the env does not already have, which matches dotenv's no-override default and avoids an unsafe type cast.
+- Alternatives: `dotenv.config()` on the real process.env with a cast for tests; `import 'dotenv/config'` at module top (loads the developer's .env into tests)
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## printSyncStatus export replaced
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: The freshness value needs its source; change `printSyncStatus` or replace it?
+- Decision: Replace it with a pure `renderSyncStatus` taking a `Freshness` lookup; only its own test file imports it, and that file is rewritten.
+- Alternatives: keep `printSyncStatus` as a wrapper for compatibility
+- Impact: low
+- Reversible: yes
+- Status: assumed
