@@ -2,6 +2,8 @@ import { spawn } from 'child_process'
 import * as path from 'path'
 import { PLATFORMS } from './sync-all'
 import { loadRegistry } from './account-registry'
+import { DeploymentConfigError } from './deployment'
+import { hostRefusal } from './platform-capabilities'
 import { formatSecretFileError, isSecretName, resolveSecretFiles } from './secret-files'
 import type { Platform } from './db'
 
@@ -18,6 +20,8 @@ export interface CommandResolution {
 export interface ResolveDeps {
   /** Configured account names for a platform; defaults to a loadRegistry-backed impl. */
   listAccounts(platform: string): readonly string[]
+  /** Why this host cannot run the platform, or null; reported instead of an unknown account. */
+  hostRefusal?(platform: Platform): string | null
 }
 
 // ── Constants ──────────────────────────────────────────────────────────────────
@@ -234,9 +238,11 @@ export function resolveCommand(argv: readonly string[], deps?: ResolveDeps): Com
 
       const configuredAccounts = deps?.listAccounts(platform) ?? []
       if (!configuredAccounts.includes(account)) {
+        // An unsupported host is why no account can work here, so it is the error to report.
+        const refusal = deps?.hostRefusal?.(platform as Platform)
         return {
           kind: 'error',
-          message: `Account "${account}" is not configured for platform "${platform}"`,
+          message: refusal ?? `Account "${account}" is not configured for platform "${platform}"`,
           exitCode: 1,
         }
       }
@@ -346,6 +352,16 @@ function withoutConsumedFileSettings(env: NodeJS.ProcessEnv, resolved: NodeJS.Pr
   return childEnv
 }
 
+/** hostRefusal for the child's env; an unrecognized deployment setting is its own refusal. */
+function hostRefusalFor(platform: Platform, env: NodeJS.ProcessEnv): string | null {
+  try {
+    return hostRefusal(platform, { env })
+  } catch (err) {
+    if (!(err instanceof DeploymentConfigError)) throw err
+    return err.message
+  }
+}
+
 export function main(argv: readonly string[], env: NodeJS.ProcessEnv = process.env): Promise<number> {
   // Before anything reads credentials, the account check below included.
   const secrets = resolveSecretFiles(env)
@@ -357,6 +373,7 @@ export function main(argv: readonly string[], env: NodeJS.ProcessEnv = process.e
 
   const deps: ResolveDeps = {
     listAccounts: (platform) => loadRegistry(undefined, childEnv).listAccounts(platform as Platform),
+    hostRefusal: (platform) => hostRefusalFor(platform, childEnv),
   }
   const resolution = resolveCommand(argv, deps)
 

@@ -607,3 +607,72 @@ describe('main: secret files', () => {
     })
   }
 })
+
+// ── host refusal before the account check (cloud-deployment 5.6) ─────────────
+
+describe('main: sync <platform>@<account> on an unsupported host', () => {
+  let dir: string
+  let previousCwd: string
+
+  // Proves nothing can be launched before any test here reaches the router.
+  beforeAll(async () => {
+    capture.active = true
+    capture.spawns.length = 0
+    await spawnScript('/nonexistent-khipu-guard/guard.ts', [])
+    expect(capture.spawns).toHaveLength(1)
+    // An empty run directory, so the account check never reads the project's registry file.
+    previousCwd = process.cwd()
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'khipu-host-'))
+    process.chdir(dir)
+  }, 15_000)
+
+  afterAll(() => {
+    capture.active = false
+    if (previousCwd) process.chdir(previousCwd)
+    if (dir) fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  beforeEach(() => {
+    capture.spawns.length = 0
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  async function run(target: string, env: NodeJS.ProcessEnv) {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const exitCode = await main(['sync', target], env)
+    expect(capture.spawns).toEqual([])
+    return { exitCode, errors: error.mock.calls }
+  }
+
+  for (const [platform, account] of [['signal', 'default'], ['facebook', 'default'], ['whatsapp', 'other']]) {
+    it(`'khipu sync ${platform}@${account}' names the platform and the unmet requirement`, async () => {
+      const { exitCode, errors } = await run(`${platform}@${account}`, { KHIPU_DEPLOYMENT: 'server' })
+      expect(exitCode).toBe(1)
+      expect(errors).toEqual([[
+        `khipu sync ${platform}: ${platform} requires local-session, which this host does not provide (deployment: server)`,
+      ]])
+    })
+  }
+
+  const unchanged: [string, string, NodeJS.ProcessEnv][] = [
+    ['a local host', 'signal@default', {}],
+    ['a server host with the signal-cli backend', 'signal@other', { KHIPU_DEPLOYMENT: 'server', SIGNAL_BACKEND: 'cli' }],
+  ]
+
+  for (const [label, target, env] of unchanged) {
+    it(`keeps the account error on ${label}`, async () => {
+      const { exitCode, errors } = await run(target, env)
+      expect(exitCode).toBe(1)
+      expect(errors).toEqual([[`Account "${target.split('@')[1]}" is not configured for platform "signal"`]])
+    })
+  }
+
+  it('prints one line for an unrecognized KHIPU_DEPLOYMENT', async () => {
+    const { exitCode, errors } = await run('signal@default', { KHIPU_DEPLOYMENT: 'cloud' })
+    expect(exitCode).toBe(1)
+    expect(errors).toEqual([['KHIPU_DEPLOYMENT "cloud" is not recognized; use "local" or "server"']])
+  })
+})
