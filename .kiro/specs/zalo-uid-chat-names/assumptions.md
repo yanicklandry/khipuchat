@@ -217,3 +217,13 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## GO without a live Zalo check
+- Run: mx8llb29dyiy
+- Phase: validate-impl
+- Question: The live getUserInfo response shape cannot be proven by simulated tests. Should validation give GO, or wait for one real sync?
+- Decision: GO: every acceptance criterion is met against simulated responses, no test was skipped, and design.md leaves the real sync as a manual check for the archive owner. No live sync was run and the real archive was not read or changed.
+- Alternatives: report MANUAL_VERIFY_REQUIRED; run a real sync against the owner's account
+- Impact: medium
+- Reversible: yes
+- Status: assumed
