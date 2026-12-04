@@ -54,7 +54,7 @@ All test runs use Node 24. Implementation tasks (1 to 4.1) must not touch the re
   - _Boundary: Adapter exit fix_
   - _Requirements: 7.2_
 
-- [ ] 2.7 Run the daemon under supervision
+- [x] 2.7 Run the daemon under supervision
   - Launch the daemon as the only child with the installer's Node and the tsx loader, sharing the log output, and apply the restart policy
   - Forward the first stop signal once, wait for the daemon to drain, never restart after a stop, and cancel a pending restart
   - Check the log size at start, on every interval and before ending; write the lifecycle and give-up lines
@@ -116,3 +116,4 @@ All test runs use Node 24. Implementation tasks (1 to 4.1) must not touch the re
 - 2.2: `archiveOversizedLog` keeps (does not delete) the archive when the log shrank or cannot be checked, and names its path in `error`; the installer must show that error text in full.
 - Tests: use `npm test` (single fork) for the full suite; a plain `npx vitest run` fails unrelated DB and spawn tests.
 - 2.5: the installer must decide the unload result from `waitUntilGone`, not from the `bootout` exit status (the runner's 30 s timeout is shorter than the 40 s stop timeout). `getJob()` returns `{pid:null}` (still loaded) for any failure other than "not found".
+- 2.7: supervisor Sync log lines the installer can match: `[sync-agent] cannot start daemon: <error>` (spawn failure) and `[sync-agent] daemon exited code <c> signal <s> after <n> s`. The final rotation runs before the give-up line, so the error above it may be in `khipuchat-sync.log.1` (mention in README).
