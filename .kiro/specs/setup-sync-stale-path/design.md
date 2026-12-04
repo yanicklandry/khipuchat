@@ -10,7 +10,7 @@
 
 ### Goals
 - The installed agent runs `src/watch.ts` with the Node 24 binary that ran the installer, from the project directory (1.1 to 1.4).
-- No install reports success unless the daemon is running a few seconds after registration (2.6, 2.7).
+- No install reports success unless the daemon has reported that it is polling and is still the same process a few seconds later (2.6, 2.7).
 - A permanent startup error stops after 5 attempts and says so in the Sync log (3.3, 3.4).
 - The Sync log never stays above 20 MB including rotated copies (5.1).
 - Re-running `khipu setup-sync` repairs the broken agent on any machine (6.1, 6.2).
@@ -41,6 +41,7 @@
 - Node 24 built-ins: `node:child_process`, `node:fs`, `node:zlib`, `node:stream`, `node:os`, `node:path`.
 - `tsx` from the project's `node_modules`, loaded with `node --import tsx`.
 - macOS system programs: `/bin/sh`, `/bin/launchctl`, `/bin/ps`, `/usr/bin/plutil` (tests only).
+- Two existing `src/watch.ts` log lines as the readiness signal, read by the installer from the Sync log: `polling every ` and `Watch daemon started with no active adapters.`
 - `src/watch.ts` as an opaque entrypoint started by path. The supervisor imports only `src/sync-agent/` modules and Node built-ins, nothing else from `src/`.
 - The Zalo and WhatsApp adapter edits may rely on the existing `runSyncEntrypoint` and `main().catch` exit handling in `src/sync-runner.ts`.
 
@@ -48,6 +49,7 @@
 - Changing the label `com.khipuchat.sync`, the log path `~/Library/Logs/khipuchat-sync.log`, the rotated path `khipuchat-sync.log.1`, or any limit in `SYNC_AGENT_LIMITS` (khipu-doctor reads these).
 - Changing the supervisor's Sync log message prefixes (`[sync-agent]`, the give-up line), which khipu-doctor may match.
 - Changing the daemon entrypoint, its working directory, or how it is launched.
+- Changing the `polling every ` or `no active adapters` lines in `src/watch.ts` (the installer's readiness signal).
 - Adopting the D9 shared plist helper (plist content must stay equivalent).
 - Changing adapter error behaviour in `src/platforms/zalo/sync.ts` or `src/platforms/whatsapp/sync.ts`.
 
@@ -165,9 +167,10 @@ sequenceDiagram
     I-)L: enable, bootstrap
     L-)S: start via sh guard
     S-)S: spawn daemon
+    I-)F: wait for readiness line, up to 60 s
     I-)I: wait 5 s
     I-)L: print job pid, ps children
-    alt daemon running
+    alt same daemon still running
         I--)U: report runtime, daemon, log, archive, repair notice
     else not running
         I--)U: failure, log path and tail, exit 1
@@ -222,7 +225,7 @@ launchd sends SIGTERM to the supervisor (the `sh` guard has `exec`ed into it, so
 | 2.3 | Refuse non-24 Node | Preflight | `wrong-node` | Install |
 | 2.4 | Refuse non-macOS | Preflight | `unsupported-os` | Install |
 | 2.5 | Refusal changes nothing, exit 1 | Installer | preflight before mutation, `refused` outcome | Install |
-| 2.6 | Daemon still running after a few seconds | Installer, Launchctl | `findDaemonChild` after 5 s | Install |
+| 2.6 | Daemon still running after a few seconds | Installer, Launchctl | readiness line, then same `findDaemonChild` pid 5 s later | Install |
 | 2.7 | Failure exit and where to read | Installer | `failed` outcome with `logPath` | Install |
 | 3.1 | Restart after 60 s crash | Restart policy | `decide` `restart` | Restart policy |
 | 3.2 | At least 10 s between attempts | Restart policy | `restartDelayMs` | Restart policy |
@@ -284,10 +287,11 @@ export interface SyncAgentLimits {
   readonly restartDelayMs: number           // 10_000: wait before every restart
   readonly maxConsecutiveStartupFailures: number // 5
   readonly exitTimeoutSeconds: number       // 40: launchd SIGTERM to SIGKILL
-  readonly logActiveLimitBytes: number      // 10 MiB: rotate the active log above this
-  readonly logTotalLimitBytes: number       // 20 MiB: active + rotated copy; archive threshold at install
+  readonly logActiveLimitBytes: number      // 10_000_000: rotate the active log above this
+  readonly logTotalLimitBytes: number       // 20_000_000: active + rotated copy; archive threshold at install
   readonly logCheckIntervalMs: number       // 60_000
-  readonly installCheckDelayMs: number      // 5_000
+  readonly readyTimeoutMs: number           // 60_000: longest wait for the daemon's readiness line
+  readonly installCheckDelayMs: number      // 5_000: stability window after readiness
   readonly unloadWaitTimeoutMs: number      // 45_000
 }
 
@@ -377,13 +381,14 @@ export function readProgramArguments(plistXml: string): readonly string[]
 export function findMissingTargets(
   programArguments: readonly string[],
   exists: (absolutePath: string) => boolean,
+  ignore: readonly string[],          // the log path: absent on a healthy install
 ): readonly string[]
 ```
 - Plist keys: `Label`; `ProgramArguments` = `[shellPath, '-c', GUARD_SCRIPT, 'khipuchat-sync', nodePath, tsxPackageDir, supervisorScript, logPath, daemonScript]`; `WorkingDirectory` = `projectRoot` (1.3); `RunAtLoad true` (1.4); `KeepAlive false` (3.3); `ExitTimeOut 40` (4.2); `StandardOutPath` and `StandardErrorPath` = `logPath` (5.4); `EnvironmentVariables.PATH` = `buildPathEnv(nodePath)`, which is the Node binary's directory followed by `/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`.
 - Every string value is XML-escaped (`&`, `<`, `>`, `"`, `'`).
 - `GUARD_SCRIPT` is a fixed POSIX `sh` text. It checks that `$1` (node), `$2` (tsx dir), `$3` (supervisor) and `$5` (daemon) exist. If one is missing it writes `<ISO time> [sync-agent] cannot start: <path> is missing. Fix it, then run: khipu setup-sync` to stderr and exits 0. Otherwise it runs `exec "$1" --import tsx "$3" "$4" "$5"`. Paths are passed as positional arguments, never interpolated into the script text.
 - `readProgramArguments` returns the unescaped `<string>` items of the `ProgramArguments` array, or an empty list when the plist cannot be read.
-- `findMissingTargets` returns the absolute-path arguments that do not exist. For the old plist this reports `src/sync.ts`; for a new plist it reports a removed Node binary or a moved project. It works for both formats because each path is its own argument.
+- `findMissingTargets` returns the absolute-path arguments that do not exist, skipping those in `ignore` (the installer passes the Sync log path, so a deleted log is not reported as a broken agent). For the old plist this reports `src/sync.ts`; for a new plist it reports a removed Node binary or a moved project. It works for both formats because each path is its own argument.
 
 #### Preflight (`src/sync-agent/preflight.ts`)
 
@@ -458,8 +463,8 @@ export function archiveOversizedLog(
   now: Date,
 ): Promise<ArchiveResult>
 ```
-- Rotation: when the active log exceeds `activeLimitBytes`, copy its last `activeLimitBytes` bytes, starting after the first newline in that range, to `rotatedLogPath` (replacing it), then truncate the active log to 0 bytes in place. The file keeps its path and launchd's append-mode descriptor keeps working (5.2, 5.3). Lines written between the copy and the truncate are lost; the window is one copy of at most 10 MiB.
-- Bound: after a rotation the rotated copy is at most 10 MiB and the active log restarts at 0, so the total stays at or below 20 MiB except for growth within one 60 s check interval (5.1).
+- Rotation: when the active log exceeds `activeLimitBytes`, copy its last `activeLimitBytes` bytes, starting after the first newline in that range, to `rotatedLogPath` (replacing it), then truncate the active log to 0 bytes in place. The file keeps its path and launchd's append-mode descriptor keeps working (5.2, 5.3). Lines written between the copy and the truncate are lost; the window is one copy of at most 10 MB.
+- Bound: after a rotation the rotated copy is at most 10 MB and the active log restarts at 0, so the total stays at or below 20 MB except for growth within one 60 s check interval (5.1).
 - Archive: when the log exceeds `totalLimitBytes`, stream it through gzip to `<logPath>.<YYYYMMDD-HHMMSS>.gz`, then stream the archive back through gunzip and compare the byte count with the original size. Only when they match is the log truncated to 0 bytes (5.5). On any error the partial archive is removed, the log is not touched, and `failed` is returned (5.6).
 - Neither function throws; errors are returned.
 
@@ -550,7 +555,7 @@ export const GIVE_UP_MESSAGE: string
 - State: `consecutiveStartupFailures`, `child` (handle or null), `startedAt`, `stopRequested`, a 60 s uptime timer and a 60 s log timer.
 - Signals: on the first SIGTERM, SIGINT or SIGHUP, set `stopRequested`, cancel any pending restart, send SIGTERM to the child once, and resolve `stopped` after the child exits; with no child, resolve at once (3.6, 4.1). Later signals are ignored by the supervisor.
 - Give-up: log `GIVE_UP_MESSAGE`, which reads "gave up after 5 consecutive startup failures (each run ended within 60 s). Fix the error shown above, then run: khipu setup-sync" (3.4).
-- Log timer: calls `rotateIfNeeded` every `logCheckIntervalMs`; a `failed` result is logged and retried at the next tick.
+- Log size checks: calls `rotateIfNeeded` once at start (before the first spawn), every `logCheckIntervalMs`, and once more before resolving `stopped` or `gave-up`. A run of 5 instant failures ends in about 40 s, before the first timer tick, so the timer alone would never check. A `failed` result is logged and retried at the next check.
 - Lifecycle lines: `started daemon pid <n>`, `daemon exited code <c> signal <s> after <seconds> s`, `restarting in 10 s`, `stop requested`, `stopped`.
 - Invariant: at most one child exists at any time; the supervisor never exits while its child is alive except when launchd kills it.
 
@@ -591,6 +596,8 @@ export interface InstallDeps {
   readonly facts: () => PreflightFacts
   readonly launchctl: LaunchctlClient
   readonly readFile: (path: string) => string | null
+  readonly logSize: () => number                    // 0 when there is no log
+  readonly readLogFrom: (offset: number) => string  // reads from 0 when the log is now shorter than offset
   readonly writeFileAtomic: (path: string, content: string, mode: number) => void
   readonly ensureDir: (path: string) => void
   readonly archiveLog: (logPath: string, totalLimitBytes: number, now: Date) => Promise<ArchiveResult>
@@ -607,8 +614,8 @@ Steps, in order:
 3. If `getJob()` finds the job, `bootout()` and `waitUntilGone(45 s)`; still present returns `failed` at `stop-old-agent` (1.5, 6.1).
 4. `archiveLog`; `failed` returns `failed` at `archive-log` with the log unchanged and the previous agent left stopped; its plist is still on disk, so it starts again at the next login (5.5, 5.6).
 5. `ensureDir` for `~/Library/LaunchAgents` and `~/Library/Logs`; `writeFileAtomic(plistPath, plist, 0o644)` writes a temporary file beside the target and renames it (launchd rejects group- or world-writable plists).
-6. `enable()` (clears a disabled override), then `bootstrap(plistPath)`; a non-zero status returns `failed` at `register` with launchctl's stderr (2.7).
-7. `sleep(5 s)`, then `getJob()` pid and `findDaemonPid`; no daemon returns `failed` at `post-check` with the log path and its last 20 lines (2.6, 2.7).
+6. Record `logSize()`, then `enable()` (clears a disabled override) and `bootstrap(plistPath)`; a non-zero status returns `failed` at `register` with launchctl's stderr (2.7).
+7. Poll `readLogFrom(recorded size)` every 500 ms for up to `readyTimeoutMs` until it holds `polling every ` or `Watch daemon started with no active adapters.`. A `[sync-agent] daemon exited` or `cannot start` line, or the timeout, returns `failed` at `post-check`. Once ready, read the daemon pid (`getJob()` pid, then `findDaemonPid`), `sleep(5 s)` and read it again; no daemon or a different pid returns `failed` at `post-check`. Every `post-check` failure carries the log path and its last 20 lines (2.6, 2.7). Process existence alone is not enough: the daemon rebuilds its full-text index synchronously before it loads accounts, which takes several seconds on a large archive.
 8. Return `installed` (1.6).
 
 `formatOutcome` prints, on success: the Node path and version, the daemon script, the plist path, the Sync log path with `tail -f`, the archive path when one was made, and "Found a broken sync agent (missing: <paths>); it was replaced." when `brokenTargets` is not empty. On refusal it prints each problem and "Nothing was changed." All non-success outcomes exit 1.
@@ -630,12 +637,13 @@ Replaces section "4. Install the sync daemon (macOS)" with:
 - Status check: `launchctl print gui/$(id -u)/com.khipuchat.sync`, `tail -f ~/Library/Logs/khipuchat-sync.log` (6.4).
 - Broken agent: symptoms (`ERR_MODULE_NOT_FOUND` for `src/sync.ts` repeated in the log, a very large log, `launchctl list` showing exit status 1 with no pid); fix: run `khipu setup-sync` (6.3).
 - Reinstall after a Node upgrade or after moving the project directory (6.3).
+- Without `khipu.config.json`, iMessage, WhatsApp and Zalo are always started. Under the agent, a WhatsApp account with no valid session starts a browser that waits for a QR scan, and a Zalo account with no saved session can open a QR image on screen on each poll cycle (read from code, not reproduced). Log in once with `khipu sync whatsapp` or `khipu sync zalo` before installing, or list only the wanted accounts in `khipu.config.json`.
 - iMessage under the agent needs Full Disk Access for the Node binary named in the report; variables set only in a shell profile do not reach the agent, so credentials belong in `.env` or `khipu.config.json`.
 
 #### Verification runbook (Requirement 7)
 Run on the maintainer's Mac after the code is merged; results go to `.kiro/specs/setup-sync-stale-path/verification.md`.
 1. Before: record the newest message time per platform (`khipu list messages --platform <p> --limit 1`, or a read-only SQL `MAX(timestamp)` grouped by platform) and the current log size.
-2. Run `khipu setup-sync` with Node 24; save its output, including the archive path for the 275 MB log (7.1).
+2. From the main checkout (the one holding `.env` and `khipuchat.db`, not a git worktree, because the agent is bound to that directory), check that no platform will prompt for a QR login unattended, then run `khipu setup-sync` with Node 24; save its output, including the archive path for the 275 MB log (7.1).
 3. Record a reinstall marker time, the supervisor pid (`launchctl print`) and the daemon pid (`ps`).
 4. After at least 10 minutes: the same two pids and no `started daemon` line after the first (7.2).
 5. Repeat step 1; at least one platform with recent activity and working credentials shows a newer message (7.3).
@@ -649,7 +657,7 @@ No database change. The feature owns three file artifacts:
 | Artifact | Path | Owner | Invariant |
 |----------|------|-------|-----------|
 | Agent plist | `~/Library/LaunchAgents/com.khipuchat.sync.plist` | Installer | Mode 0644, written atomically, all strings XML-escaped |
-| Sync log | `~/Library/Logs/khipuchat-sync.log` and `.log.1` | Supervisor (rotation), Installer (archive) | Total at or below 20 MiB after each check |
+| Sync log | `~/Library/Logs/khipuchat-sync.log` and `.log.1` | Supervisor (rotation), Installer (archive) | Total at or below 20 MB after each check |
 | Log archive | `~/Library/Logs/khipuchat-sync.log.<YYYYMMDD-HHMMSS>.gz` | Installer | Created only after a byte-count check; never deleted by khipuchat |
 
 Supervisor state is in memory only. Its failure count is lost when the supervisor exits, which is intended: the next login or install starts with a count of 0 (3.3).
@@ -668,7 +676,7 @@ Supervisor state is in memory only. Its failure count is lost when the superviso
 | Old job still loaded after 45 s | Failure at stop-old-agent, exit 1 | 1.5 |
 | Archive or verify fails | Partial archive removed, log untouched, failure at archive-log, exit 1 | 5.6 |
 | `bootstrap` non-zero | Failure at register with launchctl stderr and log path, exit 1 | 2.7 |
-| No daemon child after 5 s | Failure at post-check, log path and last 20 lines, exit 1 | 2.6, 2.7 |
+| No readiness line within 60 s, daemon exit before it, or daemon pid lost or changed 5 s after it | Failure at post-check, log path and last 20 lines, exit 1 | 2.6, 2.7 |
 | Daemon run under 60 s, 5 times in a row | Give-up line in the log, supervisor exits 0, no restart | 3.3, 3.4 |
 | Platform error during a cycle | Logged by `pollCycle`, daemon continues | adjacent expectation |
 
@@ -681,14 +689,14 @@ The Sync log is the only output. Lines written by the supervisor or the guard st
 - `restart-policy`: 4 short runs then a long run resets the count and restarts (3.1, 3.5); 5 short runs give up and the fifth returns `give-up` (3.3); every restart has `delayMs` 10 000 (3.2); `stopRequested` returns `stop` without counting (3.6); `spawn-failed` counts as a startup failure.
 - `plist`: output for paths containing `&`, spaces and quotes is escaped and passes `plutil -lint` on macOS (skipped elsewhere); keys `RunAtLoad true`, `KeepAlive false`, `ExitTimeOut 40`, both log paths, `WorkingDirectory` equal to the project root, `PATH` starting with the Node directory (1.1 to 1.4, 4.2, 5.4); `readProgramArguments` on the old plist text from this Mac returns the `src/sync.ts` path and `findMissingTargets` reports it (6.2).
 - `GUARD_SCRIPT`, run with `/bin/sh`: a missing node path prints the `cannot start` line naming it and exits 0; with existing paths and a stub "node" script it execs the stub with `--import tsx <supervisor> <log> <daemon>`.
-- `preflight`: each problem kind with its message text naming the path or versions; non-macOS short-circuits; space check only when the log exceeds 20 MiB (2.1 to 2.4).
+- `preflight`: each problem kind with its message text naming the path or versions; non-macOS short-circuits; space check only when the log exceeds 20 MB (2.1 to 2.4).
 - `launchctl`: `parsePrintPid` on recorded `launchctl print` output with and without a pid; `findDaemonChild` picks the child of the supervisor whose command contains `watch.ts` and ignores a `khipu sync all` started elsewhere; `waitUntilGone` returns false at the timeout.
 - `settings`: the limit invariants (`2 * active <= total`, exit timeout at least 35 s).
 
 ### Integration Tests
-- `log-files` in a temp directory: a 12 MiB log rotates to a `.1` of at most 10 MiB that starts at a line boundary and ends with the newest line, the active file is 0 bytes and the same inode, and an append after rotation lands in the active file (5.1 to 5.3); a 25 MiB log is archived, gunzip of the archive equals the original, the log is empty (5.5); an unwritable directory returns `failed` and the log is byte-identical (5.6).
-- `supervisor` with real child processes and limits scaled to milliseconds: `exit-nonzero` fixture gives up after 5 spawns and logs the give-up line (3.3, 3.4); `run-forever` past the uptime threshold then killed externally is restarted and the count is reset (3.1, 3.5); SIGTERM emitted on the injected signals object reaches `exit-on-sigterm` once and the supervisor resolves `stopped` without a restart (3.6, 4.1); `slow-drain` receives one SIGTERM, a second supervisor signal is not forwarded, and the supervisor waits for its exit (4.3); stop during backoff resolves at once with no spawn.
-- `setup-sync` with a temp home, fake `LaunchctlClient` and injected facts: a refusal leaves an existing plist and log byte-identical and makes no launchctl call (2.5); the broken old plist is reported as replaced and bootout happens before bootstrap (6.1, 6.2); a job that never goes away fails at `stop-old-agent` with no bootstrap (1.5); a post-check with no daemon child returns `failed` with the log path (2.7); success output names Node path and version, daemon script and log path (1.6).
+- `log-files` in a temp directory: a 12 MB log rotates to a `.1` of at most 10 MB that starts at a line boundary and ends with the newest line, the active file is 0 bytes and the same inode, and an append after rotation lands in the active file (5.1 to 5.3); a 25 MB log is archived, gunzip of the archive equals the original, the log is empty (5.5); an unwritable directory returns `failed` and the log is byte-identical (5.6).
+- `supervisor` with real child processes and limits scaled to milliseconds: `exit-nonzero` fixture gives up after 5 spawns and logs the give-up line (3.3, 3.4); `run-forever` past the uptime threshold then killed externally is restarted and the count is reset (3.1, 3.5); SIGTERM emitted on the injected signals object reaches `exit-on-sigterm` once and the supervisor resolves `stopped` without a restart (3.6, 4.1); `slow-drain` receives one SIGTERM, a second supervisor signal is not forwarded, and the supervisor waits for its exit (4.3); stop during backoff resolves at once with no spawn; an oversized log is rotated at start and again before a give-up even when the timer never fires (5.1).
+- `setup-sync` with a temp home, fake `LaunchctlClient` and injected facts: a refusal leaves an existing plist and log byte-identical and makes no launchctl call (2.5); the broken old plist is reported as replaced and bootout happens before bootstrap (6.1, 6.2); a job that never goes away fails at `stop-old-agent` with no bootstrap (1.5); a post-check with no daemon child returns `failed` with the log path (2.7); a daemon that exits before its readiness line, or whose pid changes after it, returns `failed` (2.6); a readiness line from an earlier run (before the recorded offset) is ignored; success output names Node path and version, daemon script and log path (1.6).
 - Adapters: Zalo and WhatsApp client failures reject with the original error, write the platform-naming stderr text and never call `process.exit` (`tests/zalo.test.ts`, `tests/whatsapp.test.ts`); `pollCycle` with such an adapter logs the error and resolves.
 - Router: `khipu setup-sync --help` returns usage with exit 0 (`tests/khipu.test.ts`).
 

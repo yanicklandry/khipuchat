@@ -200,3 +200,22 @@ Option B, or B with a minimal shell guard if the design wants the restart limit 
 ## References
 - `man launchd.plist`, `man launchctl` (local macOS manual pages)
 - `.kiro/specs/phase5-cross-spec-decisions.md` decisions D1 and D9
+
+---
+
+# Design Validation
+
+Date: 2026-12-04. Decision: **GO**, with the fixes below applied to design.md.
+
+## Findings
+1. **Post-install check could pass during startup (2.6, 2.7).** `initDb` rebuilds the full-text index synchronously before accounts load. A read-only, temporary full-text build over 946,424 messages took 3.6 s on this Mac (an approximation of the real rebuild; tsx compile and imports come on top). A process check at 5 s could succeed before a later startup error. Fix: wait for the daemon's readiness line, then require the same pid 5 s later.
+2. **Log cap checked only by a 60 s timer (5.1).** Five instant failures end the supervisor in about 40 s, so no check ever ran. Fix: also check at start and before exit.
+3. **Unattended QR logins (6.3, 6.4, 7.4).** Without `khipu.config.json`, WhatsApp and Zalo are always started; `src/platforms/zalo/client.ts` runs `open` on the QR image. Read from code, not reproduced. Fix: document it and check it in the runbook; no code change.
+
+## Smaller fixes
+- Broken-agent detection ignores the log path argument, so a deleted log is not reported as a broken agent (6.2).
+- Log limits are decimal (10 MB and 20 MB), so the total cannot exceed the 20 MB in 5.1.
+- The runbook installs from the main checkout, not a git worktree.
+
+## Checked, no issue
+- `ps -A -o pid=,ppid=,command=` captured through a pipe does not truncate long command lines on this Mac.

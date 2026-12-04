@@ -238,3 +238,33 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Design validation outcome
+- Run: mx8llb29dyiy
+- Phase: validate-design
+- Question: The review found three gaps. Apply the fixes to design.md and give GO, or send the design back?
+- Decision: GO. Apply the fixes and smaller corrections directly to design.md, record the review in research.md, leave design approval in spec.json unchanged.
+- Alternatives: NO-GO and rerun design; report findings without editing
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Post-install readiness signal
+- Run: mx8llb29dyiy
+- Phase: validate-design
+- Question: A process check 5 s after registration can pass while the daemon is still starting. How should the installer confirm startup?
+- Decision: Wait up to 60 s for the daemon's existing "polling every" or "no active adapters" log line, then require the same daemon pid 5 s later. src/watch.ts stays unchanged.
+- Alternatives: lengthen the fixed delay; add an explicit ready message to watch.ts; keep the 5 s check
+- Impact: medium
+- Reversible: yes
+- Status: assumed
+
+## Unattended QR logins
+- Run: mx8llb29dyiy
+- Phase: validate-design
+- Question: Under the agent, WhatsApp or Zalo without a session can start a browser or open a QR image repeatedly. Should the code prevent that?
+- Decision: No code change. Document it in the README and check it in the verification runbook; credential handling stays out of scope.
+- Alternatives: skip platforms without a saved session in the daemon; have the installer warn about them
+- Impact: medium
+- Reversible: yes
+- Status: assumed
