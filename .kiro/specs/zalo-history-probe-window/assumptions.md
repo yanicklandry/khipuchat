@@ -187,3 +187,33 @@
 - Impact: high
 - Reversible: yes
 - Status: assumed
+
+## Design and tasks auto-approved
+- Run: mx8llb29dyiy
+- Phase: tasks
+- Question: Design is not yet approved in spec.json; may tasks be generated and approved?
+- Decision: Proceeded under the -y flag: approved requirements, design and tasks, and set ready_for_implementation to true. Task-graph sanity review ran independently (NEEDS_FIXES, repaired, then PASS).
+- Alternatives: stop until a human approves design and tasks
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Manual verification task marked blocked
+- Run: mx8llb29dyiy
+- Phase: tasks
+- Question: The task rules exclude user testing, but the design requires an unchecked manual verification task. How should it appear so autonomous implementation does not tick it?
+- Decision: Kept it as task 4 with a _Blocked:_ note, which kiro-impl skips. A person removes the note and records the results.
+- Alternatives: leave it out of tasks.md; list it unmarked and rely on its wording
+- Impact: medium
+- Reversible: yes
+- Status: assumed
+
+## README update inside an implementation task
+- Run: mx8llb29dyiy
+- Phase: tasks
+- Question: The task rules exclude documentation tasks, but the README text is in the approved scope. Where does it go?
+- Decision: Folded into task 3.2, so the README changes when the behaviour becomes real. Tasks run sequentially with no parallel markers, as each depends on the one before.
+- Alternatives: separate documentation task; update it with the message in task 1
+- Impact: low
+- Reversible: yes
+- Status: assumed
