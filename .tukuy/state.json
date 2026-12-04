@@ -8,18 +8,19 @@
     "validate-gap",
     "design",
     "validate-design",
-    "tasks"
+    "tasks",
+    "impl"
   ],
   "done": false,
   "run": {
     "runId": "mx8llb29dyiy",
     "pid": 19803,
     "startedAt": "2026-12-04T06:23:42.780Z",
-    "heartbeatAt": "2026-12-04T09:15:24.070Z",
+    "heartbeatAt": "2026-12-04T09:47:32.737Z",
     "exit": null,
     "spec": "sync-status-env-accounts",
-    "phase": "impl",
-    "phaseStartedAt": "2026-12-04T09:15:24.070Z"
+    "phase": "validate-impl",
+    "phaseStartedAt": "2026-12-04T09:47:32.737Z"
   },
   "completedQueueSpecs": [
     "platform-abstraction",

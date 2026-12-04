@@ -267,3 +267,13 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Final validation judgement calls
+- Run: mx8llb29dyiy
+- Phase: validate-impl
+- Question: Do the remaining observations (secrets grep hits, stale steering text, `DOTENV_CONFIG_PATH` honoured by the daemon but not by the status command) block a GO?
+- Decision: No. The grep hits are `FAKE` test fixtures, the steering text is already a recorded follow-up, and `DOTENV_CONFIG_PATH` is an edge case outside Requirement 1.1, which names the run directory's `.env`. No code changed.
+- Alternatives: NO-GO until the status command honours `DOTENV_CONFIG_PATH`; update steering in this phase
+- Impact: low
+- Reversible: yes
+- Status: assumed
