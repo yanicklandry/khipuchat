@@ -1,5 +1,6 @@
 import Database from 'better-sqlite3-multiple-ciphers'
 import { initDb, getDb, upsertChat, insertMessage, setLastSyncedAt, type Chat, type Message } from '../../db'
+import { exitIfHostUnsupported } from '../../platform-capabilities'
 import { resolveDbPathOrExit } from '../../db-path'
 import { runSyncEntrypoint } from '../../sync-runner'
 import { isIndexed } from '../../vec-db'
@@ -176,6 +177,7 @@ export const whatsappAdapter: PlatformAdapter = createWhatsAppAdapter('default',
 })
 
 async function main(): Promise<void> {
+  exitIfHostUnsupported('whatsapp')
   const db = initDb(resolveDbPathOrExit())
   await runSyncEntrypoint('whatsapp', createWhatsAppAdapter, db, process.argv)
 }

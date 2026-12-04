@@ -570,7 +570,7 @@ describe('store wait wiring (zalo-history-probe-window 3.2)', () => {
     const w = smallWorld({ probeError: notReady })
     const errors: string[] = []
     const io: CliIo = {
-      out: () => {}, err: (l) => errors.push(l), listAccounts: () => ['default'], fieldsFor: () => ({}), openArchive: () => {},
+      out: () => {}, err: (l) => errors.push(l), listAccounts: () => ['default'], fieldsFor: () => ({}), openArchive: () => {}, hostRefusal: () => null,
       runImport: (o) => runImport(makeDeps(w, uidFile).deps, o.account, o.configuredUid),
     }
     expect(await run([], io)).toBe(1)

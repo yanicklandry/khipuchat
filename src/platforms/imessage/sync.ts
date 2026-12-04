@@ -2,6 +2,7 @@ import Database from 'better-sqlite3-multiple-ciphers'
 import { join } from 'path'
 import { homedir } from 'os'
 import { initDb, getDb, upsertChat, insertMessage, setLastSyncedAt, type Chat, type Message } from '../../db'
+import { exitIfHostUnsupported } from '../../platform-capabilities'
 import { resolveDbPathOrExit } from '../../db-path'
 import { runPlatformSync } from '../../sync-runner'
 import { isIndexed } from '../../vec-db'
@@ -223,6 +224,7 @@ export const iMessageAdapter: PlatformAdapter = createIMessageAdapter('default',
 })
 
 async function main(): Promise<void> {
+  exitIfHostUnsupported('imessage')
   const db = initDb(resolveDbPathOrExit())
   await runPlatformSync(iMessageAdapter, db, process.argv)
 }

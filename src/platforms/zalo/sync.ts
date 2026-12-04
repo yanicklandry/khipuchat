@@ -8,6 +8,7 @@
  */
 import type Database from 'better-sqlite3-multiple-ciphers'
 import { initDb, upsertChat, insertMessage } from '../../db'
+import { exitIfHostUnsupported } from '../../platform-capabilities'
 import { resolveDbPathOrExit } from '../../db-path'
 import { runSyncEntrypoint } from '../../sync-runner'
 import { isIndexed } from '../../vec-db'
@@ -169,6 +170,7 @@ export const zaloAdapter: PlatformAdapter = createZaloAdapter('default', {
 })
 
 async function main(): Promise<void> {
+  exitIfHostUnsupported('zalo')
   const db = initDb(resolveDbPathOrExit())
   await runSyncEntrypoint('zalo', createZaloAdapter, db, process.argv)
 }

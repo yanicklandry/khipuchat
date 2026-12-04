@@ -9,6 +9,7 @@
 import Database from 'better-sqlite3-multiple-ciphers'
 import type { Chat, Message } from '../../db'
 import { initDb, upsertChat, insertMessage, getLastSyncedId } from '../../db'
+import { exitIfHostUnsupported } from '../../platform-capabilities'
 import { resolveDbPathOrExit } from '../../db-path'
 import { runSyncEntrypoint } from '../../sync-runner'
 import { isIndexed } from '../../vec-db'
@@ -169,6 +170,7 @@ export const facebookAdapter: PlatformAdapter = createFacebookAdapter('default',
 })
 
 async function main(): Promise<void> {
+  exitIfHostUnsupported('facebook')
   const db = initDb(resolveDbPathOrExit())
   await runSyncEntrypoint('facebook', createFacebookAdapter, db, process.argv)
 }

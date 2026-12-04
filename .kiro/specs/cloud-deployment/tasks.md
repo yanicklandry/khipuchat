@@ -67,7 +67,7 @@
   - The guard test passes, a spawned platform sync with the setting pointing at a directory exits 1, and the full test suite passes
   - _Requirements: 2.1, 2.2, 2.3_
 
-- [ ] 3. Platform capability gating
+- [x] 3. Platform capability gating
 - [x] 3.1 Classify platforms by host requirement and decide whether each may run
   - Move the Signal backend selector into a dependency-free module, re-exported from its current location, so the gate imports no platform adapter or serial-sync module
   - Define the requirement of every platform (iMessage needs macOS; WhatsApp, Zalo, Facebook Messenger need a desktop-local session; Telegram, Discord, Slack, Email need only network; Signal depends on the selected backend: signal-cli is network, Beeper is desktop-local session); the table is exhaustive over the platform union at compile time
@@ -95,7 +95,7 @@
   - _Boundary: SyncAllGate_
   - _Depends: 3.1_
 
-- [ ] 3.4 (P) Refuse one-shot syncs and the Zalo history import on unsupported hosts
+- [x] 3.4 (P) Refuse one-shot syncs and the Zalo history import on unsupported hosts
   - Each of the nine platform sync scripts checks the host requirement as the first step of its main routine, before the archive is opened or any client is built, so the `khipu` command (with or without an account) and the package scripts are all covered
   - The Zalo history import takes the host check through its injected input/output ports and exits 1 with the message before opening the archive
   - Spawned tests on a server profile show the iMessage and WhatsApp scripts exit 1 naming platform and requirement and that neither the archive nor its directory exists afterwards; an import test shows the archive is never opened when refused; existing import tests pass
@@ -257,3 +257,4 @@
 - 3.2: gatePlatform can return run while the registry has no account; keep the daemon accounts.length === 0 check and log one not-configured line there.
 - Never run the real src/watch.ts (current or HEAD) unstubbed for a check: on a Mac it starts WhatsApp/Zalo sessions. Spawn tests copy src and stub desktop adapters.
 - sync-all and platform scripts (except telegram, slack) do not load .env: KHIPU_DEPLOYMENT and SIGNAL_BACKEND set only in .env are not seen by their gate. Mention in the deployment guide (8.6).
+- Reviewer briefs must include the implementer's RED_PHASE_OUTPUT verbatim; do not ask reviewers to reproduce RED against HEAD sources (denied by the permission classifier).

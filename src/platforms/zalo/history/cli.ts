@@ -1,10 +1,12 @@
-// Entry for `khipu import zalo-history`: argument parsing, account resolution,
+// Entry for `khipu import zalo-history`: host check, argument parsing, account resolution,
 // the fidelity disclosure (6.3), operator error messages, and exit codes (7.4).
 // The real ports are wired only in main(); run() takes them injected for tests (8.5).
 // Stays above dotenv: LAUNCH_ENV must be captured before the run-directory .env is loaded.
 import { LAUNCH_ENV, resolveDbPathOrExit } from '../../../db-path'
 import 'dotenv/config'
 import { initDb } from '../../../db'
+import { DeploymentConfigError } from '../../../deployment'
+import { hostRefusal } from '../../../platform-capabilities'
 import { loadRegistry, type AccountRegistry } from '../../../account-registry'
 import { createAppControl } from './app-control'
 import { createCdpClient } from './cdp'
@@ -99,6 +101,8 @@ export interface CliIo {
   err(line: string): void
   listAccounts(): readonly string[]
   fieldsFor(account: string): Readonly<Record<string, string>>
+  /** Why this host cannot run the import, or null; checked before anything else. */
+  hostRefusal(): string | null
   /** Opens the archive; called only once the arguments and account are valid. */
   openArchive(): void
   runImport(opts: ImportOptions): Promise<Result<ImportSummary>>
@@ -126,6 +130,8 @@ function summaryLines(s: ImportSummary): string[] {
 }
 
 export async function run(argv: string[], io: CliIo): Promise<number> {
+  const refusal = io.hostRefusal()
+  if (refusal !== null) { io.err(refusal); return 1 }
   const args = parseArgs(argv)
   if ('error' in args) { io.err(`${args.error}\n\n${USAGE}`); return 1 }
   if (args.help) { io.out(USAGE); return 0 }
@@ -171,6 +177,16 @@ function realImport(opts: ImportOptions): Promise<Result<ImportSummary>> {
   return runImportImpl(deps, opts.account, opts.configuredUid)
 }
 
+/** The real host check; an unknown deployment profile refuses with its own message. */
+function zaloHostRefusal(): string | null {
+  try {
+    return hostRefusal('zalo')
+  } catch (err) {
+    if (!(err instanceof DeploymentConfigError)) throw err
+    return err.message
+  }
+}
+
 export async function main(argv: string[]): Promise<number> {
   // Loaded lazily so --help and argument errors work even with a broken khipu.config.json.
   let loaded: AccountRegistry | null = null
@@ -181,6 +197,7 @@ export async function main(argv: string[]): Promise<number> {
   process.on('SIGTERM', onSignal)
   return run(argv, {
     signal: controller.signal,
+    hostRefusal: zaloHostRefusal,
     openArchive: () => { initDb(resolveDbPathOrExit({ env: LAUNCH_ENV })) },
     out: (l) => console.log(l),
     err: (l) => console.error(l),

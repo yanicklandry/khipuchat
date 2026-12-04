@@ -109,6 +109,7 @@ function harness(result: Result<ImportSummary>, accounts: string[] = ['default']
     err: (l) => out.push(`err:${l}`),
     listAccounts: () => accounts,
     fieldsFor: () => fields,
+    hostRefusal: () => null,
     openArchive: () => { out.push('archive') },
     runImport: async (opts) => {
       calls.push(opts)
@@ -195,6 +196,17 @@ describe('run', () => {
     expect(h.out.join('\n')).toMatch(/Usage: khipu import zalo-history/)
     expect(h.calls).toEqual([])
     expect(h.out).not.toContain('archive')
+  })
+
+  it('an unsupported host exits 1 with the refusal, never opening the archive (5.9)', async () => {
+    const h = harness({ ok: true, value: SUMMARY })
+    const touched: string[] = []
+    h.io.hostRefusal = () => 'zalo requires local-session'
+    h.io.listAccounts = () => { touched.push('accounts'); return ['default'] }
+    expect(await run([], h.io)).toBe(1)
+    expect(h.out).toEqual(['err:zalo requires local-session'])
+    expect(h.calls).toEqual([])
+    expect(touched).toEqual([])
   })
 
   it('bad args or an unresolvable account exit 1 without importing', async () => {

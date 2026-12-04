@@ -207,11 +207,16 @@ const dotenvScripts = archiveScripts.filter(([, script]) =>
 
 /**
  * Nothing may reach a platform or a desktop app: in the project copy, syncing an
- * adapter and importing Zalo history do nothing.
+ * adapter and importing Zalo history do nothing. The host check always passes, so
+ * these path tests behave the same on every OS (see platform-entry-gate.test.ts).
  */
 function stubPlatformWork(): void {
   const stub = (file: string, lines: string[]) =>
     fs.writeFileSync(path.join(project, 'src', file), `${lines.join('\n')}\n`)
+  stub('platform-capabilities.ts', [
+    'export function exitIfHostUnsupported() {}',
+    'export function hostRefusal() { return null }',
+  ])
   stub('sync-runner.ts', [
     'export function parseSyncArgs() { return { force: false } }',
     "export function parseAccountArg(argv: string[]) { return argv.includes('--account') ? 'default' : null }",
