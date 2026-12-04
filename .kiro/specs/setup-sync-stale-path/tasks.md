@@ -9,7 +9,7 @@ All test runs use Node 24. Implementation tasks (1 to 4.1) must not touch the re
   - _Requirements: 1.2, 1.3, 3.2, 3.3, 4.2, 5.1_
 
 - [ ] 2. Core: agent building blocks
-- [ ] 2.1 (P) Decide restart, give-up or stop from daemon lifecycle events
+- [x] 2.1 (P) Decide restart, give-up or stop from daemon lifecycle events
   - A run shorter than 60 s or a failed launch counts as a startup failure; the fifth consecutive one gives up
   - A run of 60 s or more resets the count; every restart waits 10 s; a requested stop never counts
   - Observable: unit tests for each of these transitions pass with no timers or I/O involved
