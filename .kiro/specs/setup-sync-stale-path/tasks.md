@@ -25,7 +25,7 @@ All test runs use Node 24. Implementation tasks (1 to 4.1) must not touch the re
   - _Depends: 1_
   - _Requirements: 5.1, 5.2, 5.3, 5.5, 5.6_
 
-- [ ] 2.3 (P) Build the agent definition and inspect an existing one
+- [x] 2.3 (P) Build the agent definition and inspect an existing one
   - Start at load and login, never restarted by launchd, 40 s stop timeout, project root as working directory, both output streams to the Sync log, a PATH led by the Node directory, all values XML-escaped
   - The shell guard receives paths only as positional arguments, logs a "cannot start" line and exits 0 when a runtime file is missing, otherwise replaces itself with the supervisor
   - Read the program arguments of an old or new definition and list targets that no longer exist, ignoring the log path
