@@ -7,18 +7,19 @@
     "requirements",
     "validate-gap",
     "design",
-    "validate-design"
+    "validate-design",
+    "tasks"
   ],
   "done": false,
   "run": {
     "runId": "mx8llb29dyiy",
     "pid": 19803,
     "startedAt": "2026-12-04T06:23:42.780Z",
-    "heartbeatAt": "2026-12-04T15:05:24.498Z",
+    "heartbeatAt": "2026-12-04T15:09:26.217Z",
     "exit": null,
     "spec": "cloud-deployment",
-    "phase": "tasks",
-    "phaseStartedAt": "2026-12-04T15:05:24.498Z",
+    "phase": "impl",
+    "phaseStartedAt": "2026-12-04T15:09:26.217Z",
     "parked": true
   },
   "completedQueueSpecs": [
