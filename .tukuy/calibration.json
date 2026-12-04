@@ -4166,5 +4166,13 @@
     "actualDurationMs": 31377,
     "idleDurationMs": 0,
     "estimatedTokens": 50000
+  },
+  {
+    "phase": "init",
+    "timestamp": "2026-12-04T13:46:26.862Z",
+    "estimatedDurationMs": 32016.03846153846,
+    "actualDurationMs": 18179,
+    "idleDurationMs": 0,
+    "estimatedTokens": 40000
   }
 ]
