@@ -68,7 +68,7 @@
   - _Requirements: 1.1, 1.2, 3.4, 4.1, 4.3, 4.4, 5.1, 5.2_
 
 - [ ] 4. Validation
-- [ ] 4.1 Verify resolution end to end through full and incremental sync
+- [x] 4.1 Verify resolution end to end through full and incremental sync
   - A renamed chat keeps its id, account, message count and messages
   - A failed lookup is requested again on the next run and then renamed
   - With every lookup failing, all captured messages are stored and the run succeeds
