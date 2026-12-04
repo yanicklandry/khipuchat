@@ -117,3 +117,86 @@ Option B, or B with a minimal shell guard if the design wants the restart limit 
 - Whether a `disabled` override for the label can block loading.
 - Whether Puppeteer and the embedding model load correctly in the agent's minimal environment.
 - Whether the WhatsApp session is still valid, and how long a first cycle takes.
+
+---
+
+# Design Phase: Research & Design Decisions
+
+## Summary
+- **Feature**: `setup-sync-stale-path`
+- **Discovery Scope**: Extension (light discovery over the gap analysis above)
+- **Key Findings**:
+  - launchd cannot limit restarts or cap logs, so the agent's program is a Node supervisor; with `KeepAlive false` launchd never restarts anything itself, which bounds every failure mode, including a supervisor that cannot start.
+  - Adapter `process.exit(1)` calls in Zalo and WhatsApp end the whole daemon; turning them into thrown errors keeps one-shot exit codes (via `runSyncEntrypoint` and `main().catch`) and lets `pollCycle` contain them.
+  - `launchctl` plists must not be group- or world-writable (local `man launchctl`); `ExitTimeOut` is the SIGTERM-to-SIGKILL delay and the default is system-defined (local `man launchd.plist`); launchd kills the job's process group when the job dies.
+
+## Research Log
+
+### launchd semantics (local man pages, macOS on this Mac)
+- **Sources Consulted**: `man launchd.plist` (KeepAlive, ExitTimeOut, ThrottleInterval, AbandonProcessGroup), `man launchctl` (bootstrap, bootout, enable, load).
+- **Findings**: `KeepAlive` defaults to false (start on demand or at load only). `ExitTimeOut` value 0 means infinity and must not be used. `enable` clears a persistent disabled state that otherwise blocks loading. `load` is legacy; `bootstrap`/`bootout` are recommended. Per-user plists must be owned by the user and not group/world writable.
+- **Implications**: plist uses `KeepAlive false`, `RunAtLoad true`, `ExitTimeOut 40`; installer calls `enable` then `bootstrap`, writes the plist with mode 0644, and polls `launchctl print` after `bootout` instead of relying on when `bootout` returns.
+
+### Sync runner error flow
+- **Sources Consulted**: `src/sync-runner.ts` (`runSyncEntrypoint`, `runAllAccountsSync`), `src/watch.ts` (`pollCycle`), `tests/zalo.test.ts`.
+- **Findings**: per-account failures are collected and rethrown as one error; each platform `main()` turns it into exit 1. `tests/zalo.test.ts` currently asserts `process.exit(1)` on a client failure.
+- **Implications**: the adapter fix is a local change in two files plus test updates; no change to the runner.
+
+### Running TypeScript without the tsx CLI wrapper
+- **Sources Consulted**: gap analysis 3.2; `package.json` (`"type": "commonjs"`), `tsconfig.json` (`module: commonjs`).
+- **Findings**: Node 24 native type stripping would treat `.ts` files as CommonJS under an explicit `"type": "commonjs"`, so `import` syntax fails; `node --import tsx` works from the project root.
+- **Implications**: supervisor and daemon both run with `node --import tsx`; the `sh` guard checks `node_modules/tsx` exists so a missing loader is reported in the Sync log.
+
+### Skills consulted
+- `kiro-spec-design` rules: design-principles, design-discovery-light, design-synthesis, design-review-gate. No domain skill (web, UI, Cloudflare) applies to a launchd and Node process change.
+
+## Architecture Pattern Evaluation
+
+| Option | Description | Strengths | Risks / Limitations | Notes |
+|--------|-------------|-----------|---------------------|-------|
+| A: logic inside watch.ts | Daemon counts its own failures | One process | Cannot count failures when watch.ts never loads (the original bug) | Rejected |
+| B: Node supervisor, launchd KeepAlive | Supervisor restarts daemon, launchd restarts supervisor | Testable | A supervisor that cannot start loops forever | Rejected as is |
+| B': Node supervisor, launchd KeepAlive false, sh guard | launchd starts once per load/login; guard reports missing runtime files | Every failure bounded; testable; watch.ts untouched | Supervisor crash is final until login or reinstall | **Selected** |
+| C: shell supervisor | sh loop counts and rotates | Survives removed Node | Hard to test signal forwarding and rotation | Rejected |
+
+## Design Decisions
+
+### Decision: launchd starts once, supervisor owns restarts
+- **Context**: 3.1 to 3.6, and the original crash loop.
+- **Alternatives Considered**: options A, B, C above.
+- **Selected Approach**: `KeepAlive false`, `RunAtLoad true`; `/bin/sh` guard execs `node --import tsx supervisor.ts`; pure `decide()` function drives restarts.
+- **Rationale**: no configuration of launchd can loop; the policy is unit-testable without timers.
+- **Trade-offs**: a supervisor bug that crashes it stops background sync until the next login; mitigated by tests and a small supervisor.
+- **Follow-up**: confirm on the maintainer's Mac that the job shows the supervisor pid and the daemon as its child.
+
+### Decision: log rotation by tail copy and truncate
+- **Context**: 5.1 to 5.3; launchd holds the log open in append mode.
+- **Alternatives Considered**: rename and reopen (launchd keeps writing to the renamed file); newsyslog (needs admin rights); daemon-side rotation (misses guard and supervisor output).
+- **Selected Approach**: every 60 s, if the active log exceeds 10 MiB, copy its last 10 MiB from a line boundary to `.log.1`, then truncate the active log.
+- **Rationale**: works with any append-mode writer; total stays at or below 20 MiB.
+- **Trade-offs**: lines written during the copy can be lost; older content beyond 10 MiB is discarded (accepted in requirements).
+
+### Decision: oversized log archive at install
+- **Context**: 5.5, 5.6; 275 MB log on this Mac.
+- **Selected Approach**: after the old agent is gone, gzip to a timestamped `.gz`, verify by decompressed byte count, then truncate. A free-space precondition turns the likely failure into a refusal before any change.
+- **Trade-offs**: if archiving still fails, the old agent stays stopped (it restarts at next login) rather than being restarted into a possible crash loop.
+
+### Decision: post-install check by process tree
+- **Context**: 2.6; with a supervisor, "job loaded" does not prove the daemon runs.
+- **Selected Approach**: after 5 s, `launchctl print` gives the supervisor pid and `ps` must show a child whose command contains `src/watch.ts`.
+- **Trade-offs**: a daemon that fails after 5 s is not caught by the installer; the restart policy and the log cover it.
+
+### Synthesis outcomes
+- **Generalization**: install-time broken-agent detection and runtime guard both reduce to "every absolute path in ProgramArguments exists"; one `findMissingTargets` function serves 6.2 for old and new plists.
+- **Build vs adopt**: launchd adopted for login start and stop timeout; newsyslog and third-party supervisors (pm2) rejected (admin rights, new dependency); gzip from `node:zlib`. Plist builder stays local until the D9 helper exists.
+- **Simplification**: no persisted failure counter, no status file, no uninstall path, no change to `watch.ts`; missing-credential exits in other adapters left alone.
+
+## Risks & Mitigations
+- Full Disk Access attribution for iMessage under the agent is unverified: document granting it to the Node binary; report iMessage under 7.4 if it fails.
+- WhatsApp with an invalid session prints QR codes indefinitely: rotation bounds the log; reported under 7.4; credential fix out of scope.
+- Overlapping poll cycles in `watch.ts` may cause concurrent WhatsApp sessions: errors now stay in `pollCycle`; daemon stays up; follow-up belongs to message-events (D1) or a later spec.
+- `bootout` timing: installer polls `launchctl print` for up to 45 s rather than trusting the command's return.
+
+## References
+- `man launchd.plist`, `man launchctl` (local macOS manual pages)
+- `.kiro/specs/phase5-cross-spec-decisions.md` decisions D1 and D9

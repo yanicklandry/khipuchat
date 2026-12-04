@@ -138,3 +138,103 @@
 - Impact: medium
 - Reversible: yes
 - Status: assumed
+
+## Auto-approve requirements for design
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: Requirements are not approved; may design proceed?
+- Decision: Yes, the command was run with -y, so requirements are marked approved in spec.json.
+- Alternatives: Stop and wait for approval
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Agent architecture
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: Where should restart limits and log control live, and what does launchd run?
+- Decision: launchd runs a fixed /bin/sh guard that execs a Node supervisor (`node --import tsx src/sync-agent/supervisor.ts`); plist has KeepAlive false and RunAtLoad true, so only the supervisor restarts the daemon.
+- Alternatives: logic inside watch.ts; supervisor with launchd KeepAlive; pure shell supervisor
+- Impact: medium
+- Reversible: yes
+- Status: assumed
+
+## Log rotation scheme
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: How should the 20 MB cap be enforced?
+- Decision: Check every 60 s; above 10 MiB, copy the last 10 MiB (from a line boundary) to khipuchat-sync.log.1 and truncate the active log in place.
+- Alternatives: rename and reopen; newsyslog with admin rights; more rotated copies; rotation inside watch.ts
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Archive failure handling
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: If archiving the oversized log fails after the old agent is stopped, should the old agent be restarted?
+- Decision: No. Leave the log and the old plist file unchanged and the old agent stopped (it returns at next login); add a free-space precondition so the likely failure becomes a refusal before any change.
+- Alternatives: re-bootstrap the old agent; delete the log instead
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Adapter exit fix scope
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: Which adapter process.exit calls are changed?
+- Decision: Only the catch-all exits in Zalo runCapture and WhatsApp runBackfill/syncIncremental become rethrows; missing-credential exits in other adapters stay as they are.
+- Alternatives: change every adapter exit; change none and rely on restarts
+- Impact: medium
+- Reversible: yes
+- Status: assumed
+
+## Post-install daemon check
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: How does the installer confirm the daemon is running?
+- Decision: Wait 5 s, read the supervisor pid from launchctl print, and require a child process whose command contains src/watch.ts (via ps).
+- Alternatives: status file written by the supervisor; only check the launchd job
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Agent environment PATH
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: The launchd job gets a minimal PATH; should the plist set one?
+- Decision: Set PATH to the Node binary's directory plus /opt/homebrew/bin, /usr/local/bin and the system directories. Other shell-profile variables are documented as not reaching the agent.
+- Alternatives: leave the launchd default; copy the installer's full environment
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Extra installer details
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: Should the installer also add `khipu setup-sync --help`, create missing LaunchAgents/Logs directories and run `launchctl enable`?
+- Decision: Yes to all three; they are small and prevent confusing failures.
+- Alternatives: keep refusing when LaunchAgents is missing; no help text
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Overlapping poll cycles
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: Should watch.ts get a guard against overlapping poll cycles?
+- Decision: No; watch.ts stays unchanged in this spec. Recorded as a risk for the verification run.
+- Alternatives: add a per-adapter in-flight guard here
+- Impact: medium
+- Reversible: yes
+- Status: assumed
+
+## Requirement 7 verification method
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: How is the maintainer's Mac verification performed and recorded?
+- Decision: A manual runbook in design.md using existing commands; results written to verification.md in the spec folder. No new verification code.
+- Alternatives: a scripted verify command
+- Impact: low
+- Reversible: yes
+- Status: assumed
