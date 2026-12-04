@@ -73,7 +73,7 @@ All test runs use Node 24. Implementation tasks (1 to 4.1) must not touch the re
   - _Depends: 2.2, 2.3, 2.4, 2.5, 2.7_
   - _Requirements: 1.1, 1.5, 2.5, 2.7, 5.5, 5.6, 6.1, 6.2_
 
-- [ ] 3.2 Verify the started daemon, report the outcome and connect the command
+- [x] 3.2 Verify the started daemon, report the outcome and connect the command
   - Wait for the daemon's readiness line written after registration, then require the same daemon process 5 s later; otherwise fail with the log path and last lines
   - Report runtime, daemon script, definition, log, archive and repair notice, or the refusal reasons with "Nothing was changed."; exit 1 on any non-success
   - Connect the real system dependencies so `khipu setup-sync` runs this flow
@@ -117,3 +117,4 @@ All test runs use Node 24. Implementation tasks (1 to 4.1) must not touch the re
 - Tests: use `npm test` (single fork) for the full suite; a plain `npx vitest run` fails unrelated DB and spawn tests.
 - 2.5: the installer must decide the unload result from `waitUntilGone`, not from the `bootout` exit status (the runner's 30 s timeout is shorter than the 40 s stop timeout). `getJob()` returns `{pid:null}` (still loaded) for any failure other than "not found".
 - 2.7: supervisor Sync log lines the installer can match: `[sync-agent] cannot start daemon: <error>` (spawn failure) and `[sync-agent] daemon exited code <c> signal <s> after <n> s`. The final rotation runs before the give-up line, so the error above it may be in `khipuchat-sync.log.1` (mention in README).
+- 3.2: the match strings are `READY_MARKERS` and `FAILURE_MARKERS` in `src/setup-sync.ts` (not exported). A `post-check` failure leaves the new agent registered, so it may still be running; check the log and `launchctl print` before reinstalling. The archive database is 1.2 GB, so readiness may approach the 60 s limit.

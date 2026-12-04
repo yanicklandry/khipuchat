@@ -5,8 +5,17 @@ import os from 'node:os'
 import path from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { installSyncAgent, replaceAgent, writeFileAtomic, type InstallDeps } from '../src/setup-sync'
-import { createLaunchctlClient, type CommandResult } from '../src/sync-agent/launchctl'
+import {
+  createInstallDeps,
+  formatOutcome,
+  installSyncAgent,
+  replaceAgent,
+  runSetupSync,
+  writeFileAtomic,
+  type InstallDeps,
+  type InstallOutcome,
+} from '../src/setup-sync'
+import { createLaunchctlClient, type CommandResult, type CommandRunner } from '../src/sync-agent/launchctl'
 import { archiveOversizedLog } from '../src/sync-agent/log-files'
 import { buildPathEnv, buildSyncAgentPlist } from '../src/sync-agent/plist'
 import {
@@ -68,29 +77,69 @@ function currentPlist(): string {
   })
 }
 
+const SUPERVISOR_PID = 700
+const DAEMON_PID = 801
+const POLLING_LINE = '[slack/default] polling every 60000ms\n'
+
 interface ServiceOptions {
   readonly loaded?: boolean
   /** The old job stays loaded after bootout. */
   readonly stuck?: boolean
   readonly results?: Partial<Record<'bootout' | 'enable' | 'bootstrap', CommandResult>>
+  /** What the started agent writes to the Sync log as soon as it is registered. */
+  readonly onBootstrap?: () => void
+  /** The daemon seen by each process listing; the last one repeats. */
+  readonly daemonPids?: readonly (number | null)[]
 }
 
-/** The real launchctl client over a fake command runner. */
-function fakeService(events: string[], options: ServiceOptions = {}) {
+const OK: CommandResult = { status: 0, stdout: '', stderr: '' }
+
+/** A command runner standing in for launchctl and ps. */
+function fakeRunner(events: string[], options: ServiceOptions = {}): CommandRunner {
   let loaded = options.loaded ?? false
-  return createLaunchctlClient({
+  let listings = 0
+  const daemonPids = options.daemonPids ?? [DAEMON_PID]
+  return (file, args) => {
+    if (file === '/bin/ps') {
+      events.push('ps')
+      const pid = daemonPids[Math.min(listings++, daemonPids.length - 1)]
+      const line = `${pid} ${SUPERVISOR_PID} ${paths.nodePath} --import tsx ${paths.daemonScript}\n`
+      return { ...OK, stdout: pid === null ? '' : line }
+    }
+    const command = args[0] as 'print' | 'bootout' | 'enable' | 'bootstrap'
+    events.push(command)
+    if (command === 'print') {
+      return loaded ? { ...OK, stdout: `\tpid = ${SUPERVISOR_PID}\n` } : { ...OK, status: 113 }
+    }
+    if (command === 'bootout' && !options.stuck) loaded = false
+    const result = options.results?.[command] ?? OK
+    if (command === 'bootstrap' && result.status === 0) {
+      loaded = true
+      options.onBootstrap?.()
+    }
+    return result
+  }
+}
+
+/** The real launchctl client over the fake command runner. */
+function fakeService(events: string[], options: ServiceOptions = {}) {
+  return createLaunchctlClient({ uid: 501, label: SYNC_AGENT_LABEL, run: fakeRunner(events, options) })
+}
+
+/** The real dependencies, over the temporary home and a fake command runner. */
+function realDeps(run: CommandRunner): InstallDeps {
+  return createInstallDeps({
+    projectRoot: paths.projectRoot,
+    homeDir: path.join(root, 'home'),
+    nodePath: paths.nodePath,
     uid: 501,
-    label: SYNC_AGENT_LABEL,
-    run: (_file, args) => {
-      const command = args[0] as 'print' | 'bootout' | 'enable' | 'bootstrap'
-      events.push(command)
-      if (command === 'print') {
-        return loaded ? { status: 0, stdout: '', stderr: '' } : { status: 113, stdout: '', stderr: '' }
-      }
-      if (command === 'bootout' && !options.stuck) loaded = false
-      return options.results?.[command] ?? { status: 0, stdout: '', stderr: '' }
-    },
+    run,
   })
+}
+
+function appendLog(text: string): void {
+  fs.mkdirSync(path.dirname(paths.logPath), { recursive: true })
+  fs.appendFileSync(paths.logPath, text)
 }
 
 function setup(service: ServiceOptions = {}, overrides: Partial<InstallDeps> = {}) {
@@ -108,8 +157,8 @@ function setup(service: ServiceOptions = {}, overrides: Partial<InstallDeps> = {
     }),
     launchctl: fakeService(events, service),
     readFile: (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null),
-    logSize: () => fs.statSync(paths.logPath, { throwIfNoEntry: false })?.size ?? 0,
-    readLogFrom: () => '',
+    logSize: realDeps(() => OK).logSize,
+    readLogFrom: realDeps(() => OK).readLogFrom,
     writeFileAtomic: (file, content, mode) => {
       events.push('write-plist')
       writeFileAtomic(file, content, mode)
@@ -132,7 +181,7 @@ function setup(service: ServiceOptions = {}, overrides: Partial<InstallDeps> = {
 
 /** The calls that change something, without the read-only job lookups. */
 function changes(events: readonly string[]): string[] {
-  return events.filter((event) => event !== 'print')
+  return events.filter((event) => event !== 'print' && event !== 'ps')
 }
 
 describe('refusal', () => {
@@ -360,14 +409,307 @@ describe('failing stages', () => {
   })
 })
 
-describe('installSyncAgent after registration', () => {
-  it('registers but never reports installed while the daemon is unverified', async () => {
-    const { deps, events } = setup()
+function failedPostCheck(outcome: InstallOutcome) {
+  expect(outcome).toMatchObject({ kind: 'failed', stage: 'post-check', logPath: paths.logPath })
+  expect(formatOutcome(outcome, paths).exitCode).toBe(1)
+  return outcome as Extract<InstallOutcome, { kind: 'failed' }>
+}
+
+function total(sleeps: readonly number[]): number {
+  return sleeps.reduce((sum, ms) => sum + ms, 0)
+}
+
+describe('verifying the started daemon', () => {
+  it('reports installed when the same daemon is still running 5 s after its readiness line', async () => {
+    const { deps, events, sleeps } = setup({ onBootstrap: () => appendLog(POLLING_LINE) })
 
     const outcome = await installSyncAgent(deps)
 
-    expect(changes(events)).toEqual(['archive', 'write-plist', 'enable', 'bootstrap'])
-    expect(outcome).toMatchObject({ kind: 'failed', stage: 'post-check', logPath: paths.logPath })
+    expect(outcome).toEqual({
+      kind: 'installed',
+      report: {
+        nodePath: paths.nodePath,
+        nodeVersion: '24.15.0',
+        daemonScript: paths.daemonScript,
+        logPath: paths.logPath,
+        plistPath: paths.plistPath,
+        daemonPid: DAEMON_PID,
+        replacedBrokenAgent: false,
+        brokenTargets: [],
+        archivedLogPath: null,
+      },
+    })
+    expect(sleeps).toEqual([limits.installCheckDelayMs])
+    expect(events.filter((event) => event === 'ps')).toHaveLength(2)
+
+    const { lines, exitCode } = formatOutcome(outcome, paths)
+    const text = lines.join('\n')
+    expect(exitCode).toBe(0)
+    for (const expected of [
+      paths.nodePath,
+      '24.15.0',
+      paths.daemonScript,
+      paths.plistPath,
+      `tail -f ${paths.logPath}`,
+    ]) {
+      expect(text).toContain(expected)
+    }
+    expect(text).not.toContain('broken')
+    expect(text).not.toContain('archive')
+  })
+
+  it('reports the replaced broken agent and the log archive', async () => {
+    writeFile(paths.plistPath, oldPlist())
+    writeFile(paths.logPath, OVERSIZED_LOG)
+    const { deps } = setup({ loaded: true, onBootstrap: () => appendLog(POLLING_LINE) })
+    const missing = path.join(paths.projectRoot, 'src', 'sync.ts')
+    const archivePath = `${paths.logPath}.20261204-102030.gz`
+
+    const outcome = await installSyncAgent(deps)
+
+    expect(outcome).toMatchObject({
+      kind: 'installed',
+      report: { replacedBrokenAgent: true, brokenTargets: [missing], archivedLogPath: archivePath },
+    })
+    const { lines } = formatOutcome(outcome, paths)
+    expect(lines).toContain(`Found a broken sync agent (missing: ${missing}); it was replaced.`)
+    expect(lines.join('\n')).toContain(archivePath)
+  })
+
+  it('waits for a readiness line that arrives later, including from a daemon with no adapters', async () => {
+    const { deps, sleeps } = setup()
+    const sleep = async (ms: number): Promise<void> => {
+      sleeps.push(ms)
+      if (sleeps.length === 3) appendLog('Watch daemon started with no active adapters.\n')
+    }
+
+    const outcome = await installSyncAgent({ ...deps, sleep })
+
+    expect(outcome.kind).toBe('installed')
+    expect(sleeps).toEqual([500, 500, 500, limits.installCheckDelayMs])
+  })
+
+  it('records the log size before registering, so a readiness line written at once is seen', async () => {
+    writeFile(paths.logPath, 'earlier run\n')
+    const first = setup({ onBootstrap: () => appendLog(POLLING_LINE) })
+
+    expect(await replaceAgent(first.deps)).toMatchObject({ logOffset: 12 })
+
+    writeFile(paths.logPath, 'earlier run\n')
+    const second = setup({ onBootstrap: () => appendLog(POLLING_LINE) })
+
+    expect((await installSyncAgent(second.deps)).kind).toBe('installed')
+    expect(second.sleeps).toEqual([limits.installCheckDelayMs])
+  })
+
+  it('reads from the start when the supervisor rotated the log at startup', async () => {
+    writeFile(paths.logPath, 'x'.repeat(500))
+    const { deps } = setup({ onBootstrap: () => fs.writeFileSync(paths.logPath, POLLING_LINE) })
+
+    expect((await installSyncAgent(deps)).kind).toBe('installed')
+  })
+
+  it('ignores a readiness line from an earlier run and fails at the timeout', async () => {
+    writeFile(paths.logPath, POLLING_LINE)
+    const { deps, events, sleeps } = setup()
+
+    const failed = failedPostCheck(await installSyncAgent(deps))
+
+    expect(failed.message).toContain('60 s')
+    expect(failed.logTail).toEqual([POLLING_LINE.trimEnd()])
+    expect(total(sleeps)).toBe(limits.readyTimeoutMs)
+    expect(events).not.toContain('ps')
+  })
+
+  it.each([
+    '2026-12-04T10:20:31.000Z [sync-agent] daemon exited code 1 signal null after 0 s',
+    '2026-12-04T10:20:31.000Z [sync-agent] cannot start daemon: spawn node ENOENT',
+    '2026-12-04T10:20:31Z [sync-agent] cannot start: /gone/node is missing. Fix it, then run: khipu setup-sync',
+  ])('fails at once on the supervisor line "%s"', async (line) => {
+    const { deps, events, sleeps } = setup({ onBootstrap: () => appendLog(`${line}\n${POLLING_LINE}`) })
+
+    const failed = failedPostCheck(await installSyncAgent(deps))
+
+    expect(failed.message).toContain(line)
+    expect(failed.logTail).toContain(line)
+    expect(sleeps).toEqual([])
+    expect(events).not.toContain('ps')
+  })
+
+  it.each([
+    ['no daemon is running after the readiness line', [null], 'not running'],
+    ['the daemon is gone 5 s later', [DAEMON_PID, null], 'stopped'],
+    ['the daemon process changed 5 s later', [DAEMON_PID, 802], '802'],
+  ])('fails when %s', async (_name, daemonPids, expected) => {
+    const { deps } = setup({ daemonPids, onBootstrap: () => appendLog(POLLING_LINE) })
+
+    const failed = failedPostCheck(await installSyncAgent(deps))
+
+    expect(failed.message).toContain(expected)
+    expect(failed.logTail).toEqual([POLLING_LINE.trimEnd()])
+  })
+
+  it('fails when the job is no longer loaded', async () => {
+    const { deps } = setup({ onBootstrap: () => appendLog(POLLING_LINE) })
+    const launchctl = { ...deps.launchctl, getJob: () => null }
+
+    expect(failedPostCheck(await installSyncAgent({ ...deps, launchctl })).message).toContain('not running')
+  })
+
+  it('carries the last 20 lines without reading a large log from the start', async () => {
+    writeFile(paths.logPath, 'old line\n'.repeat(20_000))
+    const written = Array.from({ length: 30 }, (_, index) => `new line ${index}`)
+    const { deps } = setup(
+      { onBootstrap: () => appendLog(`${written.join('\n')}\n`) },
+      { limits: { ...limits, logTotalLimitBytes: 1_000_000 } },
+    )
+    const offsets: number[] = []
+    const readLogFrom = (offset: number): string => {
+      offsets.push(offset)
+      return deps.readLogFrom(offset)
+    }
+
+    const failed = failedPostCheck(await installSyncAgent({ ...deps, readLogFrom }))
+
+    expect(failed.logTail).toEqual(written.slice(10))
+    expect(Math.min(...offsets)).toBeGreaterThan(0)
+    const text = formatOutcome(failed, paths).lines.join('\n')
+    expect(text).toContain('post-check')
+    expect(text).toContain(paths.logPath)
+    expect(text).toContain(paths.rotatedLogPath)
+    expect(text).toContain('new line 29')
+  })
+
+  it('turns an error while checking into a failure at post-check', async () => {
+    const readLogFrom = (): string => {
+      throw new Error('EIO: read')
+    }
+    const { deps } = setup({}, { readLogFrom })
+
+    const failed = failedPostCheck(await installSyncAgent(deps))
+
+    expect(failed.message).toBe('EIO: read')
+    expect(failed.logTail).toEqual([])
+  })
+})
+
+describe('formatOutcome', () => {
+  it('lists every refusal reason and says nothing was changed', () => {
+    const { lines, exitCode } = formatOutcome(
+      {
+        kind: 'refused',
+        problems: [
+          { kind: 'wrong-node', found: '22.1.0', required: '24' },
+          { kind: 'missing-file', role: 'daemon-script', path: paths.daemonScript },
+        ],
+      },
+      paths,
+    )
+
+    expect(exitCode).toBe(1)
+    expect(lines.join('\n')).toContain('Node 24 is required (found: 22.1.0)')
+    expect(lines.join('\n')).toContain(`Missing daemon script: ${paths.daemonScript}`)
+    expect(lines.at(-1)).toBe('Nothing was changed.')
+  })
+
+  it('shows the whole archive error and what happened to the old agent', () => {
+    const message = `Could not archive the Sync log: the archive was kept at ${paths.logPath}.gz`
+
+    const { lines, exitCode } = formatOutcome(
+      { kind: 'failed', stage: 'archive-log', message, logPath: paths.logPath, logTail: [] },
+      paths,
+    )
+
+    const text = lines.join('\n')
+    expect(exitCode).toBe(1)
+    expect(text).toContain('archive-log')
+    expect(text).toContain(message)
+    expect(text).toContain('next login')
+    expect(text).toContain(`Sync log: ${paths.logPath}`)
+    expect(text).not.toContain('Nothing was changed.')
+  })
+})
+
+describe('real system dependencies', () => {
+  it('reports an absent log as null for preflight and 0 for its size, without throwing', () => {
+    const deps = realDeps(() => OK)
+
+    expect(deps.facts()).toMatchObject({
+      platform: process.platform,
+      nodeVersion: process.versions.node,
+      logSizeBytes: null,
+      freeBytesInLogDir: null,
+    })
+    expect(deps.logSize()).toBe(0)
+    expect(deps.readLogFrom(10)).toBe('')
+    expect(deps.readFile(deps.paths.plistPath)).toBeNull()
+    expect(deps.paths).toEqual(paths)
+    expect(deps.limits).toEqual(SYNC_AGENT_LIMITS)
+  })
+
+  it('reads the log size, free space and new log text', () => {
+    writeFile(paths.logPath, 'first\nsecond\n')
+    const deps = realDeps(() => OK)
+
+    expect(deps.facts().logSizeBytes).toBe(13)
+    expect(deps.facts().freeBytesInLogDir).toBeGreaterThan(0)
+    expect(deps.logSize()).toBe(13)
+    expect(deps.readLogFrom(6)).toBe('second\n')
+    expect(deps.readLogFrom(13)).toBe('')
+    expect(deps.readLogFrom(14)).toBe('first\nsecond\n')
+    expect(deps.readFile(paths.logPath)).toBe('first\nsecond\n')
+  })
+
+  it('installs through the real wiring with only the commands faked', async () => {
+    const calls: string[] = []
+    const run = fakeRunner([], { onBootstrap: () => appendLog(POLLING_LINE) })
+    const deps = realDeps((file, args) => {
+      calls.push([file, ...args].join(' '))
+      return run(file, args)
+    })
+    const facts = deps.facts
+    const output = { log: vi.fn(), error: vi.fn() }
+
+    const exitCode = await runSetupSync(
+      () => ({
+        ...deps,
+        facts: () => ({ ...facts(), platform: 'darwin', nodeVersion: '24.15.0' }),
+        limits: { ...deps.limits, installCheckDelayMs: 1 },
+      }),
+      output,
+    )
+
+    expect(exitCode).toBe(0)
+    expect(output.error).not.toHaveBeenCalled()
+    expect(output.log.mock.calls.flat().join('\n')).toContain(`tail -f ${paths.logPath}`)
+    expect(fs.readFileSync(paths.plistPath, 'utf8')).toBe(currentPlist())
+    expect(calls).toContain(`/bin/launchctl bootstrap gui/501 ${paths.plistPath}`)
+  })
+
+  it('prints a refusal to the error stream and exits 1', async () => {
+    const { deps } = setup()
+    const facts = deps.facts
+    const output = { log: vi.fn(), error: vi.fn() }
+
+    const exitCode = await runSetupSync(
+      () => ({ ...deps, facts: () => ({ ...facts(), platform: 'linux' }) }),
+      output,
+    )
+
+    expect(exitCode).toBe(1)
+    expect(output.log).not.toHaveBeenCalled()
+    expect(output.error).toHaveBeenLastCalledWith('Nothing was changed.')
+  })
+
+  it('exits 1 with the reason when anything rejects', async () => {
+    const output = { log: vi.fn(), error: vi.fn() }
+
+    const exitCode = await runSetupSync(() => {
+      throw new Error('no home directory')
+    }, output)
+
+    expect(exitCode).toBe(1)
+    expect(output.error.mock.calls.flat().join('\n')).toContain('no home directory')
   })
 })
 
