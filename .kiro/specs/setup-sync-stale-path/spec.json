@@ -1,12 +1,12 @@
 {
   "feature_name": "setup-sync-stale-path",
   "created_at": "2026-12-04T06:25:23Z",
-  "updated_at": "2026-12-04T06:25:23Z",
+  "updated_at": "2026-12-04T06:26:39Z",
   "language": "en",
-  "phase": "initialized",
+  "phase": "requirements-generated",
   "approvals": {
     "requirements": {
-      "generated": false,
+      "generated": true,
       "approved": false
     },
     "design": {
@@ -20,5 +20,3 @@
   },
   "ready_for_implementation": false
 }
-
-

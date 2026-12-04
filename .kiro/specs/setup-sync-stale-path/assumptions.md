@@ -18,3 +18,93 @@
 - Reversible: yes
 - Status: assumed
 
+
+## Restart policy limits
+- Run: mx8llb29dyiy
+- Phase: requirements
+- Question: What counts as a startup failure and when should retries stop?
+- Decision: A run shorter than 60 s is a startup failure; at least 10 s between attempts; give up after 5 consecutive failures until reinstall or next login. Longer runs that crash are restarted.
+- Alternatives: Never restart; retry forever with growing delay; different thresholds
+- Impact: medium
+- Reversible: yes
+- Status: assumed
+
+## Log size limit
+- Run: mx8llb29dyiy
+- Phase: requirements
+- Question: How large may the sync log grow?
+- Decision: 20 MB total including rotated copies, with overshoot corrected within 10 minutes; newest entries kept; older rotated content may be discarded.
+- Alternatives: 5 MB; 100 MB; time-based rotation; system log rotation requiring admin rights
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Existing 275 MB log
+- Run: mx8llb29dyiy
+- Phase: requirements
+- Question: May the existing oversized log be deleted or truncated?
+- Decision: No data is discarded: preserve it in a compressed archive beside the log, then start a fresh one. The archive is outside the 20 MB limit and the user may delete it. This also applies to any oversized log found at install.
+- Alternatives: Truncate or delete it; keep only the tail; leave it in place
+- Impact: medium
+- Reversible: yes
+- Status: assumed
+
+## Migration of broken installs
+- Run: mx8llb29dyiy
+- Phase: requirements
+- Question: Automatic migration or instruction for machines with the broken plist?
+- Decision: Re-running khipu setup-sync replaces it and says so; document the step. No automatic migration from other commands.
+- Alternatives: Auto-repair on next khipu command; separate migrate command
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Install-time checks
+- Run: mx8llb29dyiy
+- Phase: requirements
+- Question: What should the installer check beyond script existence?
+- Decision: Also refuse on missing launch programs, non-24 Node or non-macOS, and report success only after confirming the daemon is still running a few seconds after registration.
+- Alternatives: Script existence check only
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Stop grace period
+- Run: mx8llb29dyiy
+- Phase: requirements
+- Question: The daemon drains for up to 30 s but the macOS default force-kill is shorter. Require a longer grace?
+- Decision: Allow at least 35 s before forced termination.
+- Alternatives: Keep the system default; shorten the daemon drain
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Daemon incremental window
+- Run: mx8llb29dyiy
+- Phase: requirements
+- Question: Should this spec fix the daemon never advancing its last-sync time?
+- Decision: No. It stays with message-events (decision D1); this spec only gets the daemon running.
+- Alternatives: Include the fix here
+- Impact: medium
+- Reversible: yes
+- Status: assumed
+
+## Reinstall on this Mac
+- Run: mx8llb29dyiy
+- Phase: requirements
+- Question: Is replacing the installed agent on this Mac authorized, and what proves it syncs?
+- Decision: Yes, the brief asks for it. Proof: 10 minutes without restart, newer messages from at least one platform with activity and working credentials, other platform errors reported but not fixed here.
+- Alternatives: Require every platform to sync; leave reinstall to the user
+- Impact: medium
+- Reversible: yes
+- Status: assumed
+
+## Uninstall command
+- Run: mx8llb29dyiy
+- Phase: requirements
+- Question: Should an uninstall command be added?
+- Decision: No, not requested by the brief.
+- Alternatives: Add khipu setup-sync --uninstall
+- Impact: low
+- Reversible: yes
+- Status: assumed
