@@ -58,3 +58,13 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Fourth steering sync scope
+- Run: mx8llb29dyiy
+- Phase: steering
+- Question: Steering was synced three times earlier in this run; what should this pass cover?
+- Decision: Only the zalo-uid-chat-names changes: adapter client port and pure modules, best-effort enrichment and chat name rules in structure.md, the zca-js profile lookup in tech.md, and a roadmap status note. product.md unchanged. Edits left uncommitted for tukuy.
+- Alternatives: full re-analysis of the codebase; no changes
+- Impact: low
+- Reversible: yes
+- Status: assumed

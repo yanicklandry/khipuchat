@@ -25,7 +25,7 @@ Single Node.js process per role (MCP server, web server, sync scripts). All pers
 | `telegram` | Telegram MTProto client |
 | `whatsapp-web.js` | WhatsApp QR-code session client |
 | `imapflow` | IMAP email sync |
-| `zca-js` | Zalo personal QR-code session (live capture, recent-window backfill) |
+| `zca-js` | Zalo personal QR-code session (live capture, recent-window backfill, profile lookup to name uid-named DMs; the lookup response shape is unverified against a live account) |
 | `ollama` | Local LLM client for `khipu ask` (`src/ask.ts`) |
 | `tesseract.js` | Local OCR for image messages (singleton worker, never throws to caller) |
 | `@beeper/desktop-api` | Signal sync via Beeper Desktop local API (`http://localhost:23373`); requires `BEEPER_ACCESS_TOKEN`. Default Signal backend; still used for Facebook Messenger (no viable Beeper-free alternative — see `.kiro/specs/facebook-direct/`) |
@@ -133,4 +133,4 @@ npm test
 - **Media fields**: `messages` schema includes `media_file_path`, `media_url`, `media_width`, `media_height` columns (nullable) for image and media messages; added via migration using `columnExists` from `src/db-migrations.ts`.
 - **Multi-account**: `khipu.config.json` is the canonical account registry (optional). When absent, the system falls back to legacy single-account env-var resolution. The `account` column on messages/chats distinguishes accounts within a platform.
 
-_updated_at: 2026-12-04 (sync: Zalo and Ollama libraries, tool registry, .env loading, Docker/CI drift, planned compose service; sync agent supervision, adapter error rule, test conventions; read-only inspection commands)_
+_updated_at: 2026-12-04 (sync: Zalo and Ollama libraries, tool registry, .env loading, Docker/CI drift, planned compose service; sync agent supervision, adapter error rule, test conventions; read-only inspection commands; Zalo profile lookup)_

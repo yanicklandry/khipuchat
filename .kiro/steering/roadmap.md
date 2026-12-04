@@ -122,7 +122,7 @@ Found during a status review on 2026-12-04: the background sync agent had been c
 - [x] setup-sync-stale-path -- (P1, bug) `khipu setup-sync` installs a launchd agent that runs the deleted `src/sync.ts`; run `src/watch.ts`, check the script exists, stop endless restarts, cap the log, reinstall on this Mac. Dependencies: none. Status 2026-12-04: code implemented; task 4.2 (reinstall on this Mac) is blocked, so the old broken agent is still installed. See the spec's `tasks.md`.
 - [x] sync-status-env-accounts -- (P2, bug) `khipu sync-status` does not load `.env`, so env-configured accounts (Telegram, Slack) are missing and iMessage shows "never" despite archived data. Dependencies: none. Status 2026-12-04: implemented and validated.
 - [x] khipu-doctor -- (P2) `khipu doctor` health check: daemon really running, staleness per platform and account, log size, Node 24 ABI, missing credentials; non-zero exit on failure. Dependencies: setup-sync-stale-path, sync-status-env-accounts
-- [x] zalo-uid-chat-names -- (P3, bug) resolve the 26 Zalo chats still named by bare uid through zca-js user info in zalo-sync. Dependencies: none
+- [x] zalo-uid-chat-names -- (P3, bug) resolve the 26 Zalo chats still named by bare uid through zca-js user info in zalo-sync. Dependencies: none. Status 2026-12-04: implemented and validated; names are applied by the next Zalo syncs.
 - [x] zalo-history-probe-window -- (P3, bug) `khipu import zalo-history` gives up too early on the first launch after a Zalo PC update; longer or adaptive probe and an accurate message. Dependencies: none
 - [x] remote-mcp-followups -- (P3) GitHub issue #11: ignore empty allowlist entries, consolidate helpers duplicated between `src/remote-mcp/*` and `src/mcp.ts`. Dependencies: none
 
