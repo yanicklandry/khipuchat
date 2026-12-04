@@ -1,6 +1,6 @@
 # Implementation Plan
 
-- [ ] 1. Build the read-only archive reader
+- [x] 1. Build the read-only archive reader
   - Open the archive without writing, applying the optional encryption key by the same rule as the existing database setup; no schema, migration, index rebuild or extension loading
   - Answer, per platform and account, the recorded sync time and the newest archived message time
   - Treat only a nonexistent archive as missing (empty answers, nothing created); report every other failure as a typed error carrying one of the design's fixed, value-free reasons, detected at open time where possible
@@ -39,3 +39,7 @@
   - The script reads the project's local archive in both cases, so they require that archive to be absent, or readable without settings from the project's environment file
   - Done when the full test suite and type check pass under Node 24
   - _Requirements: 1.1, 3.4_
+
+## Implementation Notes
+- 1: `ArchiveReadError.message` is the reason text only; task 2.2 builds the full `khipu sync: cannot read the archive at <dbPath>: ...` line.
+- 1: until 2.2 removes it, the old `tests/khipu-sync-status.test.ts` import runs `initDb` on the real project archive; run probes in a temp copy without `.env` and `*.db`.

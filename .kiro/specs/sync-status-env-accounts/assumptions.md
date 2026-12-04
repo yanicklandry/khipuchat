@@ -247,3 +247,13 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Commit without push
+- Run: mx8llb29dyiy
+- Phase: impl
+- Question: A saved preference says to push to master after each step, while the run settings only enable commits. Push too?
+- Decision: Commit each approved task locally; do not push.
+- Alternatives: push master after each commit
+- Impact: low
+- Reversible: yes
+- Status: assumed
