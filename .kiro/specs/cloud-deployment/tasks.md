@@ -187,7 +187,7 @@
   - _Boundary: ContainerImage_
   - _Depends: 1.6, 7_
 
-- [ ] 8.2 Define the unattended compose stack
+- [x] 8.2 Define the unattended compose stack
   - Services for sync (daemon run directly), web, and ingress, sharing an anchor with the env file, automatic restart, bounded json-file logs (10 MB, 3 files), a data volume mounted as a directory, and a separate model cache volume at the path the models and OCR data are written to
   - Pin the container-fixed settings in each service's environment so the env file cannot override them (profile, archive location, media and OCR cache directories, and per service the listen host and port); sync gets a 45 s stop grace period; web and ingress publish only on host loopback; ingress is health-checked; no service needs a terminal
   - Optional `remote-mcp` profile service `mcp-http` running the remote MCP endpoint, published only on host loopback port 3335 and health-checked; a commented secrets example uses companion file settings; no signal-cli service
@@ -270,3 +270,4 @@
 - 8.5: a killed backup leaves `<out>.partial` (delete by hand); the --out parent directory must exist. 7: `khipu backup` runs src/backup.ts and must keep the caller's cwd (relative --out). 9: open hardening from the task 6 review: --out `<archive>-journal` is accepted and the file is later discarded by SQLite.
 - 8.5: `_FILE` settings written only in `.env` apply to backup and ingress, not to other khipu subcommands; the same `<NAME>_FILE` set both in the process env and the cwd `.env` makes backup/ingress report a false conflict; a broken secret setting makes every khipu command exit 1.
 - 8.2: `khipu web` has no SIGTERM handler (exits 143 on docker stop). 8.3: .dockerignore patterns carry a `**/` prefix, so test by substring or parsed pattern, not exact line. 8.5: `khipu setup-env` does not work in the image (scripts/ not copied).
+- 8.3: compose pins settings in YAML map form with merge keys (`<<: *khipu-env`); parse it accordingly. 8.5: upgrade with `docker compose up -d --build` (image tag khipuchat:local is reused otherwise), mention removing the orphaned db-data/hf-cache/media-data volumes, and secret files must be readable by uid 1000.
