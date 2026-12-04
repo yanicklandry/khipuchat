@@ -217,3 +217,23 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Throwing progress hook rejects the wait
+- Run: mx8llb29dyiy
+- Phase: impl
+- Question: The design does not say what happens if the progress hook throws inside a timer. How should it be handled?
+- Decision: The wait clears its timers and listener and rejects, like an unexpected error from the check.
+- Alternatives: swallow the error; let it become an uncaught exception
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Probe classification cases outside the design table
+- Run: mx8llb29dyiy
+- Phase: impl
+- Question: The table does not name the protocol pending note, a missing default export, or other attach causes such as connect. How should they read?
+- Decision: Note "protocol error: <message>"; "missing store functions: default export"; any other error is failed at once.
+- Alternatives: separate wording for a missing default export; keep other causes pending
+- Impact: low
+- Reversible: yes
+- Status: assumed

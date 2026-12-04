@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import { createStoreReader, CALL } from '../src/platforms/zalo/history/store-reader'
 import type { CdpSession } from '../src/platforms/zalo/history/cdp'
-import type { Result } from '../src/platforms/zalo/history/types'
+import { PROBE, PROBE_MARK, READ_FNS, STORE_WAIT, classifyProbe, formatStoreWait, type ProbeAnswer } from '../src/platforms/zalo/history/store-probe'
+import type { AttachCause, Result } from '../src/platforms/zalo/history/types'
+import { createWebpack4Page } from './fixtures/webpack4-page'
 
 type Answer = Result<unknown> | (() => Result<unknown>)
 
@@ -223,5 +225,152 @@ describe('read-only guarantee', () => {
     await r.probeStore(); await r.getMe(); await r.listConversations(); await r.getMessagePage('u', null, 5)
     const all = seen.join('\n')
     expect(all).not.toMatch(/fBUP|z0WU|decode|fetch\(|XMLHttpRequest|\.(delete|remove|update|insert|save|send|set|put|clear)\w*\(/i)
+  })
+})
+
+const answerOf = (page: ReturnType<typeof createWebpack4Page>) => JSON.parse(page.evaluate(PROBE)) as ProbeAnswer
+const NOT_BOOTED = { loader: false, loaded: false, missing: [] }
+const NOT_LOADED = { loader: true, loaded: false, missing: [] }
+const READY = { loader: true, loaded: true, missing: [] }
+
+describe('store check against a webpack 4 page', () => {
+  it('adds nothing while webpackJsonp does not exist', () => {
+    const page = createWebpack4Page()
+    expect(answerOf(page)).toEqual(NOT_BOOTED)
+    expect(page.jsonpLength()).toBeNull()
+  })
+
+  it('adds no entry to the plain pre-boot array, so boot replays nothing of ours', () => {
+    const page = createWebpack4Page()
+    page.loadChunk()
+    expect(answerOf(page)).toEqual(NOT_BOOTED)
+    expect(page.jsonpLength()).toBe(1)
+    page.boot()
+    expect(page.cachedModules()).toEqual([])
+  })
+
+  it('never caches the store module before the app loads it, and turns ready once the app has', () => {
+    const page = createWebpack4Page()
+    page.boot()
+    expect(answerOf(page)).toEqual(NOT_LOADED)
+    expect(page.cachedModules()).not.toContain('XS0u')
+
+    page.defineStore({ functions: READ_FNS })
+    expect(answerOf(page)).toEqual(NOT_LOADED)
+    expect(page.cachedModules()).not.toContain('XS0u')
+
+    page.appRequiresStore()
+    expect(answerOf(page)).toEqual(READY)
+  })
+
+  it('keeps working on repeated checks: one jsonp entry each, one cached helper, no window property', () => {
+    const page = createWebpack4Page()
+    page.boot()
+    page.defineStore({ functions: READ_FNS })
+    page.appRequiresStore()
+    const entries = page.jsonpLength()!
+    const keys = page.windowKeys()
+    for (let i = 0; i < 3; i++) expect(answerOf(page)).toEqual(READY)
+    expect(page.jsonpLength()).toBe(entries + 3)
+    expect(page.cachedModules().sort()).toEqual(['XS0u', 'khipu-require'])
+    expect(page.windowKeys()).toEqual(keys)
+  })
+
+  it('stays pending when the app\'s own require of the store failed (cache entry never marked loaded)', () => {
+    const page = createWebpack4Page()
+    page.boot()
+    expect(() => page.appRequiresStore()).toThrow()
+    expect(page.cachedModules()).toContain('XS0u')
+    expect(answerOf(page)).toEqual(NOT_LOADED)
+  })
+
+  it('names the read functions and the default export an app-loaded store lacks', () => {
+    const partial = createWebpack4Page()
+    partial.boot()
+    partial.defineStore({ functions: ['getUserId', 'getMe'] })
+    partial.appRequiresStore()
+    expect(answerOf(partial)).toEqual({ ...READY, missing: ['getConversations', 'getMessageFromConversationByLimit'] })
+
+    const noDefault = createWebpack4Page()
+    noDefault.boot()
+    noDefault.defineStore({ defaultExport: false })
+    noDefault.appRequiresStore()
+    expect(answerOf(noDefault)).toEqual({ ...READY, missing: ['default export'] })
+  })
+
+  it('reports a loader without a module cache', () => {
+    const expression = `var window = { webpackJsonp: { push: () => ({}) } }; ${PROBE}`
+    expect(JSON.parse(createWebpack4Page().evaluate(expression))).toEqual({ ...NOT_LOADED, missing: ['module cache'] })
+  })
+
+  it('is marked as the probe call and stays read-only', () => {
+    expect(PROBE_MARK).toBe(CALL.probe)
+    expect(PROBE.startsWith(PROBE_MARK)).toBe(true)
+    expect(PROBE).not.toMatch(/fBUP|z0WU|decode|fetch\(|XMLHttpRequest|\.(delete|remove|update|insert|save|send|set|put|clear)\w*\(/i)
+    expect(PROBE).not.toMatch(/\[\["XS0u"\]\]|\[\['XS0u'\]\]|req\(/)
+  })
+})
+
+describe('classifyProbe', () => {
+  const classify = (r: Result<ProbeAnswer>) => classifyProbe(r, '26.11.10')
+  const failure = (cause: AttachCause, message: string) =>
+    ({ kind: 'attach_failed' as const, step: 'attach' as const, message, cause })
+  const shape = (detail: string, zaloVersion: string | null = '26.11.10') =>
+    ({ status: 'failed', error: { kind: 'shape_unrecognised', step: 'shape', detail, zaloVersion } })
+
+  it('is ready when the store is loaded and nothing is missing', () => {
+    expect(classify(ok(READY))).toEqual({ status: 'ready', value: true })
+  })
+
+  it('is pending while the loader has not booted or the store is not loaded', () => {
+    expect(classify(ok(NOT_BOOTED))).toEqual({ status: 'pending', note: 'module loader not started' })
+    expect(classify(ok(NOT_LOADED))).toEqual({ status: 'pending', note: 'store module not loaded yet' })
+  })
+
+  it('fails at once, naming missing pieces and the Zalo version (or null)', () => {
+    expect(classify(ok({ ...READY, missing: ['getMe', 'getConversations'] })))
+      .toEqual(shape('missing store functions: getMe, getConversations'))
+    expect(classify(ok({ ...NOT_LOADED, missing: ['module cache'] }))).toEqual(shape('missing loader pieces: module cache'))
+    expect(classifyProbe(ok({ ...READY, missing: ['default export'] }), null))
+      .toEqual(shape('missing store functions: default export', null))
+  })
+
+  it('fails on an undecodable answer with the reader\'s detail text', () => {
+    expect(classify({ ok: false, error: failure('decode', 'renderer returned invalid JSON') }))
+      .toEqual(shape('renderer call failed: renderer returned invalid JSON'))
+  })
+
+  it('keeps waiting on a renderer exception, without keeping the error', () => {
+    expect(classify({ ok: false, error: failure('exception', 'TypeError: not ready') }))
+      .toEqual({ status: 'pending', note: 'renderer exception: TypeError: not ready' })
+  })
+
+  it('keeps waiting on a protocol error and keeps it for the timeout decision', () => {
+    const error = failure('protocol', 'Cannot find context')
+    expect(classify({ ok: false, error })).toEqual({ status: 'pending', note: 'protocol error: Cannot find context', error })
+  })
+
+  it('stops at once on a hung check or a lost connection', () => {
+    const hung = failure('timeout', 'renderer call timed out after 60000ms')
+    expect(classify({ ok: false, error: hung })).toEqual({ status: 'failed', error: hung })
+    const lost = { kind: 'connection_lost' as const, step: 'read' as const, conversationsDone: 0 }
+    expect(classify({ ok: false, error: lost })).toEqual({ status: 'failed', error: lost })
+  })
+})
+
+describe('store wait policy and progress wording', () => {
+  it('waits 180 s, checking every 2 s, with notices at 10 s then every 30 s', () => {
+    expect(STORE_WAIT).toEqual({ budgetMs: 180_000, intervalMs: 2_000, firstNoticeMs: 10_000, noticeEveryMs: 30_000 })
+  })
+
+  it('words the first line and mentions the first launch after an update', () => {
+    expect(formatStoreWait({ elapsedMs: 10_999, maxMs: 180_000, first: true })).toBe(
+      'Waiting for Zalo PC to finish loading (10s so far, up to 180s). This can take longer on the first launch after an update.',
+    )
+  })
+
+  it('words later lines with time waited and maximum, in whole seconds rounded down', () => {
+    expect(formatStoreWait({ elapsedMs: 40_500, maxMs: 180_000, first: false }))
+      .toBe('Still waiting for Zalo PC to finish loading: 40s of up to 180s.')
   })
 })

@@ -10,7 +10,7 @@
   - _Boundary: Shared types, OperatorMessages_
   - _Requirements: 3.1, 3.2, 3.3, 3.4, 4.3, 5.3_
 
-- [ ] 2. Build the waiting and readiness-check building blocks
+- [x] 2. Build the waiting and readiness-check building blocks
 - [x] 2.1 Bounded wait with progress and interrupt
   - Generic wait that runs a check repeatedly until ready or failed, with 2 s pacing, a time budget, exactly one final check at the budget and never two checks in flight
   - A failed check ends the wait at once with no further pause; an unexpected error thrown by the check rejects the wait (not turned into a failed outcome) after timers and listeners are cleared
@@ -20,7 +20,7 @@
   - _Boundary: ReadyWait_
   - _Requirements: 1.1, 1.2, 1.3, 1.5, 2.1, 2.2, 2.3, 5.3_
 
-- [ ] 2.2 Side-effect-free store check, answer classification, wait policy and progress wording
+- [x] 2.2 Side-effect-free store check, answer classification, wait policy and progress wording
   - New standalone store-probe module; the existing reader is switched over in 3.1
   - The check pushes nothing before the page loader boots, never requires the store module, and reports ready only when the app itself has loaded it with all read functions; it stays read-only
   - Classify every answer and connection failure as ready, pending or failed per the design table
