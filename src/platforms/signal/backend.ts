@@ -11,12 +11,10 @@
 import type { AdapterFactory } from '../types'
 import { createSignalAdapter } from './sync'
 import { createSignalCliAdapter } from './cli-sync'
+import { selectedSignalBackend } from './backend-select'
 
-export type SignalBackend = 'beeper' | 'cli'
-
-export function selectedSignalBackend(env: NodeJS.ProcessEnv = process.env): SignalBackend {
-  return (env['SIGNAL_BACKEND'] ?? '').toLowerCase() === 'cli' ? 'cli' : 'beeper'
-}
+export { selectedSignalBackend }
+export type { SignalBackend } from './backend-select'
 
 export function resolveSignalFactory(env: NodeJS.ProcessEnv = process.env): AdapterFactory {
   return selectedSignalBackend(env) === 'cli' ? createSignalCliAdapter : createSignalAdapter

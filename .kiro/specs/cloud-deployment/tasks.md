@@ -68,7 +68,7 @@
   - _Requirements: 2.1, 2.2, 2.3_
 
 - [ ] 3. Platform capability gating
-- [ ] 3.1 Classify platforms by host requirement and decide whether each may run
+- [x] 3.1 Classify platforms by host requirement and decide whether each may run
   - Move the Signal backend selector into a dependency-free module, re-exported from its current location, so the gate imports no platform adapter or serial-sync module
   - Define the requirement of every platform (iMessage needs macOS; WhatsApp, Zalo, Facebook Messenger need a desktop-local session; Telegram, Discord, Slack, Email need only network; Signal depends on the selected backend: signal-cli is network, Beeper is desktop-local session); the table is exhaustive over the platform union at compile time
   - Copy the existing "is configured" logic into the new gate module with unchanged behavior: only iMessage, WhatsApp, and Zalo are configured by default (and only after their requirement passes); Facebook Messenger and Beeper-backed Signal keep the Beeper-token-or-registry check; Signal with the signal-cli backend is configured through the account registry, never through a Beeper token
@@ -254,3 +254,4 @@
 - Run the suite as `KHIPU_DB_PATH=<temp file> npm test`: some existing spawn tests otherwise open the real archive.
 - Entrypoints that load a run-directory `.env` through dotenv must import `./db-path` first and resolve with `LAUNCH_ENV` (applies to 2.2: slack/sync.ts, telegram/sync.ts via config.ts, zalo history cli.ts). `resolveDbPathOrExit` is the shared print-and-exit helper.
 - 3.4: the host check goes before the initDb line at the top of each main() and before io.openArchive() in the Zalo history run. Keep the db-path import above dotenv in slack, telegram, and zalo history.
+- 3.2: gatePlatform can return run while the registry has no account; keep the daemon accounts.length === 0 check and log one not-configured line there.
