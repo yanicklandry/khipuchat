@@ -213,7 +213,7 @@
   - _Boundary: CiWorkflow_
   - _Depends: 8.1_
 
-- [ ] 8.5 Write the deployment guide: setup, exposure, secrets, and data
+- [x] 8.5 Write the deployment guide: setup, exposure, secrets, and data
   - Cover prerequisites, first start, which platforms run on the server versus the Mac, putting the ingress behind Caddy, Cloudflare Tunnel, or Tailscale and verifying with ping, and reaching the web UI through an SSH tunnel or private network
   - Cover env file versus secret files (file settings apply to `khipu` commands only), generating the ingress token and a separate signing key with `openssl rand -hex 32`, a table of every secret name and pattern, signed links (credentials until expiry, visible in proxy or tunnel logs and browser history, how to filter or disable that logging, rotation revokes all), and database key handling and its pitfalls
   - Cover backups and off-host shipping, the restore and existing-archive move procedure from the design (ownership, stale WAL files, media paths not rewritten), migrating from the old volume layout, stopping and restart behavior including why the 45 s grace period must exceed 15 s plus 25 s, log retention, that compose pins server settings over the env file, pointing the archive location setting at an archive previously created from another working directory, and upgrading
