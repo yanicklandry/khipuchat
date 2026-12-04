@@ -102,3 +102,88 @@ Move the waiting (deadline, pacing, progress, abort) into e.g. `history/ready-wa
 3. Do the `XS0u` dependencies live in other chunks that may arrive later?
 4. Does closing the CDP socket resolve a pending evaluation within 5 s when the renderer is hung?
 5. Observation to keep in mind: the bundle contains an environment self-check that inspects `webpackJsonp` entries and `__zalo*` globals. Its use is unknown. Prefer a check that adds as little as possible to the page, and do not add `__zalo*`-style globals.
+
+# Design Phase (2026-12-04)
+
+## Summary
+- **Feature**: `zalo-history-probe-window`
+- **Discovery Scope**: Extension (light discovery). No new dependency; Node 24, TypeScript and Vitest stay as they are.
+- **Key Findings**:
+  - The installed Zalo PC (26.11.20) loader is the standard webpack 4 JSONP runtime. Read statically from `app.asar`: `r.m=e,r.c=t` (module map and module cache are exposed on the require function), the cache entry is created as `{i,l:!1,exports:{}}` before the factory runs, `l` is set to true only after the factory returns, and `checkDeferredModules` returns the last required module. This confirms the poisoning mechanism from the gap analysis and gives a safe readiness signal: `require.c.XS0u.l === true`.
+  - After boot the loader replaces `webpackJsonp.push` (`s=r.push.bind(r); r.push=t`). Before boot, `push` is still `Array.prototype.push`. A check can therefore tell "loader not booted" apart without pushing anything.
+  - A check can hang for up to 65 s (60 s renderer timeout plus 5 s local slack in `cdp.ts`), so progress lines must come from a timer, not from the gaps between checks, to meet "at least every 30 s".
+
+## Research Log
+
+### Webpack 4 runtime in Zalo PC 26.11.20
+- **Context**: Choose a readiness check that cannot leave `XS0u` cached as an empty object (gap analysis key finding).
+- **Sources Consulted**: read-only `grep -a` on `/Applications/Zalo.app/Contents/Resources/app.asar` (no launch, no user data); webpack 4 `JsonpMainTemplatePlugin` runtime layout (known template).
+- **Findings**:
+  - `function i(t){if(a[t])return a[t].exports;var r=a[t]={i:t,l:!1,exports:{}};return e[t].call(...),r.l=!0,r.exports}`: no `try`, cache entry first.
+  - `checkDeferredModules` requires every fulfilled deferred entry and sets `i.s` to its id; `push` returns that module's exports. The existing `STORE` expression already relies on this.
+  - `jsonpArray.push = webpackJsonpCallback` after boot; the callback also appends each pushed entry to the original array (one entry per check, as today).
+- **Implications**: Readiness = the loader has booted (push replaced) AND the app itself has finished loading `XS0u` (`c.XS0u.l`). The check obtains the require function with a helper module (`khipu-require`, `m.exports = require`) pushed under a fixed chunk id, never requires `XS0u` itself, and reads the store from `c.XS0u.exports.default`.
+
+### Abort during the wait
+- **Context**: Requirement 1.5 (stop within 5 s). Closing the CDP socket may not resolve an in-flight evaluation quickly (gap research question 4), and `WebSocket.send` on a closing socket does not throw, so a new evaluation could wait for its 65 s local timeout.
+- **Findings**: Relying on socket close alone is not provably bounded.
+- **Implications**: The wait races every check and every pause against the abort signal and returns at once; the in-flight evaluation is abandoned (the CLI exits with `process.exit`, so its timer does not hold the process).
+
+### Testing time without real waiting
+- **Context**: Requirement 5.3.
+- **Findings**: `tests/zalo-history-cdp.test.ts` already uses Vitest fake timers. Fake timers fake both `setTimeout` and `Date`, so a deadline built on `Date.now()` and `setTimeout` can be driven with `vi.advanceTimersByTimeAsync`, including checks that take virtual time.
+- **Implications**: No clock port is added. The wait uses the global timers; tests use fake timers.
+
+## Architecture Pattern Evaluation
+
+| Option | Description | Strengths | Risks / Limitations | Notes |
+|--------|-------------|-----------|---------------------|-------|
+| A: longer loop only | 180 s deadline, same `PROBE` | Smallest diff | Keeps the poisoning side effect; may wait 180 s and still fail | Rejected |
+| B1: scan jsonp entries | Look for a chunk whose module map has `XS0u` | Pushes nothing | A registered factory does not prove its dependencies are registered; misses entry-bundle builds | Rejected |
+| B2: app-loaded check | Get require via helper module, wait for `c.XS0u.l` | Never requires `XS0u`; immune to partial loads | Depends on the app loading `XS0u` by itself; one helper module and one jsonp entry per check | Selected |
+| B3: transactional self-require | Require `XS0u`, roll back new cache entries on failure | Works if the app loads lazily | Re-runs partially executed factories (duplicate side effects in Zalo PC) | Rejected: riskier than the failure it avoids |
+| C: separate wait module | Deadline, pacing, progress, abort in `ready-wait.ts` | Timing tests need no CDP fake; `store-reader.ts` stays about reads | One more file | Selected, combined with B2 |
+
+## Design Decisions
+
+### Decision: Side-effect-free readiness check (B2)
+- **Context**: Gap analysis key finding; requirement 1.2 is unreachable if the check poisons the cache.
+- **Alternatives Considered**: A, B1, B3 (table above).
+- **Selected Approach**: `PROBE` returns `{ loader, loaded, missing }`. No push before the loader boots; after boot, one helper push returns the require function; ready only when `c.XS0u.l` is true and the default export has all read functions.
+- **Rationale**: Reads only what the app has already built. Works for both explanations of the 2026-11-13 failure (slow load or early-probe poisoning).
+- **Trade-offs**: Couples to webpack 4 internals more than before (`.c`, `.l`). If the app never loads `XS0u` by itself in some state, the importer times out instead of forcing the load.
+- **Follow-up**: Live check on the real app (gap research questions 1 to 3), including logged out.
+
+### Decision: Generic bounded wait in its own module
+- **Context**: Requirements 1.1, 1.3, 1.5, 2.1 to 2.3 are all properties of one waiting loop.
+- **Selected Approach**: `waitFor(check, policy, hooks)` in `history/ready-wait.ts`: deadline, fixed 2 s pacing, timer-driven progress, abort race. The store check classifies each CDP answer into ready, pending or failed.
+- **Rationale (generalization)**: The interface is generic (any check, any policy) but only the store probe uses it now. The login wait is not migrated (1.6 and the ledger keep it at 30 tries).
+- **Trade-offs**: One extra file versus a longer `store-reader.ts`.
+
+### Decision: New error kind `store_not_ready`
+- **Context**: Requirements 3.1 to 3.4 and 4.3 need a timeout that is not `shape_unrecognised`.
+- **Selected Approach**: `{ kind: 'store_not_ready'; step: 'shape'; zaloVersion; waitedMs; detail }`. `step` stays `'shape'` (the readiness step it belongs to), so `ImportStep` does not grow. The CLI switch is exhaustive, so the compiler forces the new message.
+- **Alternatives**: reuse `shape_unrecognised` with a flag (mixes the two outcomes the spec separates); new step `'store'` (widens a union for no consumer).
+
+### Decision: Progress formatting in the importer
+- **Context**: Requirement 2.x; the store reader has no reporter.
+- **Selected Approach**: `probeStore({ signal, onProgress })`; `runReadiness` passes `onProgress` that calls `reporter.info(formatStoreWait(p))`. `formatStoreWait` lives next to `formatReadiness` (existing precedent for readiness lines in `importer.ts`). Error messages stay in `cli.ts`.
+
+### Decision: Persisting states at the deadline
+- **Selected Approach**: still pending because the loader never booted, the store never loaded, or a renderer exception kept recurring: `store_not_ready`. A persisting CDP protocol error: the last `attach_failed` (existing attach message, ledger decision). Hung check (`timeout`), lost connection, undecodable answer, missing read functions: returned at once.
+
+## Synthesis Outcomes
+- **Generalization**: one bounded-wait capability (`waitFor`) with a generic check contract; store-specific policy (180 s, 2 s, 10 s, 30 s) stays in `store-reader.ts`.
+- **Build vs adopt**: no library. Retry/backoff packages (`p-retry`, `p-wait-for`) do not offer timer-driven progress during a pending attempt plus an abort race with these exact semantics, and the steering prefers no extra package for the Zalo importer (CDP is built on Node built-ins). The loop is about 50 lines.
+- **Simplification**: no clock port (fake timers suffice); no user option for the budget (out of scope); no backoff (fixed 2 s keeps "continue without further waiting" within 2 s); no fallback self-require (B3 rejected); `STORE` for later reads unchanged.
+
+## Risks & Mitigations
+- The app may not load `XS0u` by itself in some state (for example logged out, or a future build loading it lazily): the import then ends with `store_not_ready` after 180 s instead of `not_logged_in`. Mitigation: live verification task; the message still gives a bounded, honest outcome; revalidation trigger recorded in design.
+- A future Zalo PC moves to webpack 5 (`self.webpackChunk*`): the loader is never found and every run times out with "may still be loading". Mitigation: the timeout message adds that repeated failures may mean the importer needs updating (3.3), and `detail` names "module loader not started".
+- Helper push side effects: one module entry (`khipu-require`) in the module map, `require.s` overwritten (the existing `STORE` push already does this), one jsonp array entry per check (at most about 90 per run). No globals are added.
+- Vitest fake timers leaking into other tests: each timing test enables and restores them locally.
+
+## References
+- `src/platforms/zalo/history/{store-reader,cdp,importer,cli,types}.ts`, `tests/zalo-history-*.test.ts`.
+- Static read of `/Applications/Zalo.app/Contents/Resources/app.asar` (Zalo PC 26.11.20), read-only.
+- Skills consulted: `kiro-spec-design` rules (discovery-light, principles, synthesis, review gate). No domain library skill applies (no new library, no UI).

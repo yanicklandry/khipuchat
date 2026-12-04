@@ -77,3 +77,73 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Requirements auto-approved for design
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: Requirements are not yet approved in spec.json; may design proceed?
+- Decision: Proceeded under the -y flag and set approvals.requirements.approved to true.
+- Alternatives: stop until a human approves requirements
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Readiness signal: wait for the app to load the store itself
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: Which side-effect-free readiness check should replace the probe that requires XS0u itself?
+- Decision: B2: push nothing before the loader boots; after boot, get the require function through one helper module (khipu-require, fixed chunk id khipu-probe) and treat the store as ready only when require.c.XS0u.l is true. Never require XS0u in the probe. Confirmed statically on 26.11.20 that require.c and require.m are exposed and l is set after the factory returns. Live verification (logged in and logged out) is planned as a manual check before release.
+- Alternatives: lengthen the window only; scan webpackJsonp entries for XS0u; require XS0u and roll back new cache entries on failure
+- Impact: high
+- Reversible: yes
+- Status: assumed
+
+## No fallback self-require for lazily loaded stores
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: If Zalo PC does not load XS0u by itself in some state (for example logged out), should the importer force the load after a grace period?
+- Decision: No fallback. That state ends with store_not_ready after 180 s; recorded as a risk and revalidation trigger, to be settled by the live check.
+- Alternatives: transactional self-require after a grace period; mention logging in inside the timeout message
+- Impact: medium
+- Reversible: yes
+- Status: assumed
+
+## Wait logic in a separate module with timer-driven progress
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: Where does the deadline, pacing, progress and abort logic live, and how is the 30 s cadence guaranteed when a check can take up to 65 s?
+- Decision: New history/ready-wait.ts with a generic waitFor(check, policy, hooks). Progress comes from its own timer (10 s, then every 30 s), independent of checks. Fixed 2 s pacing, no backoff. The last check starts at the 180 s budget.
+- Alternatives: keep the loop in store-reader.ts; emit progress only between checks; shorten the probe's renderer timeout
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Abort handled inside the wait
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: Is closing the CDP session enough to meet the 5 s interrupt limit during the wait?
+- Decision: No guarantee, so the wait races each check and pause against the abort signal and returns interrupted at once; existing teardown closes the session and relaunches Zalo PC.
+- Alternatives: rely on the session close resolving pending calls; shorten pauses only
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## New error kind store_not_ready
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: How is the timeout represented and worded?
+- Decision: New ImportError member { kind: 'store_not_ready', step: 'shape', zaloVersion, waitedMs, detail }. Message says Zalo PC did not finish loading within N seconds, may still be loading, nothing imported, re-run; and that repeated failures may mean the importer needs updating. Progress lines are formatted in importer.ts (formatStoreWait), next to formatReadiness. A recurring CDP protocol error at the deadline keeps its attach_failed message.
+- Alternatives: reuse shape_unrecognised with a flag; add a new ImportStep 'store'; format progress lines in cli.ts
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Testing with Vitest fake timers, no clock port
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: Should a clock be injected to test the 180 s wait without real waiting?
+- Decision: No clock port. The wait uses global timers and Date.now; tests use Vitest fake timers (already used in zalo-history-cdp tests). The PROBE expression is tested in a Node vm context with a minimal webpack 4 loader fixture. Option readyTries is renamed loginTries and keeps its default of 30.
+- Alternatives: inject a now/sleep clock with a virtual-time helper; keep the readyTries name
+- Impact: low
+- Reversible: yes
+- Status: assumed

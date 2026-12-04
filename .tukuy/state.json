@@ -4,18 +4,19 @@
     "steering",
     "discovery",
     "init",
-    "requirements"
+    "requirements",
+    "validate-gap"
   ],
   "done": false,
   "run": {
     "runId": "mx8llb29dyiy",
     "pid": 19803,
     "startedAt": "2026-12-04T06:23:42.780Z",
-    "heartbeatAt": "2026-12-04T13:47:27.368Z",
+    "heartbeatAt": "2026-12-04T13:50:00.152Z",
     "exit": null,
     "spec": "zalo-history-probe-window",
-    "phase": "validate-gap",
-    "phaseStartedAt": "2026-12-04T13:47:27.368Z"
+    "phase": "design",
+    "phaseStartedAt": "2026-12-04T13:50:00.152Z"
   },
   "completedQueueSpecs": [
     "platform-abstraction",
