@@ -57,3 +57,23 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Probe side effect versus the brief's slow-load explanation
+- Run: mx8llb29dyiy
+- Phase: validate-gap
+- Question: Static reading of Zalo PC 26.11.20 shows the current probe can leave the store module cached as empty if it runs before the module's chunk loads, so the failure may not be slowness alone. Should the spec be revised or stopped?
+- Decision: Keep the approved scope and requirements unchanged; record the finding in research.md and have design make the readiness check side-effect free (within the in-scope readiness probe), to be confirmed on the real app.
+- Alternatives: lengthen the window only, as the brief suggests; revise requirements first; stop as a blocker until reproduced live
+- Impact: high
+- Reversible: yes
+- Status: assumed
+
+## Reading the installed Zalo PC bundle for gap analysis
+- Run: mx8llb29dyiy
+- Phase: validate-gap
+- Question: May the installed app's code be read to check how the store module loads?
+- Decision: Read the bundle of /Applications/Zalo.app statically and read-only. The app was not launched or modified, and no user data was opened.
+- Alternatives: leave the loader behaviour as a design research item; run a live probe against the app
+- Impact: low
+- Reversible: yes
+- Status: assumed
