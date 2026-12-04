@@ -2,6 +2,7 @@ import express from 'express'
 import type { Application, Request, Response } from 'express'
 import type { Server } from 'node:http'
 import { initDb } from '../db'
+import { resolveDbPathOrExit } from '../db-path'
 import { listArchiveAccounts } from '../query-handlers'
 import router from './routes'
 import { buildHtmlPage } from './ui'
@@ -39,7 +40,7 @@ export function startServer(
 }
 
 async function main(): Promise<void> {
-  initDb('./khipuchat.db')
+  initDb(resolveDbPathOrExit())
   startServer(createApp())
 }
 

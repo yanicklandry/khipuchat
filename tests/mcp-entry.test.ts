@@ -1,5 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { execFileSync } from 'child_process'
+import * as fs from 'fs'
+import * as os from 'os'
 import * as path from 'path'
 import { main, selectMcpMode, type McpMainDeps } from '../src/mcp'
 
@@ -7,7 +9,8 @@ import { main, selectMcpMode, type McpMainDeps } from '../src/mcp'
 // with process env and the same archive path stdio uses; no flag keeps stdio.
 
 const ROOT = path.join(__dirname, '..')
-const STDIO_DB_PATH = path.join(ROOT, 'khipuchat.db')
+// A set value keeps the test away from the project .env; every opener is a fake.
+const STDIO_DB_PATH = path.join(os.tmpdir(), 'khipu-mcp-entry', 'archive.db')
 const TSX_BIN = path.join(ROOT, 'node_modules', '.bin', 'tsx')
 
 function fakeDeps(argv: readonly string[]) {
@@ -15,7 +18,8 @@ function fakeDeps(argv: readonly string[]) {
   const loadRunner = vi.fn().mockResolvedValue({ runRemoteMcp })
   const runStdio = vi.fn().mockResolvedValue(undefined)
   const loadEnvFile = vi.fn()
-  const deps: McpMainDeps = { argv, env: { MCP_TOKEN_X: 'not-used' }, loadRunner, runStdio, loadEnvFile }
+  const env = { MCP_TOKEN_X: 'not-used', KHIPU_DB_PATH: STDIO_DB_PATH }
+  const deps: McpMainDeps = { argv, env, loadRunner, runStdio, loadEnvFile }
   return { deps, runRemoteMcp, loadRunner, runStdio, loadEnvFile }
 }
 
@@ -110,6 +114,26 @@ describe('mcp main(): review fixes', () => {
     } finally {
       write.mockRestore()
       process.exitCode = prev
+    }
+  })
+})
+
+describe('mcp main(): archive location', () => {
+  it.each([[[] as string[]], [['--http']]])('with a directory setting (%j) exits 1 and opens nothing', async (argv) => {
+    const { deps, loadRunner, runStdio } = fakeDeps(argv)
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'khipu-mcp-dir-'))
+    const prev = process.exitCode
+    const write = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+    try {
+      await main({ ...deps, env: { KHIPU_DB_PATH: dir } })
+      expect(process.exitCode).toBe(1)
+      expect(String(write.mock.calls[0][0])).toContain(`KHIPU_DB_PATH "${dir}" is a directory`)
+      expect(loadRunner).not.toHaveBeenCalled()
+      expect(runStdio).not.toHaveBeenCalled()
+    } finally {
+      write.mockRestore()
+      process.exitCode = prev
+      fs.rmSync(dir, { recursive: true, force: true })
     }
   })
 })

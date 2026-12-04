@@ -13,8 +13,8 @@
  *   npm run cli messages 12345
  */
 
-import path from 'path'
 import { initDb } from './db'
+import { resolveDbPathOrExit } from './db-path'
 import {
   handleListChats,
   handleFindChatByName,
@@ -91,8 +91,6 @@ Tools:
 
 // ── Script entry ──────────────────────────────────────────────────────────────
 
-initDb(path.join(__dirname, '..', 'khipuchat.db'))
-
 const [, , tool, ...rawRest] = process.argv
 
 // Parse --min-similarity N from args (e.g. --min-similarity 0.6 or --min-similarity 60)
@@ -114,6 +112,9 @@ function ts(t: number) {
 }
 
 async function main() {
+  // Opened here, not at import: khipu list imports this module for its formatters.
+  initDb(resolveDbPathOrExit())
+
   if (!tool) {
     console.log(getUsageText())
     process.exit(0)

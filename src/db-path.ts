@@ -10,6 +10,13 @@ const SETTING = 'KHIPU_DB_PATH'
 const DB_FILE_NAME = 'khipuchat.db'
 const IN_MEMORY = ':memory:'
 
+/**
+ * The archive setting as the process was started with it. An entrypoint that
+ * loads a run-directory .env must import this module before dotenv and resolve
+ * with this, so that file cannot pose as a process value.
+ */
+export const LAUNCH_ENV: NodeJS.ProcessEnv = { [SETTING]: process.env[SETTING] }
+
 export const PROJECT_ROOT = path.resolve(__dirname, '..')
 export const DEFAULT_DB_PATH = path.join(PROJECT_ROOT, DB_FILE_NAME)
 
@@ -61,6 +68,17 @@ export function resolveDbPath(opts: ResolveDbPathOptions = {}): string {
   const resolved = configured ? path.resolve(cwd, configured) : DEFAULT_DB_PATH
   if (isDirectory(resolved)) throw new DbPathError(resolved)
   return resolved
+}
+
+/** For entrypoints: reports a refused location on one line and exits 1. */
+export function resolveDbPathOrExit(opts: ResolveDbPathOptions = {}): string {
+  try {
+    return resolveDbPath(opts)
+  } catch (err) {
+    if (!(err instanceof DbPathError)) throw err
+    process.stderr.write(`${err.message}\n`)
+    process.exit(1)
+  }
 }
 
 /** Creates the missing parent directory of the archive. For writers only. */

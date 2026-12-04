@@ -347,3 +347,13 @@
 - Impact: medium
 - Reversible: yes
 - Status: assumed
+
+## Two resolver exports beyond the design interface
+- Run: mx8llb29dyiy
+- Phase: impl
+- Question: A run-directory .env loaded through dotenv would override the project .env, against requirement 2.7. Add exports the design does not list?
+- Decision: Yes: LAUNCH_ENV (launch-time snapshot of KHIPU_DB_PATH) and resolveDbPathOrExit in src/db-path.ts.
+- Alternatives: Reorder or remove the dotenv loading in each entrypoint
+- Impact: low
+- Reversible: yes
+- Status: assumed

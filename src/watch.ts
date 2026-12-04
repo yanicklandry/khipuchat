@@ -1,3 +1,5 @@
+// Stays above dotenv: LAUNCH_ENV must be captured before the run-directory .env is loaded.
+import { DbPathError, LAUNCH_ENV, resolveDbPath } from './db-path'
 import 'dotenv/config'
 import type Database from 'better-sqlite3-multiple-ciphers'
 import { initDb, getPlatformLastSyncedAt } from './db'
@@ -21,7 +23,18 @@ export const DEFAULT_INTERVAL_MS = 300_000 // 5 minutes
 
 // ---- DB init ----
 
-const db: Database.Database = initDb('./khipuchat.db')
+function openArchive(): Database.Database {
+  try {
+    return initDb(resolveDbPath({ env: LAUNCH_ENV }))
+  } catch (err) {
+    // DbPathError carries its own full message; anything else needs the context.
+    const msg = err instanceof Error ? err.message : String(err)
+    console.error(err instanceof DbPathError ? msg : `cannot open the archive: ${msg}`)
+    process.exit(1)
+  }
+}
+
+const db: Database.Database = openArchive()
 
 // ---- Helpers ----
 

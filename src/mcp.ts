@@ -2,6 +2,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { initDb } from './db'
+import { DbPathError, resolveDbPath } from './db-path'
 import { isClaudeConfigured } from './setup-claude'
 import { TOOL_DEFINITIONS, dispatchTool, toToolContent } from './tool-registry'
 
@@ -75,11 +76,20 @@ export function unknownMcpArgs(argv: readonly string[]): string[] {
 }
 
 export async function main(deps: McpMainDeps = defaultMainDeps()): Promise<void> {
-  const dbPath = require('path').join(__dirname, '..', 'khipuchat.db')
   const unknown = unknownMcpArgs(deps.argv)
   if (unknown.length > 0) {
     process.stderr.write(`khipu mcp: unknown argument ${JSON.stringify(unknown[0])}. Usage: khipu mcp [--http]\n`)
     process.exitCode = 2
+    return
+  }
+  let dbPath: string
+  try {
+    // Reads the project .env itself, so this does not depend on loadEnvFile below.
+    dbPath = resolveDbPath({ env: deps.env })
+  } catch (err) {
+    if (!(err instanceof DbPathError)) throw err
+    process.stderr.write(`${err.message}\n`)
+    process.exitCode = 1
     return
   }
   if (selectMcpMode(deps.argv) === 'http') {

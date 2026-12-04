@@ -1,5 +1,5 @@
-import path from 'path'
 import { initDb, getDb } from './db'
+import { resolveDbPathOrExit } from './db-path'
 import { embed, embedOne } from './embeddings'
 import {
   getChatSnippets,
@@ -317,11 +317,9 @@ export async function rebuildEmbeddings(platform?: Platform, force?: boolean): P
 
 async function main(): Promise<void> {
   const dbArgIdx = process.argv.indexOf('--db')
-  const dbPath = dbArgIdx !== -1
-    ? process.argv[dbArgIdx + 1]
-    : path.join(__dirname, '..', 'khipuchat.db')
-  if (!dbPath) throw new Error('--db requires a path argument')
-  initDb(dbPath)
+  const explicit = dbArgIdx !== -1 ? process.argv[dbArgIdx + 1] : undefined
+  if (dbArgIdx !== -1 && !explicit) throw new Error('--db requires a path argument')
+  initDb(resolveDbPathOrExit({ explicit }))
 
   await rebuildEmbeddings()
 }

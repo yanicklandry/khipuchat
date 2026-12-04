@@ -4,6 +4,7 @@ import * as dotenv from 'dotenv'
 import type { Platform } from './platforms/types'
 import { openArchiveReadOnly, ArchiveReadError } from './db-readonly'
 import type { ArchiveFreshnessReader } from './db-readonly'
+import { resolveDbPathOrExit } from './db-path'
 import { loadRegistry } from './account-registry'
 import type { AccountRegistry, RegistryError } from './account-registry'
 import { PLATFORMS } from './sync-all'
@@ -146,7 +147,8 @@ export function runSyncStatus({ cwd, dbPath, env, out, err }: SyncStatusOptions)
 if (require.main === module) {
   const code = runSyncStatus({
     cwd: process.cwd(),
-    dbPath: path.join(__dirname, '..', 'khipuchat.db'),
+    // Resolved before the run-directory .env is loaded, so that file cannot redirect it.
+    dbPath: resolveDbPathOrExit(),
     env: process.env,
     out: (text) => process.stdout.write(text),
     err: (text) => process.stderr.write(text),

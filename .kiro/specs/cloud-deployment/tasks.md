@@ -54,7 +54,7 @@
   - _Boundary: OcrCacheSetting_
 
 - [ ] 2. Open the archive through the shared resolver everywhere
-- [ ] 2.1 Adopt the resolver in the daemon, web UI, and query commands
+- [x] 2.1 Adopt the resolver in the daemon, web UI, and query commands
   - Replace the hardcoded archive location in the sync daemon, web UI, MCP server (including the path handed to the remote MCP runner), CLI, ask, list, sync status listing, and index rebuild (default branch only; the explicit option keeps precedence) with the shared resolver
   - Entrypoints print the directory error and exit 1; the daemon, which opens the archive at import time, wraps that open so no unhandled error is thrown; the read-only sync status listing creates neither the file nor its directory
   - Tests show that a spawned daemon with the setting pointing at a directory exits 1 with the resolver message, and that the status listing with the setting pointing into a missing directory reports its result and leaves the file system unchanged; the full test suite passes
@@ -251,3 +251,5 @@
 - startupWarnings and logStartupWarnings throw DeploymentConfigError on an unknown profile: entrypoints print one line and exit 1.
 - Entrypoints that load a cwd `.env` through dotenv make its KHIPU_DB_PATH count as a process value (relevant to 2.1/2.2 and requirement 2.7).
 - Dedicated data file settings (KHIPU_TRIAGE_CONFIG etc.) are read from the process env only, not the project .env: mention in the deployment guide (8.6).
+- Run the suite as `KHIPU_DB_PATH=<temp file> npm test`: some existing spawn tests otherwise open the real archive.
+- Entrypoints that load a run-directory `.env` through dotenv must import `./db-path` first and resolve with `LAUNCH_ENV` (applies to 2.2: slack/sync.ts, telegram/sync.ts via config.ts, zalo history cli.ts). `resolveDbPathOrExit` is the shared print-and-exit helper.
