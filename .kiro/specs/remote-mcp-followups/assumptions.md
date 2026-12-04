@@ -58,3 +58,33 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Gap analysis run before requirements approval
+- Run: mx8llb29dyiy
+- Phase: validate-gap
+- Question: Requirements are generated but not approved. Continue with the gap analysis?
+- Decision: Yes. The analysis is informational; approval state in spec.json is left unchanged.
+- Alternatives: stop until requirements are approved
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## How to measure "reduces the total amount of source code"
+- Run: mx8llb29dyiy
+- Phase: validate-gap
+- Question: By what measure does sharing a helper reduce source code?
+- Decision: Non-blank source lines, imports included. By this measure no repeat between the remote and stdio paths qualifies, so the recommendation is to leave them separate.
+- Alternatives: count characters; share the server name and version anyway to avoid drift
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Repeats inside src/remote-mcp only
+- Run: mx8llb29dyiy
+- Phase: validate-gap
+- Question: Should repeats found only within src/remote-mcp (origin normalization, IPv6 bracket stripping) be consolidated too?
+- Decision: No. The requirements limit consolidation to duplication between the two MCP paths; noted in research.md.
+- Alternatives: include them in this feature
+- Impact: low
+- Reversible: yes
+- Status: assumed

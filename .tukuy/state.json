@@ -3,18 +3,19 @@
   "completedPhases": [
     "steering",
     "discovery",
-    "init"
+    "init",
+    "requirements"
   ],
   "done": false,
   "run": {
     "runId": "mx8llb29dyiy",
     "pid": 19803,
     "startedAt": "2026-12-04T06:23:42.780Z",
-    "heartbeatAt": "2026-12-04T14:32:28.522Z",
+    "heartbeatAt": "2026-12-04T14:33:17.456Z",
     "exit": null,
     "spec": "remote-mcp-followups",
-    "phase": "requirements",
-    "phaseStartedAt": "2026-12-04T14:32:28.522Z",
+    "phase": "validate-gap",
+    "phaseStartedAt": "2026-12-04T14:33:17.456Z",
     "parked": true
   },
   "completedQueueSpecs": [
