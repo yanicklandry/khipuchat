@@ -1,0 +1,20 @@
+{
+  "slug": "zalo-uid-chat-names",
+  "implCompletedAt": "2026-12-04T13:43:18.634Z",
+  "files": [],
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "9f351ca2a6e791db0e49d2ddbc6cf82b993d3506ad7ff85d811b9038853acb35"
+    },
+    {
+      "path": "design.md",
+      "sha256": "56168c5ab2d0e798ed79739db0356c65973a214f0e4f90db7588462b2fc16136"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "9a6711976e6243cb75b8ff133d4eeb3e90f35d169b70df1a0d57ce045580359c"
+    }
+  ],
+  "acknowledgement": null
+}

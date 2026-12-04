@@ -7,18 +7,19 @@
     "requirements",
     "validate-gap",
     "design",
-    "validate-design"
+    "validate-design",
+    "tasks"
   ],
   "done": false,
   "run": {
     "runId": "mx8llb29dyiy",
     "pid": 19803,
     "startedAt": "2026-12-04T06:23:42.780Z",
-    "heartbeatAt": "2026-12-04T10:01:43.645Z",
+    "heartbeatAt": "2026-12-04T10:03:49.753Z",
     "exit": null,
     "spec": "zalo-uid-chat-names",
-    "phase": "tasks",
-    "phaseStartedAt": "2026-12-04T10:01:43.645Z"
+    "phase": "impl",
+    "phaseStartedAt": "2026-12-04T10:03:49.753Z"
   },
   "completedQueueSpecs": [
     "platform-abstraction",
