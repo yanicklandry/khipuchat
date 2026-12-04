@@ -173,6 +173,30 @@ export function upsertChat(chat: Chat): number {
   return row.id
 }
 
+export function getChatName(platform: Platform, account: string, externalId: string): string | null {
+  const row = db().prepare(
+    'SELECT name FROM chats WHERE platform = ? AND account = ? AND external_id = ?'
+  ).get(platform, account, externalId) as { name: string } | undefined
+  return row?.name ?? null
+}
+
+export function listChatsNamedByExternalId(
+  platform: Platform,
+  account: string,
+  type: Chat['type'],
+): Array<{ id: number; external_id: string }> {
+  return db().prepare(`
+    SELECT id, external_id FROM chats
+    WHERE platform = ? AND account = ? AND type = ? AND name = external_id
+    ORDER BY id
+  `).all(platform, account, type) as Array<{ id: number; external_id: string }>
+}
+
+/** Updates only chats.name; id, account, external_id, message_count and messages are untouched. */
+export function renameChat(chatId: number, name: string): void {
+  db().prepare('UPDATE chats SET name = ? WHERE id = ?').run(name, chatId)
+}
+
 export function insertMessage(msg: Message): void {
   db().prepare(`
     INSERT INTO messages

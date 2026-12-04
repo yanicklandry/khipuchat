@@ -11,7 +11,7 @@
   - _Boundary: UserInfoParser, ZaloClient port_
   - _Requirements: 1.2, 1.4, 5.1, 6.1_
 
-- [ ] 1.2 (P) Add chat name reads and a name-only rename to the shared database layer
+- [x] 1.2 (P) Add chat name reads and a name-only rename to the shared database layer
   - Read the stored name of one chat identified by platform, account and external id
   - List chats of one platform, account and type whose name equals their external id, in stable order
   - Rename a chat by changing its name only, leaving identity, account, message count and messages untouched; no schema change
