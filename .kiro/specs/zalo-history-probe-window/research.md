@@ -187,3 +187,8 @@ Move the waiting (deadline, pacing, progress, abort) into e.g. `history/ready-wa
 - `src/platforms/zalo/history/{store-reader,cdp,importer,cli,types}.ts`, `tests/zalo-history-*.test.ts`.
 - Static read of `/Applications/Zalo.app/Contents/Resources/app.asar` (Zalo PC 26.11.20), read-only.
 - Skills consulted: `kiro-spec-design` rules (discovery-light, principles, synthesis, review gate). No domain library skill applies (no new library, no UI).
+
+# Design Validation (2026-12-04)
+
+- Decision: GO, with three fixes applied to `design.md`: one unambiguous deadline rule (a final check at the budget), a new `store-probe.ts` to respect the 200-line limit, and the live check made an explicit release gate.
+- Static read of Zalo PC 26.11.20 (`app.asar`, read-only, app not launched): module `tPRg` (chunk `default-login-startup-main-startup`) calls `require("XS0u")` before recording `LOAD_APP_SCRIPT`; `login-startup` and `main-startup` both require `tPRg`; `main-startup` also requires `XS0u` directly. This answers gap research question 2 statically. Live behaviour is still unverified.

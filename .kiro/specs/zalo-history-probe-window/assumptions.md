@@ -147,3 +147,43 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Design validation outcome and fixes applied
+- Run: mx8llb29dyiy
+- Phase: validate-design
+- Question: Is the design a GO, and may the review's suggested fixes be applied to design.md?
+- Decision: GO. Applied the fixes to design.md and noted them in research.md; requirements and approvals in spec.json are unchanged.
+- Alternatives: NO-GO and re-run design; report the issues without editing
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Final check at the 180 s boundary
+- Run: mx8llb29dyiy
+- Phase: validate-design
+- Question: The design said both that checks start only below the budget and that the last check starts at 180 s. Which rule holds, and does it satisfy requirement 1.3?
+- Decision: Exactly one final check starts when the last pause reaches the budget, none after it; it counts as the single check allowed past the budget by 1.3.
+- Alternatives: no check at the budget (time out right after the last pause); compare elapsed time again after each pause
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Probe logic in its own module
+- Run: mx8llb29dyiy
+- Phase: validate-design
+- Question: The planned changes would push importer.ts (198 lines) and likely store-reader.ts past the 200-line steering limit. Where does the new code go?
+- Decision: New history/store-probe.ts holds PROBE, READ_FNS, the probe marker, classification, STORE_WAIT and formatStoreWait; importer.ts grows by at most 2 lines.
+- Alternatives: accept the overrun; put formatStoreWait in a separate readiness text module
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Live verification is a release gate, not a design blocker
+- Run: mx8llb29dyiy
+- Phase: validate-design
+- Question: The passive readiness check relies on Zalo PC loading XS0u itself, which has not been observed live. Block the design until it is?
+- Decision: Proceed. A read-only static read of 26.11.20 shows both startup paths requiring it; tasks must carry a separate manual verification task, unchecked until a person runs it. The app was not launched.
+- Alternatives: stop until verified live; add a fallback self-require
+- Impact: high
+- Reversible: yes
+- Status: assumed

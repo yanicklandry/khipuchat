@@ -39,7 +39,7 @@
 - `types.ts` (types only), `cdp.ts` `CdpSession.evaluate` (read-only renderer calls).
 - Node globals `setTimeout`, `clearTimeout`, `Date.now`, `AbortSignal`. No new npm package.
 - Zalo PC internals: the webpack 4 JSONP loader (`window.webpackJsonp`, `require.c`, module flag `l`) and module `XS0u`. No network (`fBUP`), decryption (`z0WU`) or write modules; no new `window` globals.
-- Dependency direction: `types.ts` => `ready-wait.ts` => `store-reader.ts` => `importer.ts` => `cli.ts`. A file imports only from files to its left. `ready-wait.ts` must not import `cdp.ts` or `store-reader.ts`.
+- Dependency direction: `types.ts` => `ready-wait.ts` => `store-probe.ts` => `store-reader.ts` => `importer.ts` => `cli.ts`. A file imports only from files to its left. `ready-wait.ts` must not import `cdp.ts`, `store-probe.ts` or `store-reader.ts`.
 
 ### Revalidation Triggers
 - Any change to the `ImportError` union or to `StoreReader.probeStore` (the CLI switch and the importer tests depend on them).
@@ -60,8 +60,10 @@
 graph TB
     Cli[cli errorMessage] ==> Importer[importer runReadiness]
     Importer ==> Reader[store reader probeStore]
-    Importer ==> Format[formatStoreWait]
+    Probe ==> Format[formatStoreWait]
     Reader ==> Wait[ready wait waitFor]
+    Reader ==> Probe[store probe expression and classification]
+    Importer ==> Probe
     Reader ==> Session[cdp session evaluate]
     Session ==> Renderer[Zalo PC renderer]
     Wait ==> Types[types]
@@ -70,7 +72,7 @@ graph TB
 
 **Architecture Integration**:
 - Selected pattern: a generic bounded-wait function plus a store-specific check (classification of each answer). Rationale and rejected options are in `research.md`.
-- Boundaries: `ready-wait.ts` knows time, pacing, progress and abort, never CDP or Zalo. `store-reader.ts` knows the check expression and its classification, never timers. `importer.ts` turns progress events into lines; `cli.ts` turns the error into the message.
+- Boundaries: `ready-wait.ts` knows time, pacing, progress and abort, never CDP or Zalo. `store-probe.ts` knows the check expression, its classification, the store wait policy and the progress wording, never timers; `store-reader.ts` runs the wait over the session. `importer.ts` prints progress lines; `cli.ts` turns the error into the message.
 - Existing patterns preserved: `Result<T>`, injected session, fake-session tests keyed by call marker, exhaustive `errorMessage` switch.
 - New component rationale: `ready-wait.ts` isolates the only time-dependent logic so it can be tested alone with fake timers.
 - Steering compliance: local-only, loopback CDP, read-only renderer access, no new dependency.
@@ -89,9 +91,10 @@ graph TB
 ```
 src/platforms/zalo/history/
 ├── ready-wait.ts        # NEW: generic bounded wait (deadline, pacing, progress timer, abort race)
-├── store-reader.ts      # MODIFIED: side-effect-free PROBE, store check classification, probeStore via waitFor
+├── store-probe.ts       # NEW: side-effect-free PROBE, answer classification, STORE_WAIT, formatStoreWait
+├── store-reader.ts      # MODIFIED: probeStore via waitFor, loginTries
 ├── types.ts             # MODIFIED: store_not_ready error kind, WaitProgress
-├── importer.ts          # MODIFIED: passes signal and progress hook to probeStore, formatStoreWait
+├── importer.ts          # MODIFIED: passes signal and progress hook to probeStore
 └── cli.ts               # MODIFIED: errorMessage case for store_not_ready
 tests/
 ├── zalo-history-ready-wait.test.ts     # NEW: wait timing, cadence, abort, deadline (fake timers)
@@ -103,9 +106,10 @@ README.md                               # MODIFIED: "Zalo history import" failur
 ```
 
 ### Modified Files
-- `src/platforms/zalo/history/store-reader.ts`: replace `PROBE`; `probeStore(hooks?)` runs `waitFor` with the store policy; rename option `readyTries` to `loginTries` (login only); `sleep` stays for the login and transient retries in `getMe`.
+- `src/platforms/zalo/history/store-reader.ts`: remove `PROBE` (moves to `store-probe.ts`, with `READ_FNS` and the probe call marker, which `CALL.probe` re-uses); `probeStore(hooks?)` runs `waitFor` with the store policy; rename option `readyTries` to `loginTries` (login only); `sleep` stays for the login and transient retries in `getMe`.
 - `src/platforms/zalo/history/types.ts`: add `store_not_ready` to `ImportError`; add `WaitProgress`.
-- `src/platforms/zalo/history/importer.ts`: `runReadiness` calls `reader.probeStore({ signal: deps.signal, onProgress })`; export `formatStoreWait`.
+- `src/platforms/zalo/history/importer.ts`: `runReadiness` calls `reader.probeStore({ signal: deps.signal, onProgress })`, formatting with `formatStoreWait` from `store-probe.ts`.
+- Size rule (steering `structure.md`, 200 lines): `importer.ts` is at 198 lines, so its change must stay a net of at most 2 lines; the probe logic goes to `store-probe.ts` so `store-reader.ts` stays under the limit.
 - `src/platforms/zalo/history/cli.ts`: new `errorMessage` case. `realImport` is unchanged.
 - `README.md`: describe the timeout outcome and its retry advice next to the existing "The importer needs updating" sentence.
 
@@ -118,7 +122,7 @@ graph TB
     Classify ==> Ready[ready: continue import]
     Classify ==> Failed[failed at once: hung check, lost connection, undecodable, missing functions]
     Classify ==> Pending[pending: loader not booted, store not loaded, renderer exception, protocol error]
-    Pending ==> Deadline{elapsed at least 180 s}
+    Pending ==> Deadline{final check done or budget spent}
     Deadline ==> Pause[pause min of 2 s and time left]
     Pause ==> Check
     Deadline ==> Timeout[timed out]
@@ -129,7 +133,7 @@ graph TB
 ```
 
 Flow decisions:
-- Checks start only while the elapsed time is below the budget; the last pause ends exactly at the budget, so the last check starts at 180 s and the wait ends when it completes (1.1, 1.3). A check in flight is bounded by `cdp.ts` (65 s).
+- Deadline rule: after a pending check, time out if the elapsed time has reached the budget or that check was the final one; otherwise pause `min(2 s, time left)`. A pause that uses up the time left is followed by exactly one final check, started at the budget, and none after it (1.1, 1.3). Record "final" when the pause is chosen, not by re-reading the clock afterwards, so a timer firing early or late cannot add or skip a check. The final check counts as the one check allowed past the budget by 1.3. A check in flight is bounded by `cdp.ts` (65 s).
 - Progress is driven by its own timer (first at 10 s, then every 30 s) and fires even while a check is in flight; it is cancelled as soon as the wait ends (2.1 to 2.3).
 - The abort race covers both the in-flight check and the pause; on abort the wait resolves at once and ignores the late answer (1.5).
 
@@ -163,7 +167,7 @@ Flow decisions:
 | Component | Domain/Layer | Intent | Req Coverage | Key Dependencies | Contracts |
 |-----------|--------------|--------|--------------|------------------|-----------|
 | ReadyWait | Readiness, `ready-wait.ts` | Bounded wait with progress and abort | 1.1, 1.2, 1.3, 1.5, 2.1, 2.2, 2.3 | Node timers (P0) | Service |
-| StoreProbe | Store access, `store-reader.ts` | Side-effect-free check and classification | 1.1, 1.2, 1.4, 1.6, 3.2, 4.1, 4.2 | CdpSession (P0), ReadyWait (P0), Zalo PC loader (P0) | Service |
+| StoreProbe | Store access, `store-probe.ts` and `store-reader.ts` | Side-effect-free check and classification | 1.1, 1.2, 1.4, 1.6, 3.2, 4.1, 4.2 | CdpSession (P0), ReadyWait (P0), Zalo PC loader (P0) | Service |
 | ReadinessWiring | Orchestration, `importer.ts` | Pass signal and progress hook; format lines | 1.5, 2.1, 2.2, 3.5, 5.1 | StoreProbe (P0), Reporter (P1) | Service |
 | OperatorMessages | CLI, `cli.ts` | Timeout message | 3.1, 3.2, 3.3, 3.4, 4.3 | types (P0) | Service |
 | Docs | `README.md` | Describe timeout versus unsupported | 3.1, 3.3 | none | n/a |
@@ -199,7 +203,7 @@ export interface WaitProgress {
 
 **Responsibilities & Constraints**
 - Owns time: start time, deadline, pauses, progress timer, abort race. Knows nothing about CDP or Zalo.
-- Never runs two checks at once. Never starts a check once elapsed time has reached the budget.
+- Never runs two checks at once. Starts at most one check at the budget (the final check, see System Flows) and none after it.
 - Clears every timer and abort listener it created before resolving.
 
 **Dependencies**
@@ -246,7 +250,7 @@ export function waitFor<T>(
 - Preconditions: `budgetMs > 0`, `intervalMs > 0`, `firstNoticeMs < budgetMs`, `noticeEveryMs > 0`. `check` returns its failures as outcomes; an unexpected throw is not caught as `failed` (that would hide bugs): it rejects the returned promise after the wait has cleared its timers and listeners.
 - Postconditions:
   - `ready` or `failed`: returned right after the check that produced it, with no further pause.
-  - `timed_out`: returned after a pending check that completed at or after the budget; `waitedMs` is the measured elapsed time; `last` is the latest pending outcome.
+  - `timed_out`: returned after a pending check that was the final one or completed at or after the budget; `waitedMs` is the measured elapsed time; `last` is the latest pending outcome.
   - `aborted`: returned as soon as the signal aborts (including when already aborted on entry, before any check), without waiting for the in-flight check.
   - Progress: `onProgress` is called at `firstNoticeMs` with `first: true`, then every `noticeEveryMs` with `first: false`, while the wait is unresolved; never after resolution.
 - Invariants: at most one check in flight; no timer or listener survives resolution.
@@ -295,6 +299,7 @@ export interface StoreReaderOptions {
   loginTries?: number
 }
 
+// In store-probe.ts, with PROBE, classifyProbe and STORE_WAIT.
 /** Answer of PROBE, decoded from JSON. */
 interface ProbeAnswer {
   /** The loader has booted (push replaced). */
@@ -355,7 +360,7 @@ Mapping of `WaitEnd` to `Result<true>`:
 
 ##### Service Interface
 ```typescript
-/** One progress line for the store wait (2.1, 2.2). Seconds are whole, rounded down. */
+/** In store-probe.ts. One progress line for the store wait (2.1, 2.2). Seconds are whole, rounded down. */
 export function formatStoreWait(p: WaitProgress): string
 ```
 - First event: `Waiting for Zalo PC to finish loading (<s>s so far, up to <max>s). This can take longer on the first launch after an update.`
@@ -437,6 +442,6 @@ Operator output only (local tool): progress lines through `Reporter.info`, final
 - The probe stays read-only and loopback-only. It adds one module entry (`khipu-require`) to the page's module map and one entry per check to the `webpackJsonp` array (the existing reads already add one per call). It adds no `window` globals, loads no network, decryption or write modules, and returns only booleans and function names.
 
 ## Open Questions / Risks
-- **App-driven load not yet observed live**: the design assumes Zalo PC loads `XS0u` by itself during startup, logged in and logged out. If not, that state ends with `store_not_ready` after 180 s instead of `not_logged_in`. Resolved by the manual verification above; a failure there is a revalidation trigger for this design.
+- **App-driven load not yet observed live**: the design assumes Zalo PC loads `XS0u` by itself during startup, logged in and logged out. Static evidence on 26.11.20 supports it (design validation, 2026-12-04): the app bootstrap module `tPRg` calls `require("XS0u")`, and both `login-startup` and `main-startup` require `tPRg`. If it is nevertheless false while logged in, every import would end with `store_not_ready`; logged out, it would end that way instead of `not_logged_in`. Release gate: the implementation tasks list the manual verification as its own task, left unchecked until a person runs it, and the feature is not reported as verified before that. A failure there is a revalidation trigger for this design.
 - **Loader format change**: a webpack 5 build would always time out with detail "module loader not started"; the message's "may need updating" clause covers repeated failures.
 - **Root cause wording**: commit messages and README must not claim the 2026-11-13 failure was slowness alone; the cause (slow load or early-probe poisoning) is unverified.
