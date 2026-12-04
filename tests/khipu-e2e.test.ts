@@ -5,14 +5,21 @@
  * output. Data-querying commands (search, list messages) accept either real rows
  * or an explicit empty-results message, making the suite safe to run against
  * any DB state (empty or populated).
+ *
+ * The sync status cases read the project's local archive, so they need it to be
+ * absent, or readable without settings from the project's .env file (the
+ * temporary directory case does not load that file).
  */
 import { describe, it, expect } from 'vitest'
 import { spawnSync } from 'child_process'
+import * as fs from 'fs'
+import * as os from 'os'
 import * as path from 'path'
 
 const PROJECT_ROOT = path.join(__dirname, '..')
 const TSX = path.join(PROJECT_ROOT, 'node_modules', '.bin', 'tsx')
 const KHIPU = path.join(PROJECT_ROOT, 'src', 'khipu.ts')
+const SYNC_STATUS = path.join(PROJECT_ROOT, 'src', 'khipu-sync-status.ts')
 
 function runKhipu(args: string[], env?: Record<string, string>) {
   return spawnSync(process.execPath, [TSX, KHIPU, ...args], {
@@ -42,10 +49,31 @@ describe('khipu E2E smoke tests', () => {
     const { status, stdout, stderr } = runKhipu(['sync'])
     expect(status).toBe(0)
     // With no configured accounts, output may be empty or list platforms.
-    // The important thing is it exits cleanly (no crash).
-    // stdout + stderr combined should be accessible (no thrown error)
+    // The important thing is it exits cleanly (no crash, no error line).
     expect(typeof stdout).toBe('string')
-    expect(typeof stderr).toBe('string')
+    expect(stderr).toBe('')
+  }, 15000)
+
+  it('sync status lists an account configured only in the run directory .env', () => {
+    const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'khipu-status-e2e-'))
+    try {
+      fs.writeFileSync(path.join(runDir, '.env'), 'TELEGRAM_API_ID=999999\n')
+      // tests/setup.ts and the developer shell can set these, which would hide a missing .env load.
+      const env = Object.fromEntries(
+        Object.entries(process.env).filter(([key]) => !key.startsWith('TELEGRAM_')),
+      )
+      const { status, stdout, stderr } = spawnSync(process.execPath, [TSX, SYNC_STATUS], {
+        encoding: 'utf8',
+        timeout: 15000,
+        env,
+        cwd: runDir,
+      })
+      expect(stderr).toBe('')
+      expect(status).toBe(0)
+      expect(stdout).toMatch(/^telegram:\n  default: /m)
+    } finally {
+      fs.rmSync(runDir, { recursive: true, force: true })
+    }
   }, 15000)
 
   it('khipu search "term" --platform telegram --since 2025-01-01 --limit 5 exits 0 and prints matching rows or no-results message', () => {

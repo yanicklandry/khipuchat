@@ -33,7 +33,7 @@
   - _Depends: 1_
   - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 3.1, 3.4, 3.5, 4.1, 4.2, 4.4_
 
-- [ ] 3. Validate the command end to end
+- [x] 3. Validate the command end to end
   - The existing status smoke test also asserts empty stderr
   - A new case runs the real status script from a temporary directory holding an environment file with a fake Telegram setting, with every Telegram variable removed from the child environment, and expects Telegram to be listed
   - The script reads the project's local archive in both cases, so they require that archive to be absent, or readable without settings from the project's environment file
