@@ -88,7 +88,7 @@
   - _Boundary: WatchStartup_
   - _Depends: 2.1, 3.1_
 
-- [ ] 3.3 (P) Skip unsupported platforms in the serial all-platform sync
+- [x] 3.3 (P) Skip unsupported platforms in the serial all-platform sync
   - The serial orchestrator consults the gate before spawning a platform, logs the skip reason, and does not count the skip as a failure
   - A test with an injected server Linux host shows unsupported platforms are not spawned and the run reports no failure
   - _Requirements: 5.7_
@@ -256,3 +256,4 @@
 - 3.4: the host check goes before the initDb line at the top of each main() and before io.openArchive() in the Zalo history run. Keep the db-path import above dotenv in slack, telegram, and zalo history.
 - 3.2: gatePlatform can return run while the registry has no account; keep the daemon accounts.length === 0 check and log one not-configured line there.
 - Never run the real src/watch.ts (current or HEAD) unstubbed for a check: on a Mac it starts WhatsApp/Zalo sessions. Spawn tests copy src and stub desktop adapters.
+- sync-all and platform scripts (except telegram, slack) do not load .env: KHIPU_DEPLOYMENT and SIGNAL_BACKEND set only in .env are not seen by their gate. Mention in the deployment guide (8.6).
