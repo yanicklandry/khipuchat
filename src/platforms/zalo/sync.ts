@@ -1,5 +1,5 @@
 /**
- * Zalo adapter: pure mapping + a bounded live-capture loop over the ZaloClient port.
+ * Zalo adapter: a bounded live-capture loop over the ZaloClient port (mapping in ./mapping).
  *
  * Fidelity is deliberately bounded (Requirement R4): zca-js is a live/listener
  * client, so this captures live DMs plus the best-effort recent window Zalo
@@ -7,7 +7,7 @@
  * groups/OA channels, and image OCR (image/attachment events land as type='other').
  */
 import type Database from 'better-sqlite3-multiple-ciphers'
-import { initDb, upsertChat, insertMessage, type Chat, type Message } from '../../db'
+import { initDb, upsertChat, insertMessage } from '../../db'
 import { runSyncEntrypoint } from '../../sync-runner'
 import { isIndexed } from '../../vec-db'
 import { embedNewMessages, embedNewChats } from '../../index-embeddings'
@@ -18,8 +18,11 @@ import {
   ZaloThreadType,
   type ZaloClient,
   type ZaloThread,
-  type ZaloMessage,
 } from './client'
+import { mapChat, mapMessage } from './mapping'
+import { chooseChatName } from './names'
+
+export { mapChat, mapMessage }
 
 const DEFAULT_CAPTURE_WINDOW_MS = 20_000
 
@@ -36,40 +39,6 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-// ── Pure mapping (no I/O, no client import beyond types) ─────────────────────────
-
-export function mapChat(thread: ZaloThread, account = 'default'): Chat {
-  return {
-    external_id: thread.threadId,
-    account,
-    name: thread.name,
-    type: 'private',
-    username: null,
-    platform: 'zalo' as Platform,
-  }
-}
-
-export function mapMessage(msg: ZaloMessage, chatId: number): Message {
-  const isText = typeof msg.content === 'string' && msg.content.length > 0
-  return {
-    external_id: msg.msgId,
-    chat_id: chatId,
-    sender_id: msg.isSelf ? null : msg.senderId,
-    sender_name: msg.isSelf ? null : msg.senderName,
-    text: typeof msg.content === 'string' ? msg.content : null,
-    type: isText ? 'text' : 'other',
-    timestamp: Math.floor(msg.ts / 1000),
-    is_sender: msg.isSelf ? 1 : 0,
-    reply_to_external_id: null,
-    platform: 'zalo' as Platform,
-    media_file_path: null,
-    media_url: null,
-    media_width: null,
-    media_height: null,
-    ocr_text: null,
-  }
-}
-
 // ── Bounded capture loop ─────────────────────────────────────────────────────────
 
 async function captureSession(
@@ -80,7 +49,10 @@ async function captureSession(
 ): Promise<void> {
   const friends = await client.getFriends().catch(() => [] as ZaloThread[])
   const chatIdByThread = new Map<string, number>()
-  for (const t of friends) chatIdByThread.set(t.threadId, upsertChat(mapChat(t, account)))
+  for (const t of friends) {
+    const name = chooseChatName(account, t.threadId, t.name)
+    chatIdByThread.set(t.threadId, upsertChat(mapChat({ threadId: t.threadId, name }, account)))
+  }
 
   const touched = new Set<number>()
   let inserted = 0
@@ -94,7 +66,9 @@ async function captureSession(
       if (sinceSec !== null && Math.floor(msg.ts / 1000) <= sinceSec) return
       let chatId = chatIdByThread.get(msg.threadId)
       if (chatId === undefined) {
-        chatId = upsertChat(mapChat({ threadId: msg.threadId, name: msg.senderName ?? msg.threadId }, account))
+        // Null for outgoing: senderName is then the logged-in user's own name.
+        const name = chooseChatName(account, msg.threadId, msg.isSelf ? null : msg.senderName)
+        chatId = upsertChat(mapChat({ threadId: msg.threadId, name }, account))
         chatIdByThread.set(msg.threadId, chatId)
       }
       insertMessage(mapMessage(msg, chatId)) // idempotent: replays dedupe on (external_id, chat_id)

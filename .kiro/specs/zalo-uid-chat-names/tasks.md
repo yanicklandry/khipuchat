@@ -47,7 +47,7 @@
   - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 3.1, 3.2, 3.3, 3.4, 3.5, 4.1, 6.1_
 
 - [ ] 3. Integration: wire into the Zalo sync
-- [ ] 3.1 Protect real names during live capture
+- [x] 3.1 Protect real names during live capture
   - First move the pure chat and message mapping out of the sync module unchanged, still exposing it from the sync module so the history importer and tests are unaffected
   - Apply the name choice rule to both chat writes: friend seeding and the first message of an unseen thread
   - Never offer the logged-in user's name for an outgoing message
