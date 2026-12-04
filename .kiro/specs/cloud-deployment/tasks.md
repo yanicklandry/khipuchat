@@ -104,7 +104,7 @@
   - _Depends: 2.2, 3.1_
 
 - [ ] 4. Authenticated ingress server
-- [ ] 4.1 (P) Define the ingress contracts and load ingress configuration
+- [x] 4.1 (P) Define the ingress contracts and load ingress configuration
   - Publish the downstream module contract (module id, optional token header, optional body limit, optional capability path declaration, mount function), the module context (archive handle, module-prefixed logger, clock, resolved environment), the capability path declaration and verified capability types, the logger, the token set and module auth info (with optional capability paths), the locals key for the verified capability, and the ingress configuration types (with a nullable signing key), as specified in the design
   - Load host (loopback default), port (3334 default), trust-proxy flag, master token, and per-module tokens for registered module ids; reject a missing token, any token shorter than 32 characters, and an invalid port with typed errors naming the setting (the signing key is wired in by 4.2)
   - Unit tests cover defaults, each error, and that per-module tokens are read only for registered ids, and they pass
@@ -258,3 +258,4 @@
 - Never run the real src/watch.ts (current or HEAD) unstubbed for a check: on a Mac it starts WhatsApp/Zalo sessions. Spawn tests copy src and stub desktop adapters.
 - sync-all and platform scripts (except telegram, slack) do not load .env: KHIPU_DEPLOYMENT and SIGNAL_BACKEND set only in .env are not seen by their gate. Mention in the deployment guide (8.6).
 - Reviewer briefs must include the implementer's RED_PHASE_OUTPUT verbatim; do not ask reviewers to reproduce RED against HEAD sources (denied by the permission classifier).
+- 4.5: use formatIngressConfigError (src/ingress/config.ts) for the exit message; port 0 is rejected, so the spawn test must pick a free port first.
