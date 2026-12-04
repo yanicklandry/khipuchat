@@ -1,6 +1,21 @@
 {
   "backlog": [],
-  "ready": [],
+  "ready": [
+    "setup-sync-stale-path",
+    "sync-status-env-accounts",
+    "khipu-doctor",
+    "zalo-uid-chat-names",
+    "zalo-history-probe-window",
+    "remote-mcp-followups",
+    "cloud-deployment",
+    "message-events",
+    "llm-provider",
+    "slack-all-workspaces",
+    "presence-context",
+    "triage-agent",
+    "notifier",
+    "action-runner"
+  ],
   "in-progress": [],
   "done": [
     "platform-abstraction",
@@ -23,7 +38,13 @@
     "image-support",
     "telegram-image-sync",
     "setup-wizard",
-    "facebook-messenger"
+    "facebook-messenger",
+    "sync-account-routing",
+    "ollama-mcp",
+    "signal-direct",
+    "zalo-sync",
+    "zalo-full-history",
+    "remote-mcp"
   ],
   "failed": [],
   "retryCount": {}

@@ -31,5 +31,51 @@
       "sha256": "4d488b021e9b79eadd9c8bd48c88f2c2e8e47e17117a82d76d1afa45b665fb14"
     }
   ],
-  "acknowledgement": null
+  "acknowledgement": {
+    "at": "2026-12-04T06:22:44.475Z",
+    "files": [
+      {
+        "path": ".env.example",
+        "sha256": "bc886e5ef934a9ab581543a01c3c69cc64b7f776de4e0ce2de936917a781240a"
+      },
+      {
+        "path": "src/khipu.ts",
+        "sha256": "32f18429a7eebf629bc73f7170f17e0b45a30370d34e68df5bf10467eed21e18"
+      },
+      {
+        "path": "tests/khipu.test.ts",
+        "sha256": "e084ad17e777efa9bf843040428b7f157b50f980829a721021279af59fc2fe48"
+      },
+      {
+        "path": "docs/TOKENS.md",
+        "sha256": "5cf84498871b0adad1faf55c0929216e82d517f6256b2ab177d6919ff58ea610"
+      },
+      {
+        "path": "scripts/setup-env.sh",
+        "sha256": "f27ceeac1bd89f8cf0316283b3dd3d16cbc19d2ed4fff7cd9e647ca4e76daf39"
+      },
+      {
+        "path": "src/setup-env.ts",
+        "sha256": "1a9b1d9185d09d4d7199990896f438bb67960d9c4dd0e57f1bdea2f496a199c9"
+      },
+      {
+        "path": "tests/setup-env.test.ts",
+        "sha256": "4d488b021e9b79eadd9c8bd48c88f2c2e8e47e17117a82d76d1afa45b665fb14"
+      }
+    ],
+    "artifacts": [
+      {
+        "path": "requirements.md",
+        "sha256": "55d8c82176ac2406feab864b4e8c16efdb0c20d96e5a199b3848fae2ee808874"
+      },
+      {
+        "path": "design.md",
+        "sha256": "d3c00cdb5540c4e7c3714ed22e12b29e8619fd858580ff686633d7e7a47f85e5"
+      },
+      {
+        "path": "tasks.md",
+        "sha256": "153bf8376aa1738bf2aafe986059729703aaa0b5587c007952d3969a9935c22b"
+      }
+    ]
+  }
 }

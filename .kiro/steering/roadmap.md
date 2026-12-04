@@ -105,9 +105,23 @@ Cross-spec decisions binding all Phase 5 specs: `.kiro/specs/phase5-cross-spec-d
 
 ### Phase 5 direct implementation candidates (found during discovery scan)
 - [x] watch-lastsync -- absorbed by message-events (decision D1): `src/watch.ts` never calls `setPlatformLastSyncedAt`, so the daemon's `since` never advances; without it every daemon event is `backfill` and triage ignores it.
-- [ ] setup-sync-stale-path -- `src/setup-sync.ts` launchd plist points `SYNC_SCRIPT` at nonexistent `src/sync.ts`. Use presence-context's shared `src/launchd-plist.ts` helper once it exists (decision D9).
+- [x] setup-sync-stale-path -- promoted to a spec in Phase 6 (2026-12-04): the installed agent is crash-looping. `src/setup-sync.ts` launchd plist points `SYNC_SCRIPT` at nonexistent `src/sync.ts`. Use presence-context's shared `src/launchd-plist.ts` helper once it exists (decision D9).
 - [x] ci-node-24 -- absorbed by cloud-deployment task 7.4 (Node 24 + `[master, main]` triggers); do not open a separate PR.
 - [ ] beeper-base-url -- not needed for Phase 5; noted only: `http://localhost:23373` is hardcoded in 3 legacy Beeper clients, which are slated for replacement anyway.
+
+## Phase 6 (2026-12-04 status review): bug fixes and health
+
+Found during a status review on 2026-12-04: the background sync agent had been crash-looping, so the archive was about 3 weeks stale. These run before the Phase 5 specs in the tukuy queue because they are small and independent.
+
+### Specs (dependency order) - Phase 6
+- [x] setup-sync-stale-path -- (P1, bug) `khipu setup-sync` installs a launchd agent that runs the deleted `src/sync.ts`; run `src/watch.ts`, check the script exists, stop endless restarts, cap the log, reinstall on this Mac. Dependencies: none
+- [x] sync-status-env-accounts -- (P2, bug) `khipu sync-status` does not load `.env`, so env-configured accounts (Telegram, Slack) are missing and iMessage shows "never" despite archived data. Dependencies: none
+- [x] khipu-doctor -- (P2) `khipu doctor` health check: daemon really running, staleness per platform and account, log size, Node 24 ABI, missing credentials; non-zero exit on failure. Dependencies: setup-sync-stale-path, sync-status-env-accounts
+- [x] zalo-uid-chat-names -- (P3, bug) resolve the 26 Zalo chats still named by bare uid through zca-js user info in zalo-sync. Dependencies: none
+- [x] zalo-history-probe-window -- (P3, bug) `khipu import zalo-history` gives up too early on the first launch after a Zalo PC update; longer or adaptive probe and an accurate message. Dependencies: none
+- [x] remote-mcp-followups -- (P3) GitHub issue #11: ignore empty allowlist entries, consolidate helpers duplicated between `src/remote-mcp/*` and `src/mcp.ts`. Dependencies: none
+
+Not in tukuy: GitHub issue #9 (hyphen search crash) already has PR #12 open; review and merge it.
 
 ## Existing Spec Updates
 - [x] web-ui -- extended by web-ui-enhancements (chat layout + semantic search UI)
