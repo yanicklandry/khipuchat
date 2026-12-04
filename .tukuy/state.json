@@ -5,18 +5,19 @@
     "discovery",
     "init",
     "requirements",
-    "validate-gap"
+    "validate-gap",
+    "design"
   ],
   "done": false,
   "run": {
     "runId": "mx8llb29dyiy",
     "pid": 19803,
     "startedAt": "2026-12-04T06:23:42.780Z",
-    "heartbeatAt": "2026-12-04T14:55:12.052Z",
+    "heartbeatAt": "2026-12-04T15:02:48.548Z",
     "exit": null,
     "spec": "cloud-deployment",
-    "phase": "design",
-    "phaseStartedAt": "2026-12-04T14:55:12.052Z",
+    "phase": "validate-design",
+    "phaseStartedAt": "2026-12-04T15:02:48.548Z",
     "parked": true
   },
   "completedQueueSpecs": [

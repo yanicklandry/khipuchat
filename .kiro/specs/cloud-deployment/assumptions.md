@@ -237,3 +237,33 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Design validation verdict is GO with fixes applied
+- Run: mx8llb29dyiy
+- Phase: validate-design
+- Question: The review found three local design flaws. Return NO-GO and wait for a redesign, or apply the recommended fixes and pass?
+- Decision: GO. Applied the three fixes to design.md: container-fixed settings pinned in compose `environment` with commented lines in `.env.example`; Signal backend selector moved to a dependency-free module; restore and archive-move procedure with ownership and WAL handling. spec.json approvals, requirements.md and tasks.md are unchanged.
+- Alternatives: NO-GO and rerun the design phase; GO and only report the findings
+- Impact: medium
+- Reversible: yes
+- Status: assumed
+
+## Server settings are not overridable from .env under compose
+- Run: mx8llb29dyiy
+- Phase: validate-design
+- Question: Should operators be able to change the in-container database path, media directory, bind hosts or ports through `.env`?
+- Decision: No. Compose pins them so a copied Mac `.env` cannot break the server; an operator who needs other values uses a docker-compose.override.yml.
+- Alternatives: Leave them to image ENV and warn in the guide
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Leave validation edits uncommitted
+- Run: mx8llb29dyiy
+- Phase: validate-design
+- Question: Commit the design fixes now, or leave them for the harness?
+- Decision: Left uncommitted, as in the design phase.
+- Alternatives: Commit and push to master now
+- Impact: low
+- Reversible: yes
+- Status: assumed
