@@ -387,3 +387,13 @@
 - Impact: high
 - Reversible: yes
 - Status: assumed
+
+## Serialize first archive setup in initDb
+- Run: mx8llb29dyiy
+- Phase: impl
+- Question: Final validation found that services opening a new archive together can fail with "database is locked". The design limits initDb changes to mkdir and lock wait. Widen it?
+- Decision: Yes. Schema and migrations run in one immediate transaction and the open is retried on lock errors for a bounded time. Reviewed against old schema layouts.
+- Alternatives: Start order dependencies in compose; Accept the restart on first start
+- Impact: medium
+- Reversible: yes
+- Status: assumed

@@ -1,3 +1,4 @@
+import * as fs from 'node:fs'
 import Database from 'better-sqlite3-multiple-ciphers'
 import type { Platform } from './platforms/types'
 import { loadVecExtension, createVecSchema } from './vec-db'
@@ -87,26 +88,66 @@ function db(): Database.Database {
   return _db
 }
 
+// First opens of one archive can collide (compose starts several services at
+// once), and SQLite reports some of those collisions without waiting on the lock.
+// The open is retried within the same 5 seconds as the lock wait.
+const LOCK_WAIT_MS = 5000
+const OPEN_RETRY_PAUSE_MS = 25
+
 export function initDb(path: string): Database.Database {
   ensureArchiveDir(path)
-  _db = new Database(path)
+  const startedEmpty = path !== ':memory:' && !fs.statSync(path, { throwIfNoEntry: false })?.size
+  const deadline = Date.now() + LOCK_WAIT_MS
+  for (;;) {
+    const database = new Database(path)
+    _db = database
+    try {
+      prepareArchive(database, path)
+      return database
+    } catch (err) {
+      if (Date.now() >= deadline || !isOpenCollision(err, startedEmpty)) throw err
+      database.close()
+      pause(OPEN_RETRY_PAUSE_MS * (1 + Math.random()))
+    }
+  }
+}
+
+function prepareArchive(database: Database.Database, path: string): void {
   const dbKey = process.env['DB_KEY']
   if (dbKey && path !== ':memory:') {
     try {
-      _db.pragma(`key="${dbKey.replace(/"/g, '')}"`)
+      database.pragma(`key="${dbKey.replace(/"/g, '')}"`)
     } catch (err) {
       throw new Error('DB_KEY is set but the database could not be opened — key may be incorrect')
     }
   }
-  _db.pragma('busy_timeout = 5000')
-  _db.pragma('journal_mode = WAL')
-  _db.pragma('foreign_keys = ON')
-  loadVecExtension(_db)
-  createSchema(_db)
-  runMigrations(_db)
-  createVecSchema(_db)
-  _db.exec("INSERT INTO messages_fts(messages_fts) VALUES ('rebuild')")
-  return _db
+  database.pragma(`busy_timeout = ${LOCK_WAIT_MS}`)
+  database.pragma('journal_mode = WAL')
+  database.pragma('foreign_keys = ON')
+  loadVecExtension(database)
+  // One writer at a time: the migrations check for a column and then add it.
+  database.transaction(() => {
+    createSchema(database)
+    runMigrations(database)
+    createVecSchema(database)
+  }).immediate()
+  database.exec("INSERT INTO messages_fts(messages_fts) VALUES ('rebuild')")
+}
+
+/**
+ * Errors that another opener of the same archive causes. When the file started
+ * empty, openers of an encrypted archive can each pick their own salt; all but
+ * the first writer then see "not a database" until they open the file again.
+ * On an existing archive that error means a wrong key and is never retried.
+ */
+function isOpenCollision(err: unknown, startedEmpty: boolean): boolean {
+  const code = (err as { code?: unknown }).code
+  if (typeof code !== 'string') return false
+  return code.startsWith('SQLITE_BUSY') || (startedEmpty && code === 'SQLITE_NOTADB')
+}
+
+function pause(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 }
 
 function createSchema(database: Database.Database): void {

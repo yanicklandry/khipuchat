@@ -969,6 +969,7 @@ export const INGRESS_MODULES: readonly IngressModule[] = []
 - First statement: `ensureArchiveDir(dbPath)` (2.4).
 - `PRAGMA busy_timeout = 5000` after the key pragma and before `journal_mode`. The installed driver already defaults to 5000 ms (observed, research.md); the explicit pragma pins requirement 3.3's 5 second figure so a driver default change cannot silently alter it. Not a behavior change today; a test asserts the value on an opened handle.
 - Readers on a WAL database do not block on the writer; the waits that matter are the per-open schema and FTS work in `initDb` when several services restart together. Its duration on a large archive is a known, pre-existing cost (research.md).
+- Final validation remediation (3.3, 4.1): concurrent first opens failed, so this widens the "only parent directory and lock wait in `initDb`" boundary. Schema creation, migrations, and vector schema now run in one immediate transaction. The open is retried for at most 5 seconds on `SQLITE_BUSY` (the switch to WAL fails without waiting on the lock), and on `SQLITE_NOTADB` only when the file was empty at the start (openers of a new encrypted archive can each pick their own salt). An existing archive opened with a wrong key still fails at once. The database file is never deleted or recreated. Covered by `tests/db-concurrent-open.test.ts`.
 
 #### WatchStartup (`src/watch.ts` changes)
 

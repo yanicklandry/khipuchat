@@ -102,7 +102,7 @@ Node.js is not needed on the server: it is part of the image.
 
    `ingress` should show `healthy` after a few seconds. The sync log has one line for each platform that is not started, for example `[imessage] skipped: requires macos (host: linux, deployment: server)`. With no platform credentials it then prints `Watch daemon started with no active adapters.` and stays up.
 
-A service that keeps restarting has a configuration error. `docker compose logs <service>` shows it:
+A service that keeps restarting usually has a configuration error. `docker compose logs <service>` shows the cause:
 
 | Message | Cause |
 |---|---|
@@ -111,6 +111,7 @@ A service that keeps restarting has a configuration error. `docker compose logs 
 | `cannot open the archive: file is not a database` (the web UI prints `SQLITE_NOTADB`) | `DB_KEY` does not match the archive |
 | `<NAME> and <NAME>_FILE are both set; set only one of them` | A secret is given twice |
 | `<NAME>_FILE: cannot read the file ...` or `... is empty` | A secret file is missing, unreadable by uid 1000, or empty |
+| `database is locked` | Not a configuration error: another service held the archive for more than 5 seconds, which can happen while a large archive is prepared at start. The restart tries again |
 
 After you change `.env`, run `docker compose up -d` again. `docker compose restart` does not apply the new values.
 
