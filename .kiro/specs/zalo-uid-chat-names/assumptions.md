@@ -87,3 +87,73 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Requirements auto-approved for design
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: Requirements are not marked approved; may design proceed?
+- Decision: Proceeded under the -y flag and marked requirements approved in spec.json.
+- Alternatives: stop and wait for human approval
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Lookup pacing, timeout and batch defaults
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: What pause between batches and what request timeout should name lookup use?
+- Decision: Batches of 20 (clamped 1 to 20), 1500 ms pause between batches, 15000 ms timeout per request; internal defaults only, no user setting.
+- Alternatives: 5 s pause; no timeout; a configurable env var
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## getUserInfo response parsing
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: The live key format of changed_profiles cannot be verified offline. How should profiles be matched to uids?
+- Decision: Use profile.userId when present, else the key, strip any _<n> suffix, keep only requested uids, ignore unchanged_profiles; a missing uid means no name.
+- Alternatives: match on key only; send a per-uid fallback request when a uid is missing
+- Impact: medium
+- Reversible: yes
+- Status: assumed
+
+## Official Accounts not detected from profiles
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: Should lookup skip contacts whose profile looks like an Official Account?
+- Decision: No: detection relies on stored type = private, and profile OA fields are not parsed, since their values are undocumented and the importer already filters OAs.
+- Alternatives: skip profiles with non-empty oaInfo; add an OA column
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Name guard placement
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: Where should the rule that stops uids and the user's own name from overwriting real names live?
+- Decision: In the Zalo names module, applied before both Zalo chat writes during capture; upsertChat stays unchanged for all platforms. Friends with a real display name still refresh the stored name as today.
+- Alternatives: change upsertChat globally; never update an existing name from capture
+- Impact: medium
+- Reversible: yes
+- Status: assumed
+
+## Re-index strategy for renamed chats
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: How should renamed chats be updated in the chat search index?
+- Decision: New reembedChats helper overwrites the vector after a successful embed; on failure the old vector stays and the failure is logged.
+- Alternatives: delete the vector and let embedNewChats rebuild it; rely on --force reindex
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## File-size extractions
+- Run: mx8llb29dyiy
+- Phase: design
+- Question: sync.ts and client.ts are at the 200-line limit. How should new code fit?
+- Decision: Move mapChat and mapMessage to mapping.ts with a re-export from sync.ts, put response parsing in user-info.ts, and move QR login to login.ts only if client.ts still exceeds 200 lines.
+- Alternatives: accept files over 200 lines; move the whole capture loop to a new module
+- Impact: low
+- Reversible: yes
+- Status: assumed

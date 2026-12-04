@@ -92,3 +92,94 @@ After `client.stop()` (listener only; HTTP calls still use the logged-in API) an
 - Chats already misnamed with the user's own name by defect 2 are not uid named, so this feature will not correct them.
 - Stored `sender_name` values equal to a uid (imported history) stay unchanged.
 - A later history import that renames a uid chat leaves its chat vector stale.
+
+---
+
+# Design Discovery and Synthesis (design phase)
+
+## Summary
+- **Feature**: `zalo-uid-chat-names`
+- **Discovery Scope**: Extension (light discovery: integration points in the Zalo adapter, zca-js source read locally, no web research needed)
+- **Key Findings**:
+  - zca-js 2.2.0 `getUserInfo(userId | userId[])` posts one request for the whole list, appends `_0` to each uid, and returns `{ changed_profiles, unchanged_profiles, phonebook_version }`. `changed_profiles` values are full `User` objects with `userId`, `displayName`, `zaloName`.
+  - zca-js `request()` has no timeout or abort signal, so the design adds a per-batch timeout in the resolver.
+  - `sync.ts` (196 lines) and `client.ts` (189 lines) sit at the 200-line limit, so the design extracts `mapChat`/`mapMessage` into `mapping.ts` and response parsing into `user-info.ts`.
+
+## Research Log
+
+### zca-js getUserInfo contract
+- **Context**: Gap analysis items 1, 2, 4 and 6.
+- **Sources Consulted**: `node_modules/zca-js/dist/apis/getUserInfo.{js,d.ts}`, `node_modules/zca-js/dist/models/User.d.ts`, `node_modules/zca-js/dist/utils.js` (`request`).
+- **Findings**:
+  - Endpoint `profile/api/social/friend/getprofiles/v2`; request carries `friend_pversion_map` with `uid_0` entries and the current phonebook version.
+  - The key format of `changed_profiles` cannot be confirmed offline; `User.userId` is present in the typed model.
+  - `unchanged_profiles` is typed `Partial<UnchangedProfileInfo>` and carries no name fields; with a version-0 request it is expected to be empty, but it is ignored either way.
+  - No server batch limit is documented; the requirement's cap of 20 stands.
+  - `request` awaits `ctx.options.polyfill(url, options)` with no timeout.
+- **Implications**: Parsing keys on `profile.userId`, falling back to the key, stripping any `_<n>` suffix, and filtering to the requested set. Timeout policy lives in `names.ts`.
+
+### Behaviour for non-friends, blocked or deactivated accounts
+- **Context**: Gap analysis item 3.
+- **Findings**: Not verifiable without a live account. The design treats a missing uid in the response as "no name" and a rejected request as a failed batch, which covers both possibilities (one bad uid omitted, or the whole batch rejected).
+- **Implications**: No per-uid fallback request inside a run (3.2 forbids repeats); a batch that fails because of one uid is retried on the next sync.
+
+### Official Accounts
+- **Context**: Gap analysis item 7.
+- **Findings**: The `User` model carries `oaInfo` and `type`, but the meaning of their values is undocumented, and `chats` has no OA flag. The importer already filters OAs out.
+- **Implications**: Detection relies on `type = 'private'`; profile OA fields are not parsed. Recorded as a revalidation trigger if an OA flag is ever added.
+
+### Re-index path
+- **Context**: Gap analysis section 3, re-index choices.
+- **Findings**: `upsertChatVector` deletes then inserts; `embedNewChats` skips indexed chats; `sync-runner.ts` rebuilds embeddings only on `--force`.
+- **Implications**: New `reembedChats` overwrites after a successful embed, so a failure keeps the old vector instead of leaving a gap.
+
+## Architecture Pattern Evaluation
+
+| Option | Description | Strengths | Risks / Limitations | Notes |
+|--------|-------------|-----------|---------------------|-------|
+| A: extend sync.ts and client.ts | All logic in existing files | Fewest files | Breaks the 200-line limit; batching only testable through a capture run | Rejected |
+| B: names.ts with full ownership | Resolver and guard in a new module | Testable alone | Still needs port and sync edits | Close to selected |
+| C: hybrid (selected) | Port method + `user-info.ts` parser + `names.ts` rules and resolver + thin wiring in `sync.ts` | Response shape isolated; rules in one place; no import cycle | Two new small files plus a mapping extraction | Matches existing ports-and-adapters style |
+
+## Design Decisions
+
+### Decision: Port returns profiles, not chosen names
+- **Context**: 1.3 and 1.4 define a naming rule; the response shape is unverified.
+- **Alternatives Considered**:
+  1. Port returns a `uid => name` map (rule inside the client).
+  2. Port returns `ZaloUserProfile[]`; rule in `names.ts`.
+- **Selected Approach**: 2.
+- **Rationale**: Keeps the naming rule in one module shared with the capture guard, and keeps the client a thin transport.
+- **Trade-offs**: One extra type.
+- **Follow-up**: Confirm the live key format on first real run (log counts only).
+
+### Decision: Name guard in names.ts, not in upsertChat
+- **Context**: 2.1 and 2.2; `upsertChat` is shared by all platforms.
+- **Selected Approach**: `chooseChatName(account, uid, candidate)` reads the stored name via a new `getChatName` and is applied before both Zalo chat writes; own messages pass `null`.
+- **Rationale**: No behaviour change for other platforms; one rule for capture and resolution.
+- **Trade-offs**: One extra read per seeded friend (about 100 synchronous SQLite reads).
+
+### Decision: Batch pacing defaults
+- **Context**: 3.1 leaves pause length and timeout to design.
+- **Selected Approach**: batch size 20 (clamped 1..20), pause 1500 ms, timeout 15000 ms, all overridable only through the internal options argument (no user setting, per 5.2).
+- **Rationale**: Two requests for the current 26 chats; conservative pacing well below normal client traffic.
+
+### Decision: Line-limit extractions
+- **Selected Approach**: `mapChat`/`mapMessage` move to `mapping.ts` and are re-exported from `sync.ts`; zca-js response parsing goes to `user-info.ts`; `loginWithQr` moves to `login.ts` only if `client.ts` still exceeds 200 lines.
+- **Rationale**: Project rule; re-export keeps importer and test imports unchanged.
+- **Trade-offs**: Small diff noise outside the feature's core.
+
+## Synthesis Outcomes
+- **Generalization**: The capture guard and the resolver are two uses of one rule ("what is a real name for this uid"), so both live in `names.ts`. The DB helpers are generic over platform (`listChatsNamedByExternalId(platform, account, type)`), while their only caller is Zalo.
+- **Build vs. adopt**: Adopt zca-js `getUserInfo` (already installed); build only the parser, batching and timeout, which are a few lines and need no library. No new dependency.
+- **Simplification**: No configuration, no retry loop, no per-uid fallback request, no OA detection, no new table or column, no change to `upsertChat` or query surfaces.
+
+## Risks & Mitigations
+- Live response key format differs from the assumption: parser accepts both bare and suffixed keys and prefers `profile.userId`.
+- Zalo rate-limits or locks the account: at most two requests per run for the current archive, paced and timed out; failures never retried within a run.
+- A hung request stalls the sync: 15 s timeout per batch.
+- Chats renamed earlier to the user's own name are not corrected: out of scope, noted for a follow-up.
+
+## Skills and guidance consulted
+- `kiro-spec-design` rules: design-principles, design-discovery-light, design-synthesis, design-review-gate; templates `specs/design.md` and `specs/research.md`.
+- Steering: `product.md` (via phase context), `tech.md`, `structure.md` (200-line rule, `db.ts` as the only adapter entry point, flat `tests/` naming).
