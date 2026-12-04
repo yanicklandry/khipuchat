@@ -1,6 +1,6 @@
 # Implementation Plan
 
-- [ ] 1. Foundation: lookup, storage and index building blocks
+- [x] 1. Foundation: lookup, storage and index building blocks
 - [x] 1.1 (P) Add profile lookup to the Zalo client port
   - Request profiles for one batch of uids through the already logged-in session, with no new login, setting or other destination
   - Turn the raw response into profiles for requested uids only: accept suffixed or bare keys, tolerate a missing or unexpected identifier, ignore the unchanged list, return nothing for malformed input
@@ -19,7 +19,7 @@
   - _Boundary: ChatNameStore_
   - _Requirements: 1.1, 1.6, 1.7, 4.2_
 
-- [ ] 1.3 (P) Add re-embedding of given chats in the search index
+- [x] 1.3 (P) Add re-embedding of given chats in the search index
   - Rebuild each chat's vector from its current name and recent snippets, using the same input format as new chat indexing, whether or not a vector already exists
   - On a failure for one chat, keep its previous vector, record it as failed and continue with the others
   - Done when tests in their own test file, with the local embedder mocked, show a vector replaced using the new name and a failing chat reported while the rest succeed

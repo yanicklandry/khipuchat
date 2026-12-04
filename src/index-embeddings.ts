@@ -92,6 +92,15 @@ export async function embedNewMessages(chatIds: number[]): Promise<void> {
 }
 
 /**
+ * Chat embedding input: the name followed by recent message snippets.
+ * Returns null when there is nothing to embed.
+ */
+async function embedChat(chat: { id: number; name: string }): Promise<Float32Array | null> {
+  const input = [chat.name, ...getChatSnippets(chat.id)].filter(Boolean).join('. ')
+  return input.trim() ? embedOne(input) : null
+}
+
+/**
  * Embed any chats not yet in vec_chats for the given chat IDs.
  * Called by platform sync scripts after syncing a chat.
  */
@@ -109,15 +118,43 @@ export async function embedNewChats(chatIds: number[]): Promise<void> {
 
   for (const chat of chats) {
     try {
-      const snippets = getChatSnippets(chat.id)
-      const input = [chat.name, ...snippets].filter(Boolean).join('. ')
-      if (!input.trim()) continue
-      const vec = await embedOne(input)
-      upsertChatVector(chat.id, vec)
+      const vec = await embedChat(chat)
+      if (vec) upsertChatVector(chat.id, vec)
     } catch (err) {
       console.error(`[embed] chat ${chat.id} failed:`, err)
     }
   }
+}
+
+export interface ReembedResult {
+  reembedded: number
+  failed: number[]
+}
+
+/**
+ * Rebuild the vector of each given chat under its current name, whether or not
+ * one already exists. A failing chat keeps its previous vector and is listed in
+ * `failed`; the remaining chats are still processed.
+ */
+export async function reembedChats(chatIds: readonly number[]): Promise<ReembedResult> {
+  const result: ReembedResult = { reembedded: 0, failed: [] }
+  const findChat = getDb().prepare('SELECT id, name FROM chats WHERE id = ?')
+
+  for (const chatId of chatIds) {
+    try {
+      const chat = findChat.get(chatId) as { id: number; name: string } | undefined
+      if (!chat) continue
+      const vec = await embedChat(chat)
+      if (!vec) continue
+      // upsert is delete then insert: the transaction restores the old vector if the insert fails
+      getDb().transaction(() => upsertChatVector(chat.id, vec))()
+      result.reembedded++
+    } catch {
+      result.failed.push(chatId)
+    }
+  }
+
+  return result
 }
 
 // ── Platform-scoped helpers ────────────────────────────────────────────────────
