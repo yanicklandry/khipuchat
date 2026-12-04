@@ -158,7 +158,7 @@ async function runCapture(
       `[zalo] Error: ${e.message}\n` +
         '[zalo] Note: zca-js is an unofficial Zalo client that may break on Zalo updates and carries account-lock risk.\n',
     )
-    process.exit(1)
+    throw err
   } finally {
     await client?.stop().catch(() => {})
   }

@@ -142,9 +142,9 @@ export function createWhatsAppAdapter(account: string, credentials: AccountCrede
           `[whatsapp] Error: ${e.message}\n` +
           '[whatsapp] Note: whatsapp-web.js uses an unofficial API and may break on WhatsApp updates.\n',
         )
-        process.exit(1)
+        throw err
       } finally {
-        await client?.destroy()
+        await client?.destroy().catch(() => {})
       }
     },
     async syncIncremental(_db: Database.Database, since: Date): Promise<void> {
@@ -160,9 +160,9 @@ export function createWhatsAppAdapter(account: string, credentials: AccountCrede
           `[whatsapp] Error: ${e.message}\n` +
           '[whatsapp] Note: whatsapp-web.js uses an unofficial API and may break on WhatsApp updates.\n',
         )
-        process.exit(1)
+        throw err
       } finally {
-        await client?.destroy()
+        await client?.destroy().catch(() => {})
       }
     },
     startListener(_db: Database.Database): void {},

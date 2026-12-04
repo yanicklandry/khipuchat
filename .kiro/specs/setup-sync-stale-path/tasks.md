@@ -48,7 +48,7 @@ All test runs use Node 24. Implementation tasks (1 to 4.1) must not touch the re
   - _Depends: 1_
   - _Requirements: 1.5, 2.6, 2.7, 6.1_
 
-- [ ] 2.6 (P) Keep Zalo and WhatsApp errors inside the poll cycle
+- [x] 2.6 (P) Keep Zalo and WhatsApp errors inside the poll cycle
   - Replace the whole-process exits in the Zalo capture and WhatsApp backfill and incremental error paths with a rethrow, keeping the error text and client cleanup; other adapters stay unchanged
   - Observable: adapter tests show the original error rejected and process exit never called, a daemon poll cycle logs it and resolves, and one-shot runs still exit 1
   - _Boundary: Adapter exit fix_

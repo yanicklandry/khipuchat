@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { initDb, getChats, getDb, rebuildFtsIndex } from '../src/db'
 import { loadRegistry } from '../src/account-registry'
 import { handleListChats, handleListMessages, handleSearchMessages } from '../src/query-handlers'
+import { runSyncEntrypoint } from '../src/sync-runner'
 
 // Mock the zca-js wrapper so no real login/network ever happens. We keep the real
 // enum/types/mapping-adjacent exports via importActual and only stub createZaloClient.
@@ -237,18 +238,51 @@ describe('createZaloAdapter', () => {
     expect(() => adapter.startListener(getDb())).not.toThrow()
   })
 
-  it('writes a Zalo-naming stderr message and exits non-zero on a client failure', async () => {
-    vi.mocked(createZaloClient).mockRejectedValueOnce(new Error('auth rejected'))
-    const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+  it.each(['runBackfill', 'syncIncremental'] as const)(
+    '%s rejects with the original client error, names Zalo on stderr and never exits the process',
+    async (method) => {
+      const failure = new Error('auth rejected')
+      vi.mocked(createZaloClient).mockRejectedValueOnce(failure)
+      const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+      const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
+
+      const adapter = createZaloAdapter('default', { name: 'default', fields: {} })
+      const run = method === 'runBackfill'
+        ? adapter.runBackfill(getDb())
+        : adapter.syncIncremental!(getDb(), new Date(0))
+      await expect(run).rejects.toBe(failure)
+
+      const out = stderrSpy.mock.calls.map(c => String(c[0])).join('')
+      expect(out).toContain('[zalo] Error: auth rejected')
+      expect(out).toMatch(/unofficial/i)
+      expect(exitSpy).not.toHaveBeenCalled()
+    },
+  )
+
+  it('stops the client and keeps the original error when the capture fails', async () => {
+    const failure = new Error('listener failed')
+    const client = makeMockClient()
+    client.start = () => { throw failure }
+    client.stop = vi.fn().mockRejectedValue(new Error('stop failed'))
+    vi.mocked(createZaloClient).mockResolvedValueOnce(client)
+    vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
 
     const adapter = createZaloAdapter('default', { name: 'default', fields: {} })
-    await adapter.runBackfill(getDb())
+    await expect(adapter.runBackfill(getDb())).rejects.toBe(failure)
 
-    const out = stderrSpy.mock.calls.map(c => String(c[0])).join('')
-    expect(out).toContain('[zalo] Error: auth rejected')
-    expect(out).toMatch(/unofficial/i)
-    expect(exitSpy).toHaveBeenCalledWith(1)
+    expect(client.stop).toHaveBeenCalled()
+    expect(exitSpy).not.toHaveBeenCalled()
+  })
+
+  it('still fails a one-shot sync run, so the CLI entrypoint exits 1', async () => {
+    vi.mocked(createZaloClient).mockRejectedValueOnce(new Error('auth rejected'))
+    vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+    vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
+    const registry = { listAccounts: () => ['default'], credentialsFor: () => ({ name: 'default', fields: {} }) }
+
+    await expect(runSyncEntrypoint('zalo', createZaloAdapter, getDb(), [], registry))
+      .rejects.toThrow('1 of 1 account(s) failed to sync: default: auth rejected')
   })
 })
 

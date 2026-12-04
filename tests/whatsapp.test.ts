@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
 import { initDb, getChats, getDb } from '../src/db'
+import { runSyncEntrypoint } from '../src/sync-runner'
 import {
   hashStr,
   mapChat,
@@ -7,8 +8,16 @@ import {
   runBackfillImpl,
   runIncrementalImpl,
   parseArgs,
+  createWhatsAppAdapter,
 } from '../src/platforms/whatsapp/sync'
-import type { WhatsAppClient, WAChat, WAMessage } from '../src/platforms/whatsapp/client'
+import { createWhatsAppClient, type WhatsAppClient, type WAChat, type WAMessage } from '../src/platforms/whatsapp/client'
+
+// Delegates to the real factory (the debug tests mock whatsapp-web.js underneath);
+// the adapter tests override it per call so no browser or network is ever used.
+vi.mock('../src/platforms/whatsapp/client', async (importActual) => {
+  const actual = await importActual<typeof import('../src/platforms/whatsapp/client')>()
+  return { ...actual, createWhatsAppClient: vi.fn(actual.createWhatsAppClient) }
+})
 
 // ── Mock factory ──────────────────────────────────────────────────────────────
 
@@ -349,5 +358,63 @@ describe('runIncrementalImpl', () => {
 
     await runIncrementalImpl(client, since)
     expect(getDb().prepare('SELECT COUNT(*) AS n FROM messages').get() as { n: number }).toEqual({ n: 0 })
+  })
+})
+
+// ── adapter failures ──────────────────────────────────────────────────────────
+
+describe('createWhatsAppAdapter failures', () => {
+  beforeEach(() => { initDb(':memory:') })
+  afterEach(() => { vi.restoreAllMocks() })
+
+  const credentials = { name: 'default', fields: {} }
+
+  function run(method: 'runBackfill' | 'syncIncremental'): Promise<void> {
+    const adapter = createWhatsAppAdapter('default', credentials)
+    return method === 'runBackfill'
+      ? adapter.runBackfill(getDb())
+      : adapter.syncIncremental!(getDb(), new Date(0))
+  }
+
+  describe.each(['runBackfill', 'syncIncremental'] as const)('%s', (method) => {
+    it('rejects with the original client error, names WhatsApp on stderr and never exits the process', async () => {
+      const failure = new Error('auth rejected')
+      vi.mocked(createWhatsAppClient).mockRejectedValueOnce(failure)
+      const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+      const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
+
+      await expect(run(method)).rejects.toBe(failure)
+
+      const out = stderrSpy.mock.calls.map(c => String(c[0])).join('')
+      expect(out).toContain('[whatsapp] Error: auth rejected')
+      expect(out).toMatch(/unofficial/i)
+      expect(exitSpy).not.toHaveBeenCalled()
+    })
+
+    it('destroys the client and keeps the original error when the sync fails', async () => {
+      const failure = new Error('getChats failed')
+      const client = makeMockClient([], [])
+      client.getChats = async () => { throw failure }
+      client.destroy = vi.fn().mockRejectedValue(new Error('destroy failed'))
+      vi.mocked(createWhatsAppClient).mockResolvedValueOnce(client)
+      vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+      vi.spyOn(console, 'log').mockImplementation(() => {})
+      const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
+
+      await expect(run(method)).rejects.toBe(failure)
+
+      expect(client.destroy).toHaveBeenCalled()
+      expect(exitSpy).not.toHaveBeenCalled()
+    })
+  })
+
+  it('still fails a one-shot sync run, so the CLI entrypoint exits 1', async () => {
+    vi.mocked(createWhatsAppClient).mockRejectedValueOnce(new Error('auth rejected'))
+    vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+    vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
+    const registry = { listAccounts: () => ['default'], credentialsFor: () => credentials }
+
+    await expect(runSyncEntrypoint('whatsapp', createWhatsAppAdapter, getDb(), [], registry))
+      .rejects.toThrow('1 of 1 account(s) failed to sync: default: auth rejected')
   })
 })

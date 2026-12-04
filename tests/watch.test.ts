@@ -45,7 +45,14 @@ vi.mock('../src/platforms/whatsapp/sync', () => ({
   createWhatsAppAdapter: vi.fn(),
 }))
 
+// The adapter failure tests use the real Zalo and WhatsApp adapters over stubbed clients.
+vi.mock('../src/platforms/zalo/client', () => ({ createZaloClient: vi.fn() }))
+vi.mock('../src/platforms/whatsapp/client', () => ({ createWhatsAppClient: vi.fn() }))
+
 import { getIntervalMs, DEFAULT_INTERVAL_MS, pollCycle } from '../src/watch'
+import { createZaloAdapter } from '../src/platforms/zalo/sync'
+import { createZaloClient } from '../src/platforms/zalo/client'
+import { createWhatsAppClient } from '../src/platforms/whatsapp/client'
 import { getPlatformLastSyncedAt } from '../src/db'
 import { rebuildEmbeddings } from '../src/index-embeddings'
 import type Database from 'better-sqlite3-multiple-ciphers'
@@ -217,6 +224,30 @@ describe('pollCycle', () => {
     expect(stderrSpy).toHaveBeenCalledWith(expect.stringContaining('index fail'))
     stderrSpy.mockRestore()
   })
+
+  it.each(['zalo', 'whatsapp'] as const)(
+    'logs a %s client failure and resolves without exiting the process',
+    async (platform) => {
+      vi.mocked(createZaloClient).mockRejectedValue(new Error('auth rejected'))
+      vi.mocked(createWhatsAppClient).mockRejectedValue(new Error('auth rejected'))
+      const { createWhatsAppAdapter } = await vi.importActual<typeof import('../src/platforms/whatsapp/sync')>(
+        '../src/platforms/whatsapp/sync',
+      )
+      const factory = platform === 'zalo' ? createZaloAdapter : createWhatsAppAdapter
+      const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
+
+      const adapter = factory('default', { name: 'default', fields: {} })
+      await expect(pollCycle(adapter, makeMockDb(0, 0))).resolves.toBeUndefined()
+
+      expect(errorSpy).toHaveBeenCalledWith(`[${platform}/default] error: auth rejected`)
+      expect(exitSpy).not.toHaveBeenCalled()
+      stderrSpy.mockRestore()
+      errorSpy.mockRestore()
+      exitSpy.mockRestore()
+    },
+  )
 })
 
 describe('isConfigured', () => {

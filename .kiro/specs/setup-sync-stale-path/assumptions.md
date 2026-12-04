@@ -308,3 +308,13 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Unintended Zalo QR login attempt during task 2.6
+- Run: mx8llb29dyiy
+- Phase: impl
+- Question: A manual check by the implementer loaded the real Zalo client and started an unauthenticated QR login (empty HOME, no credentials, no archive). Does this stop the run?
+- Decision: No. Nothing was authenticated or changed; the QR image was deleted and must not be scanned. Later subagents are told not to run adapter entrypoints. Reported to the operator.
+- Alternatives: Stop the run for human review
+- Impact: low
+- Reversible: yes
+- Status: assumed
