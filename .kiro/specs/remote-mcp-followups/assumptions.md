@@ -158,3 +158,33 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Design and tasks auto-approved
+- Run: mx8llb29dyiy
+- Phase: tasks
+- Question: Design is not approved and the new task plan needs approval. Approve both?
+- Decision: Yes. The skill was invoked with `-y`, so requirements, design and tasks are marked approved and the spec ready for implementation. This replaces the earlier note that design approval stays with the owner.
+- Alternatives: leave design and tasks unapproved for owner review
+- Impact: medium
+- Reversible: yes
+- Status: assumed
+
+## Documentation task kept in the plan
+- Run: mx8llb29dyiy
+- Phase: tasks
+- Question: The task rules exclude documentation tasks, but Requirement 1.7 asks for a documentation statement. Include it?
+- Decision: Yes, as its own small task, so every requirement is covered.
+- Alternatives: fold it into the parser task; leave 1.7 outside the plan
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Task shape and final checks
+- Run: mx8llb29dyiy
+- Phase: tasks
+- Question: Should startup tests be a separate task, should tasks run in parallel, and should the final check include a type check?
+- Decision: Startup tests sit in the parser task so they are written before the change; no parallel markers for such a short plan; the final task also runs the type check (it passes at baseline).
+- Alternatives: separate integration-test task; mark the guide task parallel; test suite only
+- Impact: low
+- Reversible: yes
+- Status: assumed
