@@ -31,7 +31,7 @@
   - _Requirements: 1.5, 5.1, 6.5_
   - _Boundary: DeploymentProfile_
 
-- [ ] 1.4 Load allowlisted secrets from files
+- [x] 1.4 Load allowlisted secrets from files
   - Allowlist the full Phase 5 secret set up front: `DB_KEY`, `INGRESS_TOKEN`, names matching `^INGRESS_TOKEN_[A-Z0-9_]+$`, `INGRESS_SIGNING_KEY`, `WEB_USER`, `WEB_PASS`, `MCP_SECRET`, `KHIPU_LLM_API_KEY`, `TELEGRAM_API_HASH`, `TELEGRAM_SESSION_STRING`, `DISCORD_TOKEN`, `SLACK_USER_TOKEN`, `SLACK_COOKIE`, names matching `^SLACK_(TOKEN|COOKIE)_[A-Z0-9_]+$`, names matching `^MCP_TOKEN_[A-Z0-9_]+$`, `EMAIL_IMAP_PASS`, `NTFY_TOKEN`, `PUSHOVER_APP_TOKEN`, `PUSHOVER_USER_KEY`, `TELEGRAM_NOTIFY_BOT_TOKEN`; export the fixed names, the patterns, and a name check so other specs can verify their names
   - For each allowlisted secret name with a companion file setting, return the file contents with one trailing newline removed as the value; an env key ending in the file suffix is always the companion of the name without it; leave non-allowlisted file settings alone; never mutate the input env
   - Return typed errors for a value-and-file conflict and for an unreadable file; formatted error messages name the setting and path but never file contents
@@ -243,3 +243,10 @@
   - Ping returns 401 without a token and 200 with it, the backup verifies, the stopped sync service reports exit status 0, the killed daemon is restarted, and the message count matches before and after recreation
   - _Requirements: 3.2, 3.3, 4.2, 4.3, 4.4, 5.2, 7.5, 8.1, 12.1_
   - _Depends: 8.2, 8.5_
+
+## Implementation Notes
+
+- Env commands print "_nvm_load: command not found" noise; Node 24 is still used. tests/web.test.ts:312 fails intermittently and is unrelated.
+- resolveSecretFiles keeps the consumed `<NAME>_FILE` keys in the returned env; the command router (task 7) must strip them before spawning, or a child reports a false conflict. Empty secret files are an error (kind "empty").
+- startupWarnings and logStartupWarnings throw DeploymentConfigError on an unknown profile: entrypoints print one line and exit 1.
+- Entrypoints that load a cwd `.env` through dotenv make its KHIPU_DB_PATH count as a process value (relevant to 2.1/2.2 and requirement 2.7).

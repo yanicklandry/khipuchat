@@ -540,6 +540,7 @@ export function logStartupWarnings(service: string, env?: NodeJS.ProcessEnv): vo
 - Name patterns (`SECRET_NAME_PATTERNS`): `^INGRESS_TOKEN_[A-Z0-9_]+$` (per-module ingress tokens), `^SLACK_(TOKEN|COOKIE)_[A-Z0-9_]+$` (per-workspace Slack credentials, slack-all-workspaces), and `^MCP_TOKEN_[A-Z0-9_]+$` (per-client remote MCP bearer tokens, remote-mcp, D18). Pattern names are discovered from env keys ending in `_FILE`: an env key `<X>_FILE` is always the companion of `<X>`, so a secret name itself never ends in `_FILE`.
 - Other specs (slack-all-workspaces, llm-provider, notifier, action-runner) do not edit the allowlist; their allowlist tasks only verify their names resolve.
 - For each allowlisted name with `<NAME>_FILE` set: conflict if `<NAME>` is non-empty; read file; strip one trailing `\n` (and preceding `\r`); return as an addition.
+- A file with nothing left after that strip (zero bytes, `\n`, `\r\n`) fails closed with the `empty` error, naming the setting and path: an empty value would silently disable what the secret protects (archive encryption, web auth).
 - Pure function with injected reader; never mutates the input env.
 
 **Contracts**: Service [x]
@@ -549,6 +550,7 @@ export function logStartupWarnings(service: string, env?: NodeJS.ProcessEnv): vo
 export type SecretFileError =
   | { readonly kind: 'conflict'; readonly name: string }
   | { readonly kind: 'unreadable'; readonly name: string; readonly path: string }
+  | { readonly kind: 'empty'; readonly name: string; readonly path: string }
 
 export type SecretFileResult =
   | { readonly ok: true; readonly env: NodeJS.ProcessEnv }   // input env plus resolved values
@@ -1073,7 +1075,7 @@ No schema change and no table: this spec owns no table, so the D6 convention (`s
 ## Error Handling
 
 ### Error Strategy
-Fail fast at startup with one actionable line and exit 1 for configuration errors (DB path is a directory, unknown deployment profile, secret file conflict or unreadable, ingress token or signing key missing or short (signing key only when set), invalid module (including an invalid capability path declaration), web non-loopback without auth, port in use). Runtime request errors in the ingress return a fixed JSON envelope without details. Platform requirement mismatches are skips (daemon, serial sync) or a refusal with exit 1 (explicit one-shot sync).
+Fail fast at startup with one actionable line and exit 1 for configuration errors (DB path is a directory, unknown deployment profile, secret file conflict, unreadable, or empty, ingress token or signing key missing or short (signing key only when set), invalid module (including an invalid capability path declaration), web non-loopback without auth, port in use). Runtime request errors in the ingress return a fixed JSON envelope without details. Platform requirement mismatches are skips (daemon, serial sync) or a refusal with exit 1 (explicit one-shot sync).
 
 ### Error Categories and Responses
 - 401 `unauthorized`: no detail; reason only in server log (`capability-invalid` and `capability-expired` included, path redacted).

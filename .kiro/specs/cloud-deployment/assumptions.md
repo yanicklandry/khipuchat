@@ -337,3 +337,13 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Empty secret file is an error
+- Run: mx8llb29dyiy
+- Phase: impl
+- Question: An empty or newline-only secret file resolves to an empty value, which silently disables archive encryption or web auth. The design only defines conflict and unreadable errors. Reject empty files?
+- Decision: Yes, fail closed with a third error kind "empty" that names the setting and path; design.md SecretFileLoader notes it.
+- Alternatives: Keep the design as written and accept the empty value; warn only
+- Impact: medium
+- Reversible: yes
+- Status: assumed
