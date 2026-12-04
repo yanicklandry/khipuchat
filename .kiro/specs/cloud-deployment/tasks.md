@@ -24,7 +24,7 @@
   - _Boundary: DbInit_
   - _Depends: 1.1_
 
-- [ ] 1.3 Detect deployment profile and host capabilities
+- [x] 1.3 Detect deployment profile and host capabilities
   - Read the deployment profile (local by default, also when empty; server when set), rejecting unknown values with a clear error; derive host capabilities (macOS from the OS, desktop-local sessions only outside the server profile); add the platform requirement type to the adapter contract types
   - Produce startup warnings, currently only "archive stored unencrypted" for a server profile without a database key, and a logging helper that prefixes the service name; warnings contain no secret values
   - Unit tests with injected env and OS cover parsing, capability derivation for darwin/linux and local/server, and the warning condition, and they pass
