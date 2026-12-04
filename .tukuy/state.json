@@ -7,18 +7,19 @@
     "requirements",
     "validate-gap",
     "design",
-    "validate-design"
+    "validate-design",
+    "tasks"
   ],
   "done": false,
   "run": {
     "runId": "mx8llb29dyiy",
     "pid": 19803,
     "startedAt": "2026-12-04T06:23:42.780Z",
-    "heartbeatAt": "2026-12-04T14:38:39.881Z",
+    "heartbeatAt": "2026-12-04T14:40:20.486Z",
     "exit": null,
     "spec": "remote-mcp-followups",
-    "phase": "tasks",
-    "phaseStartedAt": "2026-12-04T14:38:39.881Z",
+    "phase": "impl",
+    "phaseStartedAt": "2026-12-04T14:40:20.486Z",
     "parked": true
   },
   "completedQueueSpecs": [
