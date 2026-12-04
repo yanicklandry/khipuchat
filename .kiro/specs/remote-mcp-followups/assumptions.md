@@ -188,3 +188,23 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Smoke boot isolated from the real archive
+- Run: mx8llb29dyiy
+- Phase: impl
+- Question: How should final validation boot the remote endpoint without using the owner's .env file or message archive?
+- Decision: Call runRemoteMcp from a temporary script with a fake token, a temporary database and a loopback port, then remove the temporary directory. This checks the runner, not the `khipu` command wrapper, which the existing tests cover.
+- Alternatives: run `khipu mcp --http` against the real settings and archive; rely on tests only
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Commits left unpushed and issue #11 left open
+- Run: mx8llb29dyiy
+- Phase: impl
+- Question: Push the commits and close GitHub issue #11 after a GO result?
+- Decision: No. The run asks for commits only, and the spec leaves commenting on and closing the issue to the owner.
+- Alternatives: push master; comment on or close the issue
+- Impact: low
+- Reversible: yes
+- Status: assumed
