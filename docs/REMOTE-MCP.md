@@ -74,7 +74,7 @@ The stdio setting `MCP_SECRET` is not used by the remote endpoint.
 
 Instead of putting a token in the environment, you can set `MCP_TOKEN_<CLIENT>_FILE=/path/to/token`. The `khipu` command reads the file (one trailing newline is removed) before it starts the endpoint. Set the token or its `_FILE` setting, never both. An empty or unreadable file stops `khipu` with a message naming the setting.
 
-The `_FILE` setting must be in the process environment. Outside compose, export it in the shell: written only in `.env`, it is not resolved. Starting the endpoint another way (`npm run mcp -- --http`) does not resolve it either. In both cases startup fails:
+`khipu` takes the `_FILE` setting from the process environment or from the `.env` of the current directory or of the project directory. Starting the endpoint another way (`npm run mcp -- --http`) does not resolve it, and startup fails:
 
 ```
 Remote MCP: MCP_TOKEN_MUSE_FILE is set but its token was not loaded; start through the khipu CLI so secret files are resolved.

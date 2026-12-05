@@ -6,11 +6,19 @@
  * or an explicit empty-results message, making the suite safe to run against
  * any DB state (empty or populated).
  *
- * The sync status cases read the project's local archive, so they need it to be
- * absent, or readable without settings from the project's .env file (the
- * temporary directory case does not load that file).
+ * The cases that use runKhipu run the real router from the project root with the
+ * inherited environment, so the project's .env file can influence them. The
+ * router reads it for every command, --help included: a secret <NAME>_FILE
+ * setting there is resolved and its value reaches the child, and a broken one
+ * (unreadable, empty, or conflicting) makes the command exit 1. KHIPU_DB_PATH
+ * there chooses the archive, and a child that loads .env sees its other settings.
+ *
+ * The sync status cases read the local archive, so they need it to be absent, or
+ * readable with the settings that apply to them. The temporary directory case
+ * runs the sync status script without the router and takes only KHIPU_DB_PATH
+ * from the project's .env file.
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { spawnSync } from 'child_process'
 import Database from 'better-sqlite3-multiple-ciphers'
 import * as fs from 'fs'
@@ -107,11 +115,28 @@ describe('khipu E2E smoke tests', () => {
   }, 15000)
 })
 
-// Real router, real child. Each run uses an empty temporary directory (so no .env or
-// registry file is read), a temporary archive, and none of the developer's environment.
+// Real router, real child. The router reads the .env of its project root, so these run
+// from a copy of the sources in a temporary project: nothing of the developer's own .env,
+// registry file, archive, or environment takes part.
 describe('khipu secret files reach a real child (cloud-deployment 7)', () => {
-  function runIn(dir: string, args: string[], env: Record<string, string>) {
-    return spawnSync(process.execPath, [TSX, KHIPU, ...args], {
+  let project: string
+
+  beforeAll(() => {
+    project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'khipu-project-e2e-')))
+    fs.cpSync(path.join(PROJECT_ROOT, 'src'), path.join(project, 'src'), { recursive: true })
+    for (const file of ['package.json', 'tsconfig.json']) {
+      fs.copyFileSync(path.join(PROJECT_ROOT, file), path.join(project, file))
+    }
+    fs.symlinkSync(path.join(PROJECT_ROOT, 'node_modules'), path.join(project, 'node_modules'))
+  })
+
+  afterAll(() => {
+    // rmSync removes the node_modules link itself, never what it points to.
+    if (project) fs.rmSync(project, { recursive: true, force: true })
+  })
+
+  function runIn(dir: string, args: string[], env: Record<string, string> = {}) {
+    return spawnSync(process.execPath, [TSX, path.join(project, 'src', 'khipu.ts'), ...args], {
       encoding: 'utf8',
       timeout: 30000,
       env: { PATH: process.env['PATH'], HOME: dir, KHIPU_DB_PATH: path.join(dir, 'archive.db'), ...env },
@@ -127,6 +152,8 @@ describe('khipu secret files reach a real child (cloud-deployment 7)', () => {
       fs.rmSync(dir, { recursive: true, force: true })
     }
   }
+
+  const header = (file: string): string => fs.readFileSync(file).subarray(0, 15).toString('latin1')
 
   it('khipu backup takes DB_KEY_FILE and writes a relative --out in the caller directory', () => {
     withRunDir((dir) => {
@@ -157,6 +184,40 @@ describe('khipu secret files reach a real child (cloud-deployment 7)', () => {
       expect(status).toBe(1)
       expect(stderr).toMatch(/INGRESS_TOKEN.*32/)
       expect(stdout + stderr).not.toMatch(/both set|short-token/)
+    })
+  }, 40000)
+
+  it('DB_KEY_FILE written only in the run directory .env encrypts the archive, and backup agrees', () => {
+    withRunDir((dir) => {
+      fs.writeFileSync(path.join(dir, 'db-key'), 'dotenv-test-key\n')
+      fs.writeFileSync(path.join(dir, '.env'), `DB_KEY_FILE=${path.join(dir, 'db-key')}\n`)
+
+      const list = runIn(dir, ['list', 'chats'])
+      expect(list.stderr).toBe('')
+      expect(list.status).toBe(0)
+      expect(header(path.join(dir, 'archive.db'))).not.toBe('SQLite format 3')
+
+      // backup loads the same .env itself and resolves secret files again.
+      const backup = runIn(dir, ['backup', '--out', 'copy.db'])
+      expect(backup.stderr).toBe('')
+      expect(backup.status).toBe(0)
+      expect(header(path.join(dir, 'copy.db'))).not.toBe('SQLite format 3')
+    })
+  }, 70000)
+
+  it('DB_KEY_FILE written only in the project .env applies from another directory', () => {
+    withRunDir((dir) => {
+      fs.writeFileSync(path.join(dir, 'db-key'), 'project-test-key\n')
+      const projectEnv = path.join(project, '.env')
+      fs.writeFileSync(projectEnv, `DB_KEY_FILE=${path.join(dir, 'db-key')}\n`)
+      try {
+        const { status, stderr } = runIn(dir, ['list', 'chats'])
+        expect(stderr).toBe('')
+        expect(status).toBe(0)
+        expect(header(path.join(dir, 'archive.db'))).not.toBe('SQLite format 3')
+      } finally {
+        fs.rmSync(projectEnv, { force: true })
+      }
     })
   }, 40000)
 })

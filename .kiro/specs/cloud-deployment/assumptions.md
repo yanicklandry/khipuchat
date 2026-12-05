@@ -397,3 +397,53 @@
 - Impact: medium
 - Reversible: yes
 - Status: assumed
+
+## Final validation verdict is NO-GO on two criteria
+- Run: mx8llb29dyiy
+- Phase: validate-impl
+- Question: All tests pass, but 5.6 fails for an unconfigured `<platform>@<account>` and 6.2 fails for a `<NAME>_FILE` written only in `.env` (the archive is then created unencrypted, outside compose). Both were recorded as known follow-ups. Pass with notes, or return NO-GO?
+- Decision: NO-GO with remediation. Validation changed no source, spec, or test file.
+- Alternatives: GO with the two items as follow-ups; fix them inside the validation phase
+- Impact: medium
+- Reversible: yes
+- Status: assumed
+
+## Deferred shutdown deadlines do not decide the verdict
+- Run: mx8llb29dyiy
+- Phase: validate-impl
+- Question: Criterion 4.3 names a 15 s cycle wait and a 25 s services deadline that are not implemented (daemon drains 30 s, exits 0). Count it as a failure?
+- Decision: Report it as partial and deferred to message-events, as the approved task plan states; it is not part of the remediation.
+- Alternatives: Count it as a NO-GO reason
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Container checks used a throwaway compose project
+- Run: mx8llb29dyiy
+- Phase: validate-impl
+- Question: How to get runtime evidence without touching the real configuration or earlier Docker resources?
+- Decision: Exported HEAD to a temporary directory with random settings, no platform credentials, project name khipu-validate and its own image tags; removed only those containers, volumes, and images afterwards. An email adapter pointed at an unroutable address with dummy credentials provided the in-flight poll cycle.
+- Alternatives: Skip runtime checks; run compose from the repository
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Router resolves secret file settings written in .env
+- Run: mx8llb29dyiy
+- Phase: impl
+- Question: Criterion 6.2 fails for a <NAME>_FILE written only in .env. Resolve it in the router, refuse to run, or amend 6.2?
+- Decision: The khipu router resolves them, reading the .env of the current directory and of the project root (process values win, then the current directory). A name set both ways across these sources is a conflict, as in 6.3. Only the resolved secrets are added to the child environment. Direct tsx and npm starts are unchanged.
+- Alternatives: Refuse to run when .env holds an unapplied _FILE setting; Amend 6.2 and keep the limitation; Read only the current directory .env
+- Impact: medium
+- Reversible: yes
+- Status: assumed
+
+## Empty override lines are not forwarded to mcp --http
+- Run: mx8llb29dyiy
+- Phase: impl
+- Question: An empty secret line in the current directory .env hides the project one for the router, but khipu mcp --http loads the project .env itself and does not see that line. Forward empty lines to the child?
+- Decision: No. Keep the code and document the exception in the guide. The router adds only resolved values to the child, and an empty value in the process environment hides both.
+- Alternatives: Forward empty secret lines to every child
+- Impact: low
+- Reversible: yes
+- Status: assumed

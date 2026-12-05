@@ -32,6 +32,9 @@ vi.mock('child_process', async (importOriginal) => {
 
 const SRC = path.join(__dirname, '..', 'src')
 
+/** Keeps main() away from every real .env file. */
+const noEnvFiles = (): string | null => null
+
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
 function script(rel: string): string {
@@ -446,7 +449,7 @@ describe('khipu setup-sync help', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
-      const exitCode = await main(argv)
+      const exitCode = await main(argv, process.env, noEnvFiles)
       return { exitCode, stdout: log.mock.calls.join('\n'), stderr: error.mock.calls.join('\n') }
     } finally {
       log.mockRestore()
@@ -551,7 +554,7 @@ describe('main: secret files', () => {
     }
     const original = { ...env }
 
-    expect(await main(['web'], env)).toBe(0)
+    expect(await main(['web'], env, noEnvFiles)).toBe(0)
 
     expect(capture.spawns).toHaveLength(1)
     expect(capture.spawns[0].args).toEqual([script('web/server.ts')])
@@ -567,7 +570,7 @@ describe('main: secret files', () => {
 
   it('resolves the web credentials for khipu web', async () => {
     const env = { WEB_USER_FILE: secretFile('user', 'admin\n'), WEB_PASS_FILE: secretFile('pass', 'hunter2\n') }
-    expect(await main(['web'], env)).toBe(0)
+    expect(await main(['web'], env, noEnvFiles)).toBe(0)
     expect(capture.spawns[0].env).toEqual({ WEB_USER: 'admin', WEB_PASS: 'hunter2' })
   })
 
@@ -575,7 +578,7 @@ describe('main: secret files', () => {
     const env = { DISCORD_TOKEN_FILE: secretFile('discord', 'discord-value') }
     vi.spyOn(console, 'error').mockImplementation(() => {})
 
-    expect(await main(['sync', 'discord@default'], env)).toBe(0)
+    expect(await main(['sync', 'discord@default'], env, noEnvFiles)).toBe(0)
 
     expect(capture.spawns[0].args).toEqual([script('platforms/discord/sync.ts'), '--account', 'default'])
     expect(capture.spawns[0].env).toEqual({ DISCORD_TOKEN: 'discord-value' })
@@ -599,10 +602,155 @@ describe('main: secret files', () => {
 
       for (const argv of [['web'], ['backup'], ['sync', 'discord@default']]) {
         error.mockClear()
-        expect(await main(argv, env())).toBe(1)
+        expect(await main(argv, env(), noEnvFiles)).toBe(1)
         expect(error.mock.calls).toEqual([[expect.stringMatching(message)]])
         expect(error.mock.calls.join()).not.toMatch(/plain-value|file-value/)
       }
+      expect(capture.spawns).toEqual([])
+    })
+  }
+})
+
+// ── _FILE settings written in .env (cloud-deployment 6.2) ────────────────────
+
+describe('main: <NAME>_FILE settings written in .env', () => {
+  const PROJECT_ENV = path.join(__dirname, '..', '.env')
+  let dir: string
+  let previousCwd: string
+
+  // Proves nothing can be launched before any test here reaches the router.
+  beforeAll(async () => {
+    capture.active = true
+    capture.spawns.length = 0
+    await spawnScript('/nonexistent-khipu-guard/guard.ts', [])
+    expect(capture.spawns).toHaveLength(1)
+    previousCwd = process.cwd()
+    dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'khipu-dotenv-')))
+    process.chdir(dir)
+  }, 15_000)
+
+  afterAll(() => {
+    capture.active = false
+    if (previousCwd) process.chdir(previousCwd)
+    if (dir) fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  beforeEach(() => {
+    capture.spawns.length = 0
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  function secretFile(name: string, contents: string): string {
+    const file = path.join(dir, name)
+    fs.writeFileSync(file, contents)
+    return file
+  }
+
+  /** The two .env files the router may read; any other path is a test failure. */
+  function envFiles(files: { cwd?: string; project?: string }) {
+    return (file: string): string | null => {
+      if (file === path.join(dir, '.env')) return files.cwd ?? null
+      if (file === PROJECT_ENV) return files.project ?? null
+      throw new Error(`unexpected .env read: ${file}`)
+    }
+  }
+
+  async function childEnvFor(env: NodeJS.ProcessEnv, files: { cwd?: string; project?: string }) {
+    expect(await main(['web'], env, envFiles(files))).toBe(0)
+    expect(capture.spawns).toHaveLength(1)
+    return capture.spawns[0].env
+  }
+
+  for (const where of ['cwd', 'project'] as const) {
+    it(`resolves a value written only in the ${where} .env and blanks the setting for the child`, async () => {
+      const env = { PLAIN: 'kept' }
+      const text = `DB_KEY_FILE=${secretFile('only', 'from-dotenv\n')}\nUNRELATED=x\nDISCORD_TOKEN=plain-in-file\n`
+
+      expect(await childEnvFor(env, { [where]: text })).toEqual({ PLAIN: 'kept', DB_KEY: 'from-dotenv', DB_KEY_FILE: '' })
+      expect(env).toEqual({ PLAIN: 'kept' })
+      expect(process.env['UNRELATED']).toBeUndefined()
+    })
+  }
+
+  it('prefers the process env, then the cwd .env, then the project .env, per setting', async () => {
+    const env = { DB_KEY_FILE: secretFile('p-db', 'db-from-process') }
+    const childEnv = await childEnvFor(env, {
+      cwd: `DB_KEY_FILE=/nonexistent\nWEB_USER_FILE=${secretFile('c-user', 'user-from-cwd')}\n`,
+      project: [
+        'DB_KEY_FILE=/nonexistent',
+        'WEB_USER_FILE=/nonexistent',
+        `WEB_PASS_FILE=${secretFile('r-pass', 'pass-from-project')}`,
+      ].join('\n'),
+    })
+
+    expect(childEnv).toEqual({
+      DB_KEY: 'db-from-process', DB_KEY_FILE: '',
+      WEB_USER: 'user-from-cwd', WEB_USER_FILE: '',
+      WEB_PASS: 'pass-from-project', WEB_PASS_FILE: '',
+    })
+  })
+
+  it('deletes a consumed setting that no .env file defines', async () => {
+    const env = { DB_KEY_FILE: secretFile('db', 'value') }
+    expect(await childEnvFor(env, { cwd: 'OTHER=1\n' })).toStrictEqual({ DB_KEY: 'value' })
+  })
+
+  it('treats an empty process setting as not set, without falling back to .env', async () => {
+    const env = { DB_KEY_FILE: '' }
+    expect(await childEnvFor(env, { cwd: 'DB_KEY_FILE=/nonexistent\n' })).toEqual({ DB_KEY_FILE: '' })
+  })
+
+  it('lets an empty _FILE line in the cwd .env hide the project .env one', async () => {
+    const project = `DB_KEY_FILE=${secretFile('hidden', 'project-value')}\n`
+
+    expect(await childEnvFor({}, { cwd: 'DB_KEY_FILE=\n', project })).toStrictEqual({})
+  })
+
+  it('leaves the child env unchanged when no .env file setting applies', async () => {
+    const env = { PLAIN: 'kept', INGRESS_TOKEN_FILE: '' }
+    const text = 'DB_KEY=plain\nSLACK_USER_TOKEN=plain\nUNRELATED_FILE=/nonexistent\nWEB_PASS_FILE=\nKHIPU_DB_PATH=/x\n'
+
+    expect(await childEnvFor(env, { cwd: text, project: text })).toStrictEqual(env)
+  })
+
+  it('lets the account check see a credential supplied only through .env', async () => {
+    const cwd = `DISCORD_TOKEN_FILE=${secretFile('discord', 'discord-value')}\n`
+
+    expect(await main(['sync', 'discord@default'], {}, envFiles({ cwd }))).toBe(0)
+
+    expect(capture.spawns[0].env).toEqual({ DISCORD_TOKEN: 'discord-value', DISCORD_TOKEN_FILE: '' })
+  })
+
+  const failures: [string, () => [NodeJS.ProcessEnv, { cwd?: string; project?: string }], RegExp][] = [
+    ['a .env file setting and a process value',
+      () => [{ DB_KEY: 'plain-value' }, { cwd: `DB_KEY_FILE=${secretFile('c1', 'file-value')}\n` }],
+      /^DB_KEY and DB_KEY_FILE are both set/],
+    ['a process file setting and a .env value',
+      () => [{ DB_KEY_FILE: secretFile('c2', 'file-value') }, { project: 'DB_KEY=plain-value\n' }],
+      /^DB_KEY and DB_KEY_FILE are both set/],
+    ['both written across the two .env files',
+      () => [{}, { cwd: 'DB_KEY=plain-value\n', project: `DB_KEY_FILE=${secretFile('c3', 'file-value')}\n` }],
+      /^DB_KEY and DB_KEY_FILE are both set/],
+    ['an unreadable file named in .env',
+      () => [{}, { project: `DB_KEY_FILE=${path.join(dir, 'missing')}\n` }],
+      /^DB_KEY_FILE: cannot read the file ".*missing"$/],
+    ['an empty file named in .env',
+      () => [{}, { cwd: `DB_KEY_FILE=${secretFile('blank', '\n')}\n` }],
+      /^DB_KEY_FILE: the file ".*blank" is empty$/],
+  ]
+
+  for (const [label, setup, message] of failures) {
+    it(`exits 1 on ${label} without spawning anything`, async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const [env, files] = setup()
+
+      expect(await main(['web'], env, envFiles(files))).toBe(1)
+
+      expect(error.mock.calls).toEqual([[expect.stringMatching(message)]])
+      expect(error.mock.calls.join()).not.toMatch(/plain-value|file-value/)
       expect(capture.spawns).toEqual([])
     })
   }
@@ -642,7 +790,7 @@ describe('main: sync <platform>@<account> on an unsupported host', () => {
 
   async function run(target: string, env: NodeJS.ProcessEnv) {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const exitCode = await main(['sync', target], env)
+    const exitCode = await main(['sync', target], env, noEnvFiles)
     expect(capture.spawns).toEqual([])
     return { exitCode, errors: error.mock.calls }
   }

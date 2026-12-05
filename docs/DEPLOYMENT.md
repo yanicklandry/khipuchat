@@ -233,8 +233,10 @@ If you replace the contents of a secret file later, run `docker compose up -d --
 
 `_FILE` settings apply to `khipu` commands, which is what every compose service runs. Direct starts such as `npm run sync:telegram`, `npm run web`, or the macOS background sync agent do not read them (`src/ingress/server.ts` and `src/backup.ts` are the exceptions).
 
-- A `_FILE` setting written only in a `.env` file takes effect for `khipu backup` and `khipu ingress`, not for other `khipu` commands. Export it in the process environment instead.
-- Do not set the same `<NAME>_FILE` both in the process environment and in the `.env` of the current directory: `khipu backup` and `khipu ingress` then report a false conflict.
+- Every `khipu` command also takes a `_FILE` setting from the `.env` of the current directory and from the `.env` of the project directory. For each setting, the process environment wins, then the current directory, then the project directory. The conflict, unreadable-file, and empty-file errors apply to these settings too, and a `<NAME>` in one of these places conflicts with a `<NAME>_FILE` in another.
+- An empty line is also a setting: `<NAME>_FILE=` or `<NAME>=` with no value, in the process environment or in a `.env`, wins over the same key lower down in that order when `khipu` looks for secret files. One exception applies afterwards: `khipu mcp --http` also loads the project `.env` itself, so there an empty line in the current directory's `.env` does not hide the project's `MCP_TOKEN_<CLIENT>` or `MCP_TOKEN_<CLIENT>_FILE`. The plain value is then used, and the `_FILE` setting stops the start with `its token was not loaded`.
+- A relative path in a `_FILE` setting is resolved against the current directory, wherever the setting is written. Use an absolute path.
+- Direct starts do not take `_FILE` settings from these files. The two exceptions, `src/ingress/server.ts` and `src/backup.ts`, load the `.env` of the current directory only.
 - Outside compose, only some entry points load `.env`. In particular the web UI does not (see [Reaching the web UI](#reaching-the-web-ui)). If `KHIPU_DEPLOYMENT` or `SIGNAL_BACKEND` is set only in `.env`, scripts that do not load that file do not see it: `npm run sync` and every per-platform sync except Telegram and Slack, whether started with `npm run` or with `khipu sync <platform>`. Export these two settings in the shell instead. Compose passes `.env` to every service, so this does not apply there.
 
 ## Database key
@@ -386,19 +388,23 @@ Rules that apply once the file lists any account:
    touch .env && chmod 600 .env
    ```
 
-   Edit that `.env` so that it contains these four lines, with your values and an empty session:
+   Edit that `.env` so that it contains these six lines, with your values, an empty session, and two empty `_FILE` settings:
 
    ```
    TELEGRAM_API_ID=your_api_id
    TELEGRAM_API_HASH=your_api_hash
    TELEGRAM_PHONE_NUMBER=+1234567890
    TELEGRAM_SESSION_STRING=
+   TELEGRAM_API_HASH_FILE=
+   TELEGRAM_SESSION_STRING_FILE=
    ```
+
+   Keep the two `_FILE` lines, and keep them empty. `khipu` also takes `_FILE` settings from the `.env` of your installation's project directory, and these lines hide those two (see [Outside compose](#outside-compose)). Without them, a `TELEGRAM_SESSION_STRING_FILE` there would give this run the laptop's own session, and a `TELEGRAM_API_HASH_FILE` there would stop the command because the hash is set twice.
 
 2. Log in from that directory:
 
    ```bash
-   env -u TELEGRAM_SESSION_STRING -u TELEGRAM_SESSION_STRING_FILE -u MEDIA_DIR \
+   env -u TELEGRAM_SESSION_STRING -u TELEGRAM_SESSION_STRING_FILE -u TELEGRAM_API_HASH_FILE -u MEDIA_DIR \
      KHIPU_DB_PATH="$PWD/session.db" khipu sync telegram
    ```
 
@@ -670,7 +676,7 @@ tailscale serve --bg --https=8443 3333
 tailscale funnel status   # confirm that this port is not marked as public
 ```
 
-**Outside compose** (`khipu web` or `npm run web`), the web UI does not load `.env`: export `WEB_USER`, `WEB_PASS`, `WEB_HOST`, `WEB_PORT`, `DB_KEY`, and `KHIPU_DEPLOYMENT` in the shell. Without credentials it only listens on a loopback address. For IPv6 loopback, write `WEB_HOST=::1` without brackets.
+**Outside compose** (`khipu web` or `npm run web`), the web UI does not load `.env`: export `WEB_USER`, `WEB_PASS`, `WEB_HOST`, `WEB_PORT`, `DB_KEY`, and `KHIPU_DEPLOYMENT` in the shell. The exception is the `_FILE` forms with `khipu web` (not `npm run web`): like every `khipu` command, it takes `WEB_USER_FILE`, `WEB_PASS_FILE`, and `DB_KEY_FILE` from `.env` too (see [Outside compose](#outside-compose)). Set each of these three either as a value or as a `_FILE` setting, not both. Without credentials it only listens on a loopback address. For IPv6 loopback, write `WEB_HOST=::1` without brackets.
 
 ## MCP access
 

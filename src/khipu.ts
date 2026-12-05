@@ -1,10 +1,13 @@
 import { spawn } from 'child_process'
+import * as fs from 'fs'
 import * as path from 'path'
+import * as dotenv from 'dotenv'
 import { PLATFORMS } from './sync-all'
 import { loadRegistry } from './account-registry'
 import { DeploymentConfigError } from './deployment'
 import { hostRefusal } from './platform-capabilities'
 import { formatSecretFileError, isSecretName, resolveSecretFiles } from './secret-files'
+import type { SecretFileResult } from './secret-files'
 import type { Platform } from './db'
 
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -338,18 +341,49 @@ export function spawnScript(
   })
 }
 
-/**
- * The resolved env without the <NAME>_FILE settings it consumed: a child that resolves
- * secret files again would otherwise see both and report a conflict.
- */
-function withoutConsumedFileSettings(env: NodeJS.ProcessEnv, resolved: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const childEnv = { ...resolved }
-  for (const [setting, file] of Object.entries(env)) {
-    if (file && setting.endsWith('_FILE') && isSecretName(setting.slice(0, -'_FILE'.length))) {
-      delete childEnv[setting]
-    }
+/** Contents of a .env file, null when it is absent or unreadable. */
+export type ReadEnvFile = (file: string) => string | null
+
+function readEnvFileIfPresent(file: string): string | null {
+  try {
+    return fs.readFileSync(file, 'utf8')
+  } catch {
+    return null
   }
-  return childEnv
+}
+
+/** What the .env of the project root and of the current directory define; the latter wins. */
+function dotEnvSettings(readEnvFile: ReadEnvFile): Record<string, string> {
+  const dirs = [PROJECT_ROOT, process.cwd()]
+  return Object.assign({}, ...dirs.map((dir) => dotenv.parse(readEnvFile(path.join(dir, '.env')) ?? '')))
+}
+
+const FILE_SUFFIX = /_FILE$/
+
+/**
+ * Resolves secret files named by the process env or by .env and returns the env for the child.
+ * From .env only secret settings take part, and only the resolved values reach the child; it
+ * loads everything else itself. A consumed <NAME>_FILE must not reach a child that resolves
+ * again, which would report a false conflict: it is removed, or left empty when .env defines
+ * it, so that the child's own dotenv load does not bring it back.
+ */
+function resolveChildEnv(env: NodeJS.ProcessEnv, fileSettings: Record<string, string>): SecretFileResult {
+  const view: NodeJS.ProcessEnv = { ...env }
+  for (const [key, value] of Object.entries(fileSettings)) {
+    if (view[key] === undefined && isSecretName(key.replace(FILE_SUFFIX, ''))) view[key] = value
+  }
+  const secrets = resolveSecretFiles(view)
+  if (!secrets.ok) return secrets
+
+  const childEnv: NodeJS.ProcessEnv = { ...env }
+  for (const [setting, file] of Object.entries(view)) {
+    const name = setting.replace(FILE_SUFFIX, '')
+    if (!file || name === setting || !isSecretName(name)) continue
+    childEnv[name] = secrets.env[name]
+    if (setting in fileSettings) childEnv[setting] = ''
+    else delete childEnv[setting]
+  }
+  return { ok: true, env: childEnv }
 }
 
 /** hostRefusal for the child's env; an unrecognized deployment setting is its own refusal. */
@@ -362,14 +396,18 @@ function hostRefusalFor(platform: Platform, env: NodeJS.ProcessEnv): string | nu
   }
 }
 
-export function main(argv: readonly string[], env: NodeJS.ProcessEnv = process.env): Promise<number> {
+export function main(
+  argv: readonly string[],
+  env: NodeJS.ProcessEnv = process.env,
+  readEnvFile: ReadEnvFile = readEnvFileIfPresent,
+): Promise<number> {
   // Before anything reads credentials, the account check below included.
-  const secrets = resolveSecretFiles(env)
+  const secrets = resolveChildEnv(env, dotEnvSettings(readEnvFile))
   if (!secrets.ok) {
     console.error(formatSecretFileError(secrets.error))
     return Promise.resolve(1)
   }
-  const childEnv = withoutConsumedFileSettings(env, secrets.env)
+  const childEnv = secrets.env
 
   const deps: ResolveDeps = {
     listAccounts: (platform) => loadRegistry(undefined, childEnv).listAccounts(platform as Platform),
