@@ -1,3 +1,26 @@
+import * as fs from 'fs'
+import * as path from 'path'
+
+/** Marker present only when patches/whatsapp-web.js+1.34.8.patch is applied (QR pairing fix, wwebjs#202000). */
+export const WWEBJS_QR_PATCH_MARKER = 'emitPaintedQR'
+
+/**
+ * Whether the installed whatsapp-web.js carries our QR pairing patch. Without it, linking a new
+ * device on current WhatsApp Web builds hangs on the phone at "Connecting...". Returns null when
+ * the library source cannot be read (unusual install layout): the caller then stays silent.
+ */
+export function isWhatsAppQrPatchApplied(
+  readFile: (file: string) => string = (file) => fs.readFileSync(file, 'utf8'),
+  resolve: (id: string) => string = require.resolve,
+): boolean | null {
+  try {
+    const pkgDir = path.dirname(resolve('whatsapp-web.js/package.json'))
+    return readFile(path.join(pkgDir, 'src', 'Client.js')).includes(WWEBJS_QR_PATCH_MARKER)
+  } catch {
+    return null
+  }
+}
+
 export interface WAChat {
   id: { _serialized: string }
   name: string
@@ -72,6 +95,13 @@ export async function createWhatsAppClient(opts: CreateClientOptions = {}): Prom
   const qrcodeRaw = await import('qrcode-terminal') as unknown
   const qrGen = ((qrcodeRaw as { default?: QrcodeTerminal }).default
     ?? (qrcodeRaw as QrcodeTerminal))
+
+  if (isWhatsAppQrPatchApplied() === false) {
+    process.stderr.write(
+      '[whatsapp] Warning: the whatsapp-web.js QR pairing patch is not applied, so linking a new device may hang at "Connecting...". ' +
+      'Run `npx patch-package` in the project folder (installs with --ignore-scripts skip it).\n',
+    )
+  }
 
   dbg('creating Client...')
   const client = new Client({

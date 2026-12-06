@@ -13,6 +13,8 @@ ENV PUPPETEER_SKIP_DOWNLOAD=true \
     ONNXRUNTIME_NODE_INSTALL_CUDA=skip
 # .npmrc carries engine-strict. All dependencies are kept: the runtime needs tsx (a devDependency).
 COPY package*.json .npmrc ./
+# postinstall applies patches/ (whatsapp-web.js QR pairing fix) to node_modules.
+COPY patches ./patches
 RUN npm ci
 
 # Stage 2: runtime
