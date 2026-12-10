@@ -59,6 +59,7 @@ describe('resolveCommand — operational subcommands', () => {
     ['web',         'web/server.ts'],
     ['setup-claude','setup-claude.ts'],
     ['setup-sync',  'setup-sync.ts'],
+    ['setup-mcp-http', 'setup-mcp-http.ts'],
     ['setup-env',   'setup-env.ts'],
     ['index',       'index-embeddings.ts'],
   ]

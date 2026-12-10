@@ -40,6 +40,7 @@ const OPERATIONAL_SCRIPTS: Record<string, string> = {
   'web':          'web/server.ts',
   'setup-claude': 'setup-claude.ts',
   'setup-sync':   'setup-sync.ts',
+  'setup-mcp-http': 'setup-mcp-http.ts',
   'setup-env':    'setup-env.ts',
   'index':        'index-embeddings.ts',
   'ingress':      'ingress/server.ts',
@@ -77,6 +78,7 @@ Operational commands:
   sync <platform>[@account]  Sync a specific platform or account
   setup-claude               Run Claude Desktop setup
   setup-sync                 Install the macOS background sync agent
+  setup-mcp-http [--uninstall] Run the remote MCP endpoint at login (macOS)
   setup-env                  Interactively fill .env (missing credentials)
   index                      Index embeddings
   ingress                    Start the authenticated ingress server (port 3334)
@@ -108,6 +110,19 @@ at each login. macOS only. Takes no options and requires Node 24.
 
 The agent runs from this project directory and logs to ~/Library/Logs/khipuchat-sync.log.
 Run this again to replace a broken agent, after a Node upgrade or after moving the project.`.trim(),
+
+  'setup-mcp-http': `Usage: khipu setup-mcp-http [--uninstall]
+
+Install a macOS launch agent that runs "khipu mcp --http" now and at each login, and
+restarts it if it exits with an error. macOS only. Requires Node 24.
+
+The agent runs from this project directory and reads only its .env (not your shell), so the
+MCP_TOKEN_<CLIENT> settings must be there. Logs go to ~/Library/Logs/khipuchat-mcp-http.log.
+Run this again after changing MCP_ settings, upgrading Node or moving the project.
+
+  --uninstall   Stop the agent and remove it
+
+See docs/REMOTE-MCP.md for publishing the endpoint through a tunnel.`.trim(),
 
   ingress: `Usage: khipu ingress
 

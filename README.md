@@ -201,7 +201,7 @@ To repair it, run `khipu setup-sync`. No manual file editing is needed: it stops
 
 ### Remote access for cloud clients
 
-The MCP server runs over stdio by default. To let a cloud service (for example Muse.ai) query the archive, start the opt-in remote endpoint with `khipu mcp --http`: it serves the same tools over Streamable HTTP with per-client bearer tokens and optional tool allowlists. See [docs/REMOTE-MCP.md](docs/REMOTE-MCP.md) for tokens, publishing through Tailscale Funnel or Cloudflare Tunnel, verification, and privacy.
+The MCP server runs over stdio by default. To let a cloud service (for example Muse.ai) query the archive, start the opt-in remote endpoint with `khipu mcp --http`: it serves the same tools over Streamable HTTP with per-client bearer tokens and optional tool allowlists. On macOS, `khipu setup-mcp-http` installs it as a launch agent that starts at login and restarts it after a crash (`--uninstall` removes it). See [docs/REMOTE-MCP.md](docs/REMOTE-MCP.md) for tokens, running at login, publishing through Tailscale Funnel or Cloudflare Tunnel, verification, and privacy.
 
 ## CLI tools
 
