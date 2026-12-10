@@ -4,6 +4,8 @@ KhipuChat's MCP server normally runs over stdio: Claude Desktop (or another loca
 
 The remote MCP endpoint is an opt-in second mode. `khipu mcp --http` serves the same tools over MCP Streamable HTTP on its own port, so a cloud service (for example Muse.ai, or any hosted agent that supports remote MCP servers) can query your archive over the internet.
 
+For a step-by-step checklist to add a new client (Muse.ai, Claude, others), see [CONNECT-CLIENTS.md](CONNECT-CLIENTS.md).
+
 Use it when:
 
 - a cloud client needs read access to your archive and cannot spawn a local process, and
@@ -128,6 +130,8 @@ tailscale funnel status
 ```
 
 `funnel status` shows the public URL and confirms it is marked as Funnel (public), not only Serve.
+
+If port 443 is already published for something else, use another Funnel port (Funnel accepts only 443, 8443 and 10000): `tailscale funnel --bg --https=8443 http://127.0.0.1:3335`. The URL is then `https://<machine>.<tailnet>.ts.net:8443`. Settings made with `--bg` are saved by Tailscale and restored whenever it runs, so they do not need to be added to the launch agent.
 
 Requirements:
 
