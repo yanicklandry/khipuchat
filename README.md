@@ -258,23 +258,35 @@ For a single conversation that Zalo PC does not hold locally, Zalo PC's own Sett
 
 ## Multi-account configuration
 
-By default, KhipuChat reads credentials from environment variables. For multiple accounts on the same platform, create a `khipu.config.json` file in the project root:
+By default, KhipuChat reads credentials from environment variables. For multiple accounts on the same platform, or to choose which platforms the sync daemon runs, create a `khipu.config.json` file in the project root:
 
 ```json
 {
-  "accounts": {
-    "telegram": [
-      { "account": "personal", "TELEGRAM_API_ID": "...", "TELEGRAM_API_HASH": "...", "TELEGRAM_SESSION_STRING": "..." }
-    ],
-    "slack": [
-      { "account": "work", "userToken": "SLACK_USER_TOKEN_WORK" },
-      { "account": "personal", "userToken": "SLACK_USER_TOKEN_PERSONAL" }
-    ]
-  }
+  "telegram": [
+    {
+      "name": "default",
+      "TELEGRAM_API_ID": "$TELEGRAM_API_ID",
+      "TELEGRAM_API_HASH": "$TELEGRAM_API_HASH",
+      "TELEGRAM_SESSION_STRING": "$TELEGRAM_SESSION_STRING"
+    }
+  ],
+  "slack": [
+    { "name": "work", "SLACK_USER_TOKEN": "$SLACK_USER_TOKEN_WORK", "SLACK_COOKIE": "$SLACK_COOKIE_WORK" },
+    { "name": "personal", "SLACK_USER_TOKEN": "$SLACK_USER_TOKEN_PERSONAL" }
+  ],
+  "zalo": [{ "name": "default" }]
 }
 ```
 
-When `khipu.config.json` is absent, the single-account env-var resolution is used as a fallback.
+- The top-level keys are platform names (`telegram`, `discord`, `slack`, `email`, `imessage`, `whatsapp`, `signal`, `facebook`, `zalo`), each with a list of accounts.
+- Each account needs a `name`, unique on its platform. Archived chats are stored per account name, and an install without this file uses `default`, so keep `default` for the account you already synced.
+- The other fields are the credentials, under the same names as in `.env` (see `.env.example`). A value starting with `$` is read from that variable in the environment or `.env`, which keeps secrets out of this file. If such a variable is unset or empty, loading the file fails with `Missing env var "<NAME>"` and the sync daemon does not start.
+- iMessage, WhatsApp and Zalo need no credential field; `{ "name": "default" }` is enough.
+- Once the file lists any account, the sync daemon only runs the platforms listed in it, even if other credentials are in `.env`. This is how to leave a platform out of background sync. Running `khipu sync <platform>` by hand for a platform left out uses a `default` account with no credential fields, so it works only for platforms that need none (iMessage, WhatsApp, Zalo, Signal with `SIGNAL_BACKEND=cli`) or that read `.env` themselves (Telegram).
+
+An account entry without its token is not skipped: for Slack, Discord, email, Facebook and Signal (Beeper backend), a missing `SLACK_USER_TOKEN`, `DISCORD_TOKEN`, `EMAIL_IMAP_*` or `BEEPER_ACCESS_TOKEN` field stops the whole sync daemon, not only that platform. List those fields for every such account.
+
+When `khipu.config.json` is absent or is an empty object (`{}`), the single-account env-var resolution is used as a fallback.
 
 **Platform notes:**
 

@@ -272,3 +272,66 @@ describe('loadRegistry — validation errors', () => {
     expect(reg.credentialsFor('slack', 'work').fields['userToken']).toBe('tok-work')
   })
 })
+
+// ── README examples ──────────────────────────────────────────────────────────
+
+/** The ```json blocks of README.md that follow `marker`, up to the next `## ` heading. */
+function readmeJsonBlocks(marker: string): string[] {
+  const readme = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8')
+  const start = readme.indexOf(marker)
+  if (start < 0) throw new Error(`README marker not found: ${marker}`)
+  const rest = readme.slice(start + marker.length)
+  const end = rest.search(/^## /m)
+  const section = end < 0 ? rest : rest.slice(0, end)
+  return [...section.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1])
+}
+
+/** Every `$VAR` the config references, set to a dummy value. */
+function envFor(text: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {}
+  for (const m of text.matchAll(/"\$([A-Z0-9_]+)"/g)) env[m[1]] = `value-of-${m[1]}`
+  return env
+}
+
+describe('loadRegistry: README khipu.config.json examples', () => {
+  const sections = ['## Multi-account configuration', '**QR logins.**']
+
+  for (const marker of sections) {
+    it(`every example under "${marker}" loads with named accounts and no literal secrets`, () => {
+      const blocks = readmeJsonBlocks(marker)
+      expect(blocks.length).toBeGreaterThan(0)
+      for (const block of blocks) {
+        const raw = JSON.parse(block) as Record<string, Array<Record<string, string>>>
+        const reg = loadRegistry(writeTmpConfig(raw), envFor(block))
+        for (const [platform, entries] of Object.entries(raw)) {
+          expect(Array.isArray(entries)).toBe(true)
+          expect(reg.listAccounts(platform as never)).toEqual(entries.map((e) => e.name))
+          for (const entry of entries) {
+            const creds = reg.credentialsFor(platform as never, entry.name)
+            for (const [field, value] of Object.entries(entry)) {
+              if (field === 'name') continue
+              // Credentials are $VAR references resolved from the environment, never literals.
+              expect(value.startsWith('$')).toBe(true)
+              expect(creds.fields[field]).toBe(`value-of-${value.slice(1)}`)
+            }
+          }
+        }
+      }
+    })
+  }
+
+  it('the multi-account example leaves WhatsApp out of the daemon', () => {
+    const [block] = readmeJsonBlocks('## Multi-account configuration')
+    const reg = loadRegistry(writeTmpConfig(JSON.parse(block)), envFor(block))
+    expect(reg.listAccounts('whatsapp')).toEqual([])
+    expect(reg.listAccounts('zalo')).toEqual(['default'])
+    expect(reg.credentialsFor('zalo', 'default').fields).toEqual({})
+  })
+
+  it('a referenced variable that is unset fails with the documented message', () => {
+    const [block] = readmeJsonBlocks('## Multi-account configuration')
+    const env = envFor(block)
+    delete env['TELEGRAM_SESSION_STRING']
+    expect(() => loadRegistry(writeTmpConfig(JSON.parse(block)), env)).toThrow('Missing env var "TELEGRAM_SESSION_STRING"')
+  })
+})
