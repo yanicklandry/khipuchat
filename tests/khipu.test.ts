@@ -291,6 +291,16 @@ describe('integration: router platform set equals PLATFORMS from sync-all', () =
 // ── Per-subcommand --help ─────────────────────────────────────────────────────
 
 describe('resolveCommand — per-subcommand --help', () => {
+  it("resolveCommand(['ask', '--help']) lists every LLM setting (llm-provider Req 8.4)", () => {
+    const result = resolveCommand(['ask', '--help'])
+    expect(result.kind).toBe('help')
+    if (result.kind !== 'help') return
+    for (const name of ['KHIPU_LLM_PROVIDER', 'KHIPU_LLM_BASE_URL', 'KHIPU_LLM_MODEL', 'KHIPU_LLM_API_KEY', 'KHIPU_LLM_ALLOW_CLOUD',
+      'KHIPU_LLM_FALLBACK', 'KHIPU_LLM_CALL_LOG', 'KHIPU_LLM_LOG_CONTENT', 'KHIPU_LLM_TIMEOUT_MS', 'KHIPU_LLM_LOCAL_HOSTS']) {
+      expect(result.message).toContain(name)
+    }
+  })
+
   it("resolveCommand(['mcp', '--help']) documents --http and the MCP_TOKEN setting", () => {
     const result = resolveCommand(['mcp', '--help'])
     expect(result.kind).toBe('help')
