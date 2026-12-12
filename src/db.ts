@@ -4,8 +4,12 @@ import type { Platform } from './platforms/types'
 import { loadVecExtension, createVecSchema } from './vec-db'
 import { runMigrations, applyFtsSchema } from './db-migrations'
 import { ensureArchiveDir } from './db-path'
+import { applySchemaRegistry } from './schema-registry'
+import { insertMessageWithEvent } from './message-insert'
+import type { InsertResult } from './event-types'
 
 export type { Platform }
+export type { InsertResult, InsertOutcome } from './event-types'
 export type ChatType = 'user' | 'group' | 'channel' | 'private'
 export type MessageType = 'text' | 'voice' | 'video' | 'image' | 'sticker' | 'reaction' | 'notice' | 'other'
 
@@ -129,6 +133,7 @@ function prepareArchive(database: Database.Database, path: string): void {
   database.transaction(() => {
     createSchema(database)
     runMigrations(database)
+    applySchemaRegistry(database)
     createVecSchema(database)
   }).immediate()
   database.exec("INSERT INTO messages_fts(messages_fts) VALUES ('rebuild')")
@@ -241,35 +246,19 @@ export function renameChat(chatId: number, name: string): void {
   db().prepare('UPDATE chats SET name = ? WHERE id = ?').run(name, chatId)
 }
 
-export function insertMessage(msg: Message): void {
-  db().prepare(`
-    INSERT INTO messages
-      (external_id, chat_id, sender_id, sender_name, text, type, timestamp,
-       is_sender, reply_to_external_id, platform,
-       media_file_path, media_url, media_width, media_height, ocr_text)
-    VALUES
-      (@external_id, @chat_id, @sender_id, @sender_name, @text, @type, @timestamp,
-       @is_sender, @reply_to_external_id, @platform,
-       @media_file_path, @media_url, @media_width, @media_height, @ocr_text)
-    ON CONFLICT(external_id, chat_id) DO UPDATE SET
-      is_sender = CASE WHEN excluded.is_sender = 1 THEN 1 ELSE messages.is_sender END
-  `).run({
-    external_id: msg.external_id,
-    chat_id: msg.chat_id,
-    sender_id: msg.sender_id,
-    sender_name: msg.sender_name,
-    text: msg.text,
-    type: msg.type,
-    timestamp: msg.timestamp,
-    is_sender: msg.is_sender,
-    reply_to_external_id: msg.reply_to_external_id,
-    platform: msg.platform,
-    media_file_path: msg.media_file_path ?? null,
-    media_url: msg.media_url ?? null,
-    media_width: msg.media_width ?? null,
-    media_height: msg.media_height ?? null,
-    ocr_text: msg.ocr_text ?? null,
-  })
+/**
+ * Stores a message (same data and conflict rules as always) and reports whether it
+ * was inserted, updated, or unchanged. A new message gets exactly one durable event,
+ * written in the same transaction (message-events spec).
+ */
+export function insertMessage(msg: Message): InsertResult {
+  return insertMessageWithEvent(db(), msg)
+}
+
+/** A stored message by its archive id, or null. */
+export function getMessageById(id: number): MessageRow | null {
+  const row = db().prepare('SELECT * FROM messages WHERE id = ?').get(id) as MessageRow | undefined
+  return row ?? null
 }
 
 const ALLOWED_MEDIA_KEYS = new Set(['media_file_path', 'media_width', 'media_height', 'ocr_text'])
