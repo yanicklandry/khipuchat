@@ -52,15 +52,15 @@
   - Unit tests show the env override wins, the adapter value applies when env is unset, and other platforms keep the 5 minute default
   - _Requirements: 6.9_
 
-- [ ] 2. Slack API access
-- [ ] 2.1 (P) Implement the per-method rate limiter
+- [x] 2. Slack API access
+- [x] 2.1 (P) Implement the per-method rate limiter
   - Token buckets per Slack method at about 80 percent of the published tier limits, scoped to one adapter instance
   - Deadline-aware acquire that returns immediately with a deadline result instead of waiting past the cycle budget, and penalties from Retry-After
   - Unit tests with a fake clock show spacing at the configured rate, deadline refusal, and penalty blocking
   - _Requirements: 9.1, 9.2_
   - _Boundary: RateLimiter_
 
-- [ ] 2.2 Implement the classified transport for both backends
+- [x] 2.2 Implement the classified transport for both backends
   - Session requests are form-encoded POST bodies carrying the token plus the session cookie header; app requests carry the bearer header; no token ever appears in a URL
   - Rate-limited responses penalize the method and wait within the deadline or return a rate-limited failure; network errors and server errors retry three times with increasing delays then return a transient failure
   - Slack error bodies are mapped through the classifier; every failure detail passes through redaction
@@ -68,14 +68,14 @@
   - _Requirements: 1.1, 1.2, 9.1, 9.2, 9.3, 10.1_
   - _Depends: 1.1, 1.2_
 
-- [ ] 2.3 Replace the Slack client with method-level operations over the transport
+- [x] 2.3 Replace the Slack client with method-level operations over the transport
   - Identity check, members-only conversation listing across all four types excluding archived (with workspace ID when configured), single conversation info, windowed history with optional page cap returning ascending deduplicated batches with a completeness flag, thread replies after a given reply, and cached user names falling back to the user ID
   - Keep a thin compatibility layer inside the client module (the old generator-style listing and history methods built on the new operations) so the Slack sync module and its tests stay untouched and green until 5.3 removes the layer
   - Integration tests against a fake API prove pagination, partial batches on deadline, members-only listing, and the name fallback
   - _Requirements: 1.5, 4.1, 4.4, 8.4, 8.7_
 
-- [ ] 3. Pure decision logic
-- [ ] 3.1 (P) Fix conversation and message mapping
+- [x] 3. Pure decision logic
+- [x] 3.1 (P) Fix conversation and message mapping
   - Move mapping into its own module and keep the existing exports available from the Slack sync module through re-exports (the only edit to the sync module in this task)
   - Channels map to `channel`, direct messages to `private`, group direct messages to `group`; DM chats take the resolved display name
   - Messages by the signed-in user are marked as sent by the user; thread replies link to their parent; bot messages take the bot name; content subtypes store as text and system subtypes as `other`
@@ -83,14 +83,14 @@
   - _Requirements: 5.1, 8.1, 8.2, 8.3, 8.5, 8.6_
   - _Boundary: SlackMapping_
 
-- [ ] 3.2 (P) Implement tier classification and cycle planning
+- [x] 3.2 (P) Implement tier classification and cycle planning
   - Watched by ID or normalized name, or recent DMs when watch-DMs is on; exclude wins over watch; active by activity window; idle otherwise
   - Due rules per tier interval, watched first then most overdue, separate lists for uninitialized conversations and pending history import, non-members only when watched by ID, every non-excluded conversation due in one-shot mode
   - Unit tests cover each tier rule, ordering, one-shot planning, and non-member handling
   - _Requirements: 4.3, 4.4, 6.1, 6.2, 6.3, 6.4, 6.5, 6.8, 6.11, 7.3_
   - _Boundary: PollScheduler_
 
-- [ ] 3.3 (P) Implement the health policy rules
+- [x] 3.3 (P) Implement the health policy rules
   - Cycle gate: validate on credential fingerprint change, skip while needs re-auth or restricted until the re-check interval elapses, validate when the identity check is stale
   - Failure to state mapping returning nothing for rate-limit, deadline, transient, conversation, and other failures
   - Throttle tracker that counts consecutive app-backend cycles where every history read was rate limited and reports degraded at the threshold, back to healthy after a clean cycle
@@ -98,8 +98,8 @@
   - _Requirements: 3.2, 3.3, 3.4, 3.5, 3.6, 3.10, 3.11_
   - _Boundary: HealthPolicy_
 
-- [ ] 4. Conversation, thread, and channel services
-- [ ] 4.1 (P) Implement the cached conversation directory
+- [x] 4. Conversation, thread, and channel services
+- [x] 4.1 (P) Implement the cached conversation directory
   - Refresh on first use and then once per refresh interval, keeping the previous list when a refresh fails
   - Add watched conversation IDs outside membership through conversation info, log unmatched watch or exclude entries once per refresh, mark vanished conversations as non-members
   - Upsert chats (correcting stored types), resolve DM names only when unknown, and initialize read positions from the newest stored message for chats synced by an earlier version
@@ -107,7 +107,7 @@
   - _Requirements: 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 7.5, 8.2, 8.4_
   - _Boundary: ConversationDirectory_
 
-- [ ] 4.2 (P) Implement thread reply synchronization
+- [x] 4.2 (P) Implement thread reply synchronization
   - Record every parent with replies, fetch replies when Slack's latest reply moved past the newest stored reply, and advance the stored reply position after storing
   - Re-check up to the configured number of most recently active threads within the thread window, skipping threads already handled in the same poll, and reactivate a thread when its parent shows new activity
   - Per-thread failures are collected for retry; auth, restriction, rate-limit, and deadline failures stop the poll
@@ -115,7 +115,7 @@
   - _Requirements: 5.1, 5.2, 5.3, 5.4, 5.6, 5.7_
   - _Boundary: ThreadSync_
 
-- [ ] 4.3 Implement incremental reads and chunked history import per conversation
+- [x] 4.3 Implement incremental reads and chunked history import per conversation
   - Incremental read after the stored position, store messages in ascending order, run thread sync, then advance the position only when the read completed
   - First-page initialization and capped older-page history import, both inside the historical scope wrapper, marking import done at the end of history or past the configured depth, with thread replies fetched inside the same scope
   - Mark conversations polled on success, partial, and skipped outcomes; skip denied conversations with a once-per-refresh log; return a stop outcome on auth or restriction
@@ -124,21 +124,21 @@
   - _Requirements: 1.5, 4.6, 5.5, 7.1, 7.2, 7.3, 7.4, 7.7, 9.3, 9.4_
 
 - [ ] 5. Cycle orchestration and adapter
-- [ ] 5.1 Implement the cycle gate, identity check, and health recording
+- [x] 5.1 Implement the cycle gate, identity check, and health recording
   - Parse credentials and record misconfiguration without contacting Slack, logging it once while unchanged
   - Apply the cycle gate; run the identity check when due, store the identity, and record healthy, needs re-auth, or restricted health
   - Log one line per health transition with the re-auth command, and a recovery line when an account returns to healthy
   - Integration tests with a fake API show a misconfigured account sends no request, an `invalid_auth` identity check sets needs re-auth and logs once, the re-check interval is honored, and new credentials trigger validation
   - _Requirements: 1.3, 1.4, 1.7, 3.4, 3.5, 3.6, 3.9_
 
-- [ ] 5.2 Implement cycle execution within the budget
+- [x] 5.2 Implement cycle execution within the budget
   - Reset history import when the force option is set, refresh the directory, plan, then execute poll, initialization, and history import work within the cycle budget (no budget in one-shot mode)
   - Abort on a stop outcome and record the resulting health; record healthy or degraded through the throttle tracker
   - Embed touched chats when indexing is on and log the per-cycle summary; the cycle never writes the platform last-synced time (message-events owns it, D1)
   - Integration tests show watched work runs before idle work, work beyond the budget is deferred, an auth failure mid-cycle stops reads, the forced reset re-reads history, the degraded round trip, and no platform last-synced write from the cycle
   - _Requirements: 3.11, 6.8, 7.3, 7.6, 9.5_
 
-- [ ] 5.3 Rebuild the Slack adapter on the cycle
+- [x] 5.3 Rebuild the Slack adapter on the cycle
   - Adapter factory with daemon and one-shot modes, the force option passed to the cycle, the adapter-owned overlap guard that skips and logs, and the adapter poll interval set to the watched interval
   - One-shot entry passes mode and force from the sync arguments; misconfiguration and auth failures throw so the command exits non-zero
   - Remove the old backfill and incremental functions, the client compatibility layer from 2.3, and every process exit; update the existing Slack tests to the new contract
@@ -156,7 +156,7 @@
   - _Depends: cloud-deployment 1.1, message-events 1.3, message-events runAdapterCycle last-sync write (D1), message-events nesting invariant (D11)_
 
 - [ ] 6. Credential capture and status commands
-- [ ] 6.1 (P) Write the login guide and terminal prompts
+- [x] 6.1 (P) Write the login guide and terminal prompts
   - Risk notice covering unofficial access, terms of use, sign-out and unusual-access invalidation, datacenter IP risk, and Enterprise Grid rotation
   - Browser steps with the console snippet that copies every signed-in workspace and its token, and the steps to copy the session cookie
   - Injectable terminal IO with visible questions and non-echoed secret input
@@ -164,7 +164,7 @@
   - _Requirements: 2.1, 2.2, 2.3_
   - _Boundary: LoginGuide, LoginPrompt_
 
-- [ ] 6.2 (P) Implement the credential writer
+- [x] 6.2 (P) Implement the credential writer
   - Account naming from an existing account, the workspace URL subdomain, or a de-duplicated slug; per-account variable names
   - Write plans for an existing config file (upsert entries by name, keep other fields and platforms, temp file then rename), no config file with one workspace (legacy variables), several workspaces without config (per-account variables plus printed entries and the file-mode note), and print-only (no writes, secrets warning on standard error)
   - Environment file upsert keeps unrelated lines and sets owner-only permissions
@@ -172,14 +172,14 @@
   - _Requirements: 2.6, 2.7, 2.8, 2.9, 2.10_
   - _Boundary: CredentialWriter_
 
-- [ ] 6.3 (P) Implement desktop token discovery on macOS
+- [x] 6.3 (P) Implement desktop token discovery on macOS
   - Locate the direct-download and App Store Slack data directories and scan the local storage files for session tokens, deduplicated
   - Report unsupported host, not installed, and no tokens found as distinct failures
   - Tests in a desktop tokens test file with fixture files containing tokens, a missing directory, and a non-macOS platform value
   - _Requirements: 2.12, 2.13, 2.14_
   - _Boundary: DesktopTokens_
 
-- [ ] 6.4 (P) Implement desktop session cookie decryption on macOS
+- [x] 6.4 (P) Implement desktop session cookie decryption on macOS
   - Copy the cookie database to a temporary directory, read the session cookie for the Slack domain, obtain the Safe Storage password through an injected keychain reader, decrypt with the Chromium scheme including the newer host-hash prefix, and remove the temporary copy
   - Report keychain denial and unreadable data as distinct failures
   - Tests in a desktop cookie test file build a fixture cookie database encrypted with a known password for both database versions and assert the decrypted value, plus the denial path
@@ -213,7 +213,7 @@
   - _Requirements: 10.3_
   - _Depends: cloud-deployment 1.4_
 
-- [ ] 7.3 Update Slack setup catalog and documentation
+- [x] 7.3 Update Slack setup catalog and documentation
   - Session token as the default and the app token as the alternative in the setup-env catalog, a new session cookie row, regenerated token docs, and a Slack guide covering capture, multi-workspace configuration, watch settings, risks, and re-auth
   - A test asserts the generated token docs match the catalog output and that the Slack guide mentions each risk item
   - _Requirements: 10.4_

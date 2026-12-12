@@ -1,119 +1,94 @@
 // Stays above dotenv: LAUNCH_ENV must be captured before the run-directory .env is loaded.
 import { LAUNCH_ENV, resolveDbPathOrExit } from '../../db-path'
 import 'dotenv/config'
-import Database from 'better-sqlite3-multiple-ciphers'
-import { initDb, upsertChat, insertMessage, type Chat, type Message } from '../../db'
+import type Database from 'better-sqlite3-multiple-ciphers'
+import { initDb } from '../../db'
 import { exitIfHostUnsupported } from '../../platform-capabilities'
-import { runSyncEntrypoint } from '../../sync-runner'
+import { parseSyncArgs, runSyncEntrypoint } from '../../sync-runner'
+import { runIngest } from '../../ingest-context'
 import { isIndexed } from '../../vec-db'
-import { embedNewMessages, embedNewChats } from '../../index-embeddings'
+import { embedNewChats, embedNewMessages } from '../../index-embeddings'
 import type { Platform, PlatformAdapter } from '../types'
 import type { AccountCredentials } from '../../account-registry'
-import { createSlackClient, type SlackClient, type SlackConversation, type SlackMessage } from './client'
+import { createCycleSession, runSlackCycle, SlackCycleError, type CycleContext } from './cycle'
+import { systemClock } from './rate-limiter'
+import { redactSecrets } from './redact'
+import type { CycleMode } from './scheduler'
+import { resolveSlackSettings } from './settings'
 
-export function hashStr(s: string): number {
-  let h = 2166136261
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i)
-    h = (h * 16777619) >>> 0
-  }
-  return h === 0 ? 1 : h
+export { hashStr, mapChat, mapMessage } from './mapping'
+export { SlackCycleError } from './cycle'
+
+export interface SlackAdapterOptions {
+  /** default 'daemon' */
+  readonly mode?: CycleMode
+  /** one-shot --force: re-read every conversation's history */
+  readonly force?: boolean
+  readonly deps?: Partial<Pick<CycleContext, 'clock' | 'fetch' | 'env' | 'log' | 'historical' | 'embed'>>
 }
 
-export function mapChat(conv: SlackConversation, account: string): Chat {
-  const type = conv.is_im ? 'private' : conv.is_mpim ? 'group' : 'user'
-  return {
-    external_id: conv.id,
-    account,
-    name: conv.name ?? conv.user ?? conv.id,
-    type,
-    username: null,
-    platform: 'slack' as Platform,
-  }
+/**
+ * Runs history reads inside a message-events backfill scope. Inside a daemon cycle it
+ * nests in runAdapterCycle's outer scope, which counts its events (decision D11).
+ */
+export async function defaultHistorical<T>(fn: () => Promise<T>): Promise<T> {
+  const outcome = await runIngest('backfill', fn)
+  if (outcome.ok) return outcome.result
+  throw outcome.error
 }
 
-export function mapMessage(
-  msg: SlackMessage,
-  chatId: number,
-  senderName: string | null,
-): Message {
-  return {
-    external_id: msg.ts,
-    chat_id: chatId,
-    sender_id: msg.user ?? null,
-    sender_name: senderName,
-    text: msg.text || null,
-    type: msg.subtype || !msg.text ? 'other' : 'text',
-    timestamp: Math.floor(parseFloat(msg.ts)),
-    is_sender: 0,
-    reply_to_external_id: null,
-    platform: 'slack' as Platform,
-  }
+async function defaultEmbed(chatIds: readonly number[]): Promise<void> {
+  if (isIndexed('messages')) await embedNewMessages([...chatIds])
+  if (isIndexed('chats')) await embedNewChats([...chatIds])
 }
 
-export async function runBackfillImpl(client: SlackClient, account: string = 'default'): Promise<void> {
-  let totalMessages = 0
-  let totalChats = 0
+/**
+ * One adapter per Slack account (one workspace). In daemon mode both entry points
+ * resolve after every cycle report, auth failures and skips included, so the daemon
+ * never fails on Slack errors (9.5) and message-events records the sync time (D1).
+ * In one-shot mode a misconfiguration or failed identity check rejects.
+ */
+export function createSlackAdapter(
+  account: string, credentials: AccountCredentials, options: SlackAdapterOptions = {},
+): PlatformAdapter {
+  const mode = options.mode ?? 'daemon'
+  const deps = options.deps ?? {}
+  const env = deps.env ?? process.env
+  const log = deps.log ?? ((line: string) => console.log(line))
+  const session = createCycleSession()
+  let running = false
 
-  for await (const conv of client.listConversations()) {
-    if (conv.is_archived) continue
-    const chatId = upsertChat(mapChat(conv, account))
-    totalChats++
-
-    for await (const msg of client.fetchHistory(conv.id)) {
-      const senderName = msg.user ? await client.getUserName(msg.user) : null
-      insertMessage(mapMessage(msg, chatId, senderName))
-      totalMessages++
+  const cycle = async (db: Database.Database): Promise<void> => {
+    if (running) {
+      log(`[slack/${account}] previous cycle still running; skipped`)
+      return
     }
-    if (isIndexed('messages')) await embedNewMessages([chatId])
-    if (isIndexed('chats')) await embedNewChats([chatId])
-  }
-  console.log(`[slack] Sync complete: ${totalChats} channels, ${totalMessages} messages imported.`)
-}
-
-export async function runIncrementalImpl(client: SlackClient, since: Date, account: string = 'default'): Promise<void> {
-  const oldest = (since.getTime() / 1000).toString()
-  let totalMessages = 0
-  let totalChats = 0
-
-  for await (const conv of client.listConversations()) {
-    if (conv.is_archived) continue
-    const chatId = upsertChat(mapChat(conv, account))
-    totalChats++
-
-    for await (const msg of client.fetchHistory(conv.id, oldest)) {
-      const senderName = msg.user ? await client.getUserName(msg.user) : null
-      insertMessage(mapMessage(msg, chatId, senderName))
-      totalMessages++
+    running = true
+    try {
+      await runSlackCycle({
+        db, account, fields: credentials.fields, env, session, log,
+        clock: deps.clock ?? systemClock,
+        fetch: deps.fetch ?? globalThis.fetch,
+        historical: deps.historical ?? defaultHistorical,
+        // The daemon rebuilds embeddings itself after a cycle with new messages.
+        embed: deps.embed ?? (mode === 'one-shot' ? defaultEmbed : undefined),
+      }, { mode, force: options.force === true })
+    } catch (err) {
+      if (err instanceof SlackCycleError) throw err
+      const message = err instanceof Error ? err.message : String(err)
+      throw new Error(redactSecrets(message, Object.values(credentials.fields)))
+    } finally {
+      running = false
     }
-    if (isIndexed('messages')) await embedNewMessages([chatId])
-    if (isIndexed('chats')) await embedNewChats([chatId])
   }
-  console.log(`[slack] Incremental sync complete: ${totalChats} channels, ${totalMessages} messages imported.`)
-}
 
-export function createSlackAdapter(account: string, credentials: AccountCredentials): PlatformAdapter {
   return {
     platform: 'slack' as Platform,
     account,
-    async runBackfill(_db: Database.Database): Promise<void> {
-      const token = credentials.fields['SLACK_USER_TOKEN'] ?? ''
-      const cookie = credentials.fields['SLACK_COOKIE'] || undefined
-      if (!token) {
-        process.stderr.write('[slack] SLACK_USER_TOKEN is not set. Export it and re-run.\n')
-        process.exit(1)
-      }
-      await runBackfillImpl(createSlackClient(token, cookie), account)
-    },
-    async syncIncremental(_db: Database.Database, since: Date): Promise<void> {
-      const token = credentials.fields['SLACK_USER_TOKEN'] ?? ''
-      const cookie = credentials.fields['SLACK_COOKIE'] || undefined
-      if (!token) {
-        process.stderr.write('[slack] SLACK_USER_TOKEN is not set. Export it and re-run.\n')
-        process.exit(1)
-      }
-      await runIncrementalImpl(createSlackClient(token, cookie), since, account)
-    },
+    pollIntervalMs: resolveSlackSettings(credentials.fields, env).settings.watchedIntervalMs,
+    runBackfill: cycle,
+    // `since` is ignored: read positions are kept per conversation.
+    syncIncremental: (db: Database.Database) => cycle(db),
     startListener(_db: Database.Database): void {},
   }
 }
@@ -129,12 +104,13 @@ export const slackAdapter: PlatformAdapter = createSlackAdapter('default', {
 async function main(): Promise<void> {
   exitIfHostUnsupported('slack')
   const db = initDb(resolveDbPathOrExit({ env: LAUNCH_ENV }))
-  await runSyncEntrypoint('slack', createSlackAdapter, db, process.argv)
+  const { force } = parseSyncArgs(process.argv)
+  await runSyncEntrypoint('slack', (a, c) => createSlackAdapter(a, c, { mode: 'one-shot', force }), db, process.argv)
 }
 
 if (require.main === module) {
   main().then(() => process.exit(0)).catch((err: unknown) => {
-    console.error(err)
+    console.error(err instanceof Error ? err.message : String(err))
     process.exit(1)
   })
 }
