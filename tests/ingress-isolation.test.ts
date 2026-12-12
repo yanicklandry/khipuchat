@@ -273,8 +273,18 @@ describe('ingress isolation: the current tree', () => {
         // Reached only through src/db.ts.
         'src/db-migrations.ts',
         'src/vec-db.ts',
+        // The presence module (presence-context) and everything it loads.
+        'src/presence/ingress-module.ts',
+        'src/presence/routes.ts',
+        'src/presence/config.ts',
+        'src/presence/payloads.ts',
+        'src/presence/store.ts',
+        'src/presence/schema.ts',
       ]),
     )
+    // The query side of presence reads the global env and the archive helpers; it stays out.
+    expect(scan.closure).not.toContain('src/presence/query.ts')
+    expect(scan.closure).not.toContain('src/presence/snapshot.ts')
     expect(scan.closure).not.toContain('src/mcp.ts')
     expect(scan.closure.filter((file) => file.startsWith('src/remote-mcp/'))).toEqual([])
   })

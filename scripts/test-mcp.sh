@@ -60,6 +60,7 @@ requests=(
   '8|semantic_find_contacts (needs index)|tools/call|{"name":"semantic_find_contacts","arguments":{"query":"an old friend","limit":3}}'
   '9|semantic_search_messages (needs index)|tools/call|{"name":"semantic_search_messages","arguments":{"query":"dinner plans","limit":3}}'
   '10|get_image|tools/call|{"name":"get_image","arguments":{"message_id":1}}'
+  '11|get_presence|tools/call|{"name":"get_presence","arguments":{}}'
 )
 
 # Build the newline-delimited JSON-RPC request stream.

@@ -4,6 +4,7 @@ import expressBasicAuth from 'express-basic-auth'
 import { handleListChats, handleSearchMessages, handleListMessages } from '../mcp'
 import { isIndexed, semanticSearchMessages } from '../vec-db'
 import { embedOne } from '../embeddings'
+import { handleGetPresence, isPresenceError } from '../presence/query'
 
 const router = Router()
 
@@ -128,6 +129,24 @@ router.get('/api/semantic-search', async (req: Request, res: Response) => {
     }))
 
     res.json(results)
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message })
+  }
+})
+
+router.get('/api/presence', (req: Request, res: Response) => {
+  try {
+    const raw = req.query['precision']
+    if (raw !== undefined && raw !== 'coarse' && raw !== 'precise') {
+      res.status(400).json({ error: 'invalid_precision' })
+      return
+    }
+    const result = handleGetPresence({ surface: 'operator', precision: raw })
+    if (isPresenceError(result)) {
+      res.status(500).json(result)
+      return
+    }
+    res.json(result)
   } catch (err) {
     res.status(500).json({ error: (err as Error).message })
   }
