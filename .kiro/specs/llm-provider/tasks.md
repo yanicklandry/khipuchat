@@ -1,20 +1,20 @@
 # Implementation Plan
 
-- [ ] 1. Foundation: dependency, neutral vocabulary, errors, configuration, test fixture
-- [ ] 1.1 Promote the schema validator to a direct dependency and define the provider-neutral types and ports
+- [x] 1. Foundation: dependency, neutral vocabulary, errors, configuration, test fixture
+- [x] 1.1 Promote the schema validator to a direct dependency and define the provider-neutral types and ports
   - Add the JSON Schema validator as a direct runtime dependency at the version already resolved in the lockfile, with no other dependency changes
   - Define the neutral message, tool, tool-call, usage, finish-reason, provider-info, response, structured request/result, client, and transport types exactly as specified in the design, with no `any` and no import of any provider package
   - The new module compiles under the test runner when imported by a trivial test (repo-wide `tsc` is known to be broken, so it is not the gate) and the dependency is listed in the manifest
   - _Requirements: 2.1, 2.2, 2.3, 2.6, 3.2_
 
-- [ ] 1.2 Implement the error vocabulary, human-readable messages, and fallback eligibility
+- [x] 1.2 Implement the error vocabulary, human-readable messages, and fallback eligibility
   - One error type carrying exactly one of the thirteen categories plus optional status, problems, attempts, primary category, and provider info
   - Human-readable messages always name provider, endpoint host, and model, give the next step for configuration, cloud-not-allowed (including the remote Ollama migration hint), unreachable, authentication, region/permission, and model-not-found, and never contain an API key
   - Fallback eligibility returns true only for unreachable, timeout, server, rate limited, authentication, and permission denied
   - New tests in `tests/llm-errors.test.ts` cover every category's message and the eligibility table, and pass
   - _Requirements: 1.7, 4.5, 6.1, 6.5, 7.1, 7.2_
 
-- [ ] 1.3 Implement configuration resolution and destination classification
+- [x] 1.3 Implement configuration resolution and destination classification
   - Resolve the `KHIPU_LLM_*` settings of the design settings table (except `KHIPU_LLM_LOCAL_HOSTS`, added by task 1.5) plus legacy `OLLAMA_HOST` / `OLLAMA_MODEL` from an injected environment with the documented defaults and precedence
   - Collect every configuration problem (missing endpoint or model for openai-compatible, unknown provider listing accepted values, bad URL or scheme, credentials in URL, invalid timeout, invalid fallback, fallback with an Ollama primary) into a single configuration error
   - Classify `localhost`, `127.0.0.0/8`, and `::1` as local and every other host, including private addresses and single-label hosts, as cloud (task 1.5 adds the operator-declared local-hosts exception); expose host-only endpoint identity
@@ -22,12 +22,12 @@
   - Creates new modules and tests only; `src/ask.ts` and `tests/ask.test.ts` are not touched (task 4.1 owns their migration)
   - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 4.1, 7.5_
 
-- [ ] 1.4 Provide a reusable scripted fake transport for tests
+- [x] 1.4 Provide a reusable scripted fake transport for tests
   - A test fixture that implements the transport port, returns scripted responses or errors in order, records every request it receives, and accepts a configurable provider info (local or cloud)
   - A small self-test demonstrates scripted responses and recorded requests, and passes
   - _Requirements: 2.1, 2.2_
 
-- [ ] 1.5 Add operator-declared local hosts to configuration and destination classification
+- [x] 1.5 Add operator-declared local hosts to configuration and destination classification
   - Parse `KHIPU_LLM_LOCAL_HOSTS` as comma-separated entries: trim, drop empty entries, lowercase, deduplicate; accept only plain hostnames (dot-separated labels of letters, digits, and hyphens, no IP literals) and report one configuration problem per invalid entry (wildcard, IP, port, scheme, path, empty label), collected with the other configuration problems
   - Classify an endpoint as local when its hostname exactly equals a listed entry (case-insensitive, no suffix matching), for both the primary and the fallback endpoint, and mark that endpoint as local by operator declaration; loopback and `localhost` rules are unchanged and an empty list keeps the default classification
   - Unit tests in `tests/llm-config.test.ts` pass for: listed host local regardless of case, subdomain of a listed host still cloud, unlisted single-label host still cloud, each invalid entry form reported with the setting name, empty entries ignored, the fallback endpoint honoring the list, and the local-by-operator mark set only for listed hosts
