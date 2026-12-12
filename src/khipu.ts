@@ -5,6 +5,7 @@ import * as dotenv from 'dotenv'
 import { PLATFORMS } from './sync-all'
 import { loadRegistry } from './account-registry'
 import { ASK_USAGE } from './ask-usage'
+import { DOCTOR_USAGE } from './doctor/usage'
 import { DeploymentConfigError } from './deployment'
 import { hostRefusal } from './platform-capabilities'
 import { formatSecretFileError, isSecretName, resolveSecretFiles } from './secret-files'
@@ -47,6 +48,7 @@ const OPERATIONAL_SCRIPTS: Record<string, string> = {
   'ingress':      'ingress/server.ts',
   'backup':       'backup.ts',
   'presence':     'presence/cli.ts',
+  'doctor':       'doctor.ts',
 }
 
 // Query subcommands forwarded wholesale to src/cli.ts
@@ -85,6 +87,7 @@ Operational commands:
   index                      Index embeddings
   ingress                    Start the authenticated ingress server (port 3334)
   backup [--out <path>]      Write a verified snapshot of the archive
+  doctor [--stale-hours <n>] Check the sync agent, freshness, errors and setup (read-only)
   import zalo-history        Import DM history from the Zalo PC desktop app (macOS)
   presence [status|report|install-agent|uninstall-agent|forget]
                              Phone and laptop location: together or apart, place, local time
@@ -165,6 +168,8 @@ Targets:
 Run "khipu import zalo-history --help" for its options.`.trim(),
 
   ask: ASK_USAGE,
+
+  doctor: DOCTOR_USAGE,
 
   search: `Usage: khipu search <query> [options]
 
@@ -430,11 +435,12 @@ export function main(
 ): Promise<number> {
   // Before anything reads credentials, the account check below included.
   const secrets = resolveChildEnv(env, dotEnvSettings(readEnvFile))
-  if (!secrets.ok) {
+  // The doctor reports a broken secret file itself, among its other findings.
+  if (!secrets.ok && argv[0] !== 'doctor') {
     console.error(formatSecretFileError(secrets.error))
     return Promise.resolve(1)
   }
-  const childEnv = secrets.env
+  const childEnv = secrets.ok ? secrets.env : env
 
   const deps: ResolveDeps = {
     listAccounts: (platform) => loadRegistry(undefined, childEnv).listAccounts(platform as Platform),

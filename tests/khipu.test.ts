@@ -518,6 +518,26 @@ describe('resolveCommand: ingress and backup', () => {
   }
 })
 
+// ── doctor (khipu-doctor) ─────────────────────────────────────────────────────
+
+describe('resolveCommand: doctor', () => {
+  it("routes ['doctor', '--stale-hours', '48'] to src/doctor.ts with its args", () => {
+    expect(resolveCommand(['doctor', '--stale-hours', '48'])).toEqual({
+      kind: 'run', script: script('doctor.ts'), args: ['--stale-hours', '48'],
+    })
+  })
+
+  it('the root usage has a line for it', () => {
+    expect(resolveCommand([]).message).toMatch(/^  doctor \[--stale-hours <n>\] +\S/m)
+  })
+
+  it("'khipu doctor --help' shows its usage instead of running the checks", () => {
+    expect(resolveCommand(['doctor', '--help'])).toMatchObject({
+      kind: 'help', exitCode: 0, message: expect.stringContaining('Usage: khipu doctor [--stale-hours <n>]'),
+    })
+  })
+})
+
 // ── secret files (cloud-deployment 7) ────────────────────────────────────────
 
 describe('main: secret files', () => {
@@ -620,6 +640,16 @@ describe('main: secret files', () => {
       expect(capture.spawns).toEqual([])
     })
   }
+
+  it('still runs khipu doctor with a broken secret file, which reports it itself', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const env = { DB_KEY_FILE: path.join(dir, 'moved-away') }
+    expect(await main(['doctor'], env, noEnvFiles)).toBe(0)
+    expect(error).not.toHaveBeenCalled()
+    expect(capture.spawns).toHaveLength(1)
+    expect(capture.spawns[0].args).toEqual([script('doctor.ts')])
+    expect(capture.spawns[0].env).toEqual(env)
+  })
 })
 
 // ── _FILE settings written in .env (cloud-deployment 6.2) ────────────────────

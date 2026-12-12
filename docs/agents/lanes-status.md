@@ -1,6 +1,6 @@
 # Lanes status
 
-The control session keeps this page current (see `parallel-lanes.md` section 5). Updated 2026-12-12, 14:30 (UTC+8).
+The control session keeps this page current (see `parallel-lanes.md` section 5). Updated 2026-12-12, 22:05 (UTC+8).
 
 ## The 7 queued items and their lanes
 
@@ -9,9 +9,9 @@ The control session keeps this page current (see `parallel-lanes.md` section 5).
 | Item | Lane | State | Waits for |
 |---|---|---|---|
 | message-events | C | PR #15 merged. Follow-up PR #17 (daemon sync time, D1) waits for the owner | owner decision on PR #17 |
-| khipu-doctor | E | working | none |
-| slack-all-workspaces | F | started | none |
-| presence-context | G | started | none |
+| khipu-doctor | E | done: PR #18, `node bin/khipu doctor` | none |
+| slack-all-workspaces | F | code pushed on `feat/slack-all-workspaces`, no PR yet; resumed after the usage limit | none |
+| presence-context | G | PR #20 open; resumed after the usage limit | none |
 | triage-agent | none yet | not started | presence-context merged (llm-provider and message-events are merged) |
 | notifier | none yet | not started | triage-agent, slack-all-workspaces |
 | action-runner | none yet | not started | notifier |
@@ -23,13 +23,18 @@ Outside the 7:
 | setup-sync-stale-path (background sync) | A | done: PR #13, agent reinstalled without WhatsApp, validation GO |
 | cloud-deployment re-validation | B | done: PR #14, validation GO |
 | search fix (issue #9) | B | done: PR #12 |
-| dependency alerts | B | working |
+| dependency alerts | B | PR #19 open: critical alerts 5 to 0, one test times out on Linux CI under vitest 5; resumed |
 | llm-provider | D | done: PR #16 |
 
 ## What the owner needs to do
 
 Decisions lanes are waiting on:
 - [ ] PR #17: how to land the daemon sync-time write (D1). Options (a), (b) and (c) are in the PR description; the lane recommends (a).
+
+Known gaps found by lanes (to fix in a later PR):
+- slack-all-workspaces: a thread reply posted after its parent was first read is never fetched (requirement 5.2 needs a design change).
+- Until PR #17 merges, the daemon labels every event `backfill` and `khipu doctor` shows an old "last sync" for accounts the daemon syncs every minute.
+- Search: whether to offer raw FTS5 syntax as an explicit option (PR #12).
 
 Gates later lanes will raise (have them ready):
 - [ ] slack-all-workspaces: Slack session tokens (`xoxc` and the `d` cookie) for a live check.
