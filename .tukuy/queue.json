@@ -5,7 +5,6 @@
   "ready": [
     "khipu-doctor",
     "message-events",
-    "llm-provider",
     "slack-all-workspaces",
     "presence-context",
     "triage-agent",
@@ -13,8 +12,7 @@
     "action-runner"
   ],
   "in-progress": [
-    "zalo-history-probe-window",
-    "cloud-deployment"
+    "zalo-history-probe-window"
   ],
   "done": [
     "platform-abstraction",
@@ -46,7 +44,9 @@
     "remote-mcp",
     "sync-status-env-accounts",
     "zalo-uid-chat-names",
-    "remote-mcp-followups"
+    "remote-mcp-followups",
+    "cloud-deployment",
+    "llm-provider"
   ],
   "failed": [
     "setup-sync-stale-path"

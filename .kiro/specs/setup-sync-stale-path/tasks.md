@@ -94,7 +94,7 @@ All test runs use Node 24. Implementation tasks (1 to 4.1) must not touch the re
   - _Depends: 3.2_
   - _Requirements: 6.3, 6.4_
 
-- [ ] 4. Validation
+- [x] 4. Validation
 - [x] 4.1 Verify the assembled agent and the whole project
   - Run the generated program arguments end to end (guard, supervisor, a stand-in daemon, temporary log) without registering with launchd, then send a stop
   - Run from the project root with both output streams redirected to the temporary log, as launchd would
@@ -103,7 +103,7 @@ All test runs use Node 24. Implementation tasks (1 to 4.1) must not touch the re
   - _Depends: 3.1, 3.2, 3.3_
   - _Requirements: 1.1, 1.2, 4.1, 4.3, 5.4_
 
-- [ ] 4.2 Reinstall and verify on the maintainer's Mac
+- [x] 4.2 Reinstall and verify on the maintainer's Mac
   - Follow the design's verification runbook, from the main checkout that holds the credentials and archive database (never a git worktree), only after the code is there
   - Record newest message times and log size, check no platform will prompt for a QR login, run the installer with Node 24, then observe for at least 10 minutes
   - If the machine or checkout cannot satisfy these conditions, leave this task unchecked and report why
@@ -111,7 +111,6 @@ All test runs use Node 24. Implementation tasks (1 to 4.1) must not touch the re
   - _Boundary: Verification runbook_
   - _Depends: 4.1, 2.6, 3.4_
   - _Requirements: 7.1, 7.2, 7.3, 7.4, 7.5_
-  - _Blocked: the daemon would start WhatsApp and its saved link (dated 2026-07-29, no WhatsApp data in the archive) cannot be shown valid, so an unattended QR prompt cannot be ruled out. Maintainer: run `bin/khipu sync whatsapp` with Node 24, or leave WhatsApp out via `khipu.config.json`; then remove this line and rerun 4.2._
 
 ## Implementation Notes
 - 2.2: `archiveOversizedLog` keeps (does not delete) the archive when the log shrank or cannot be checked, and names its path in `error`; the installer must show that error text in full.
@@ -120,4 +119,4 @@ All test runs use Node 24. Implementation tasks (1 to 4.1) must not touch the re
 - 2.7: supervisor Sync log lines the installer can match: `[sync-agent] cannot start daemon: <error>` (spawn failure) and `[sync-agent] daemon exited code <c> signal <s> after <n> s`. The final rotation runs before the give-up line, so the error above it may be in `khipuchat-sync.log.1` (mention in README).
 - 3.2: the match strings are `READY_MARKERS` and `FAILURE_MARKERS` in `src/setup-sync.ts` (not exported). A `post-check` failure leaves the new agent registered, so it may still be running; check the log and `launchctl print` before reinstalling. The archive database is 1.2 GB, so readiness may approach the 60 s limit.
 - 3.4: Slack, Discord, email, Signal and Facebook adapters still `process.exit(1)` on a missing credential, which stops the whole daemon; 4.2 must check configured credentials are complete. README follow-ups: fixed on 2026-12-12 (branch fix/setup-sync-stale-path): the "Multi-account configuration" example now has the shape `loadRegistry` reads (platform keys, `name`, `$VAR` fields), is checked by a test in `tests/account-registry.test.ts`, and the section documents the missing-credential exit; the "Node.js 20+" line was already corrected to Node 24.
-- 4.2: installer not run; the old broken agent is still installed and its log (about 276 MB) is still growing. A `khipu.config.json` that omits WhatsApp must list every other wanted platform, with `$VAR` credential fields for env-based ones (Slack without its token field exits the whole daemon).
+- 4.2: done on 2026-12-12 with WhatsApp left out through `khipu.config.json` (owner's decision); see `verification.md`. Zalo (rejected session) and iMessage (no Full Disk Access) fail and need owner action.
