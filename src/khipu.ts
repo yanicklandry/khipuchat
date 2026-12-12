@@ -5,6 +5,7 @@ import * as dotenv from 'dotenv'
 import { PLATFORMS } from './sync-all'
 import { loadRegistry } from './account-registry'
 import { ASK_USAGE } from './ask-usage'
+import { DOCTOR_USAGE } from './doctor/usage'
 import { DeploymentConfigError } from './deployment'
 import { hostRefusal } from './platform-capabilities'
 import { formatSecretFileError, isSecretName, resolveSecretFiles } from './secret-files'
@@ -46,6 +47,7 @@ const OPERATIONAL_SCRIPTS: Record<string, string> = {
   'index':        'index-embeddings.ts',
   'ingress':      'ingress/server.ts',
   'backup':       'backup.ts',
+  'doctor':       'doctor.ts',
 }
 
 // Query subcommands forwarded wholesale to src/cli.ts
@@ -84,6 +86,7 @@ Operational commands:
   index                      Index embeddings
   ingress                    Start the authenticated ingress server (port 3334)
   backup [--out <path>]      Write a verified snapshot of the archive
+  doctor [--stale-hours <n>] Check the sync agent, freshness, errors and setup (read-only)
   import zalo-history        Import DM history from the Zalo PC desktop app (macOS)
 
 Query commands:
@@ -144,6 +147,8 @@ Targets:
 Run "khipu import zalo-history --help" for its options.`.trim(),
 
   ask: ASK_USAGE,
+
+  doctor: DOCTOR_USAGE,
 
   search: `Usage: khipu search <query> [options]
 

@@ -518,6 +518,26 @@ describe('resolveCommand: ingress and backup', () => {
   }
 })
 
+// ── doctor (khipu-doctor) ─────────────────────────────────────────────────────
+
+describe('resolveCommand: doctor', () => {
+  it("routes ['doctor', '--stale-hours', '48'] to src/doctor.ts with its args", () => {
+    expect(resolveCommand(['doctor', '--stale-hours', '48'])).toEqual({
+      kind: 'run', script: script('doctor.ts'), args: ['--stale-hours', '48'],
+    })
+  })
+
+  it('the root usage has a line for it', () => {
+    expect(resolveCommand([]).message).toMatch(/^  doctor \[--stale-hours <n>\] +\S/m)
+  })
+
+  it("'khipu doctor --help' shows its usage instead of running the checks", () => {
+    expect(resolveCommand(['doctor', '--help'])).toMatchObject({
+      kind: 'help', exitCode: 0, message: expect.stringContaining('Usage: khipu doctor [--stale-hours <n>]'),
+    })
+  })
+})
+
 // ── secret files (cloud-deployment 7) ────────────────────────────────────────
 
 describe('main: secret files', () => {

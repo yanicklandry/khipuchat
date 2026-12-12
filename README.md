@@ -170,6 +170,23 @@ To repair it, run `khipu setup-sync`. No manual file editing is needed: it stops
 - `[sync-agent] cannot start: <path> is missing` in the log: a file the agent needs is gone, and it does not retry. Restore the file if needed (`npm install` restores a missing `tsx` package; a removed Node binary needs nothing restored, because reinstalling records the current one), then run `khipu setup-sync`.
 - The `gave up` line in the log: fix the error logged before it, then run `khipu setup-sync`. The log may have been rotated just before that line was written, so look in `khipuchat-sync.log.1` if the error is not above it.
 
+### Health check: `khipu doctor`
+
+`khipu doctor` checks the whole install in one read-only pass and changes nothing:
+
+- the sync agent: installed, loaded, supervisor and daemon running, no deleted script in its definition, no recent unexpected exits;
+- each platform account: the error its last sync hit (for example a rejected Zalo session or iMessage without Full Disk Access), with the fix;
+- each platform account: last recorded sync and newest archived message, with a warning past the threshold (`--stale-hours <n>`, default 24);
+- the Sync log size, the Node version (Node 24 only, also for the agent's Node), missing credentials in `khipu.config.json` or `.env`, and the remote MCP agent if it is installed.
+
+Each line is `ok`, `info`, `warn` or `error`, with a `fix:` line when the remedy is known. The command exits 1 when any line is an error and 0 otherwise, so it can run from cron, for example every morning:
+
+```
+0 8 * * * cd /path/to/khipuchat && node bin/khipu doctor > /tmp/khipu-doctor.txt || osascript -e 'display notification "khipu doctor found errors" with title "khipuchat"'
+```
+
+On Linux (cloud deployment) the launchd checks are replaced by one info line.
+
 ## Using with Claude
 
 - *"Use KhipuChat to find my chat with Tony Lin and show me the last 20 messages"*
