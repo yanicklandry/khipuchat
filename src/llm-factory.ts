@@ -3,9 +3,9 @@
 //
 // Downstream contract (triage-agent): `createLlmClientFromEnv()` then
 // `chatStructured<Verdict>({ messages, schema: { name: 'triage_verdict', schema }, purpose: 'triage' })`,
-// branching on `LlmError.kind`. A local-only rule builds a second client from an env override with
-// `KHIPU_LLM_PROVIDER=ollama`; a compose sibling (`OLLAMA_HOST=http://ollama:11434`) is local only when
-// `KHIPU_LLM_LOCAL_HOSTS=ollama` is set (decision D10).
+// branching on `LlmError.kind`. A local-only rule builds a second client with
+// `createLlmClientFromEnv(localOnlyLlmEnv(env))`; a compose sibling (`OLLAMA_HOST=http://ollama:11434`)
+// is local only when `KHIPU_LLM_LOCAL_HOSTS=ollama` is set (decision D10).
 import { createCallLogSink, type CallLogSink } from './llm-call-log'
 import { createLlmClient, type LlmClientOptions } from './llm-client'
 import { resolveLlmConfig, type LlmEndpointConfig, type LlmEnv } from './llm-config'
@@ -20,6 +20,21 @@ export interface LlmFactoryDeps {
   readonly ollamaClient?: OllamaChatPort
   readonly sink?: CallLogSink
   readonly writeStderr?: (line: string) => void
+}
+
+/**
+ * The env for a local-only client: the Ollama provider on OLLAMA_HOST / OLLAMA_MODEL, with every
+ * setting that could point it elsewhere removed. Overriding only KHIPU_LLM_PROVIDER is NOT enough:
+ * KHIPU_LLM_BASE_URL / KHIPU_LLM_MODEL win over OLLAMA_* (Req 1.3) and would reach the cloud model,
+ * and KHIPU_LLM_ALLOW_CLOUD would let it through. Without the opt-in, a non-local OLLAMA_HOST is
+ * refused by the gate unless listed in KHIPU_LLM_LOCAL_HOSTS.
+ */
+export function localOnlyLlmEnv(env: LlmEnv = process.env): LlmEnv {
+  const out: Record<string, string | undefined> = { ...env, KHIPU_LLM_PROVIDER: 'ollama' }
+  for (const name of ['KHIPU_LLM_BASE_URL', 'KHIPU_LLM_MODEL', 'KHIPU_LLM_API_KEY', 'KHIPU_LLM_FALLBACK', 'KHIPU_LLM_ALLOW_CLOUD']) {
+    delete out[name]
+  }
+  return out
 }
 
 export function createLlmClientFromEnv(env: LlmEnv = process.env, deps: LlmFactoryDeps = {}): LlmClient {

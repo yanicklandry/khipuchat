@@ -70,8 +70,11 @@ function nextStep(err: LlmError, info: LlmProviderInfo): string | null {
     case 'cloud_not_allowed': {
       const base = `Set KHIPU_LLM_ALLOW_CLOUD=1 to allow sending content to ${info.endpointHost}`
       if (!ollama) return base
-      return `${base}. A non-local OLLAMA_HOST now requires this opt-in; ` +
-        'if that host is a private server you control, list it in KHIPU_LLM_LOCAL_HOSTS instead'
+      const hostname = info.endpointHost.replace(/:\d+$/, '').replace(/^\[|\]$/g, '')
+      const isAddress = /^[\d.]+$/.test(hostname) || hostname.includes(':')
+      return `${base}. A non-local OLLAMA_HOST now requires this opt-in; ` + (isAddress
+        ? 'if Ollama runs on this machine use OLLAMA_HOST=http://127.0.0.1:11434, or give a private server a hostname and list it in KHIPU_LLM_LOCAL_HOSTS (IP addresses cannot be listed)'
+        : 'if that host is a private server you control, list it in KHIPU_LLM_LOCAL_HOSTS instead')
     }
     case 'unreachable':
       return ollama
@@ -94,10 +97,12 @@ function nextStep(err: LlmError, info: LlmProviderInfo): string | null {
  * Non-LlmError inputs are wrapped as `server`. Built only from `info` (host only) and the error, so
  * it never contains the API key (Req 1.7).
  */
-export function describeLlmError(err: unknown, info: LlmProviderInfo): string {
+export function describeLlmError(err: unknown, clientInfo: LlmProviderInfo): string {
   const llmErr = isLlmError(err)
     ? err
     : new LlmError('server', err instanceof Error ? err.message : String(err))
+  // The provider that actually failed (a fallback failure carries the fallback's info).
+  const info = llmErr.details.info ?? clientInfo
   const parts = [`LLM ${KIND_LABEL[llmErr.kind]} (${info.provider} at ${info.endpointHost}, model ${info.model}): ${llmErr.message}`]
   const problems = llmErr.details.problems ?? []
   if (problems.length > 0 && !problems.every((p) => llmErr.message.includes(p))) {

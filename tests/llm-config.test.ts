@@ -117,6 +117,8 @@ describe('resolveLlmConfig problems (Req 1.5, 1.6, 1.7)', () => {
     [{ ...muse, KHIPU_LLM_FALLBACK: 'openai' }, 'KHIPU_LLM_FALLBACK'],
     [{ KHIPU_LLM_FALLBACK: 'ollama' }, 'only valid'],
     [{ OLLAMA_HOST: 'ftp://box' }, 'OLLAMA_HOST'],
+    [{ ...muse, KHIPU_LLM_BASE_URL: 'https://x.example/openai/v1?api-version=2024-10-21' }, 'query string'],
+    [{ ...muse, KHIPU_LLM_BASE_URL: 'https://x.example/v1#frag' }, 'query string'],
   ])('reports a problem for %j', (env, expected) => {
     const err = configError(env)
     expect(err.message).toContain(expected)
@@ -169,7 +171,7 @@ describe('KHIPU_LLM_LOCAL_HOSTS (Req 4.6, 4.7, 7.5)', () => {
     expect(parseLocalHosts(' , ')).toEqual({ hosts: [], problems: [] })
   })
 
-  it.each(['*.local', '10.0.0.2', 'ollama:11434', 'http://ollama', 'a..b', 'host/path', '-bad', 'ollama.', '::1'])(
+  it.each(['*.local', '10.0.0.2', 'ollama:11434', 'http://ollama', 'a..b', 'host/path', '-bad', 'ollama.', '::1', '0x7f.1', '0x08.8.8.8', '2130706433', '127'])(
     'rejects %s with one problem naming the setting',
     (entry) => {
       const { hosts, problems } = parseLocalHosts(`ollama,${entry}`)

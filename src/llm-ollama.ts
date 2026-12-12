@@ -11,12 +11,13 @@ export interface OllamaChatPort {
   chat(request: ChatRequest & { stream?: false }): Promise<ChatResponse>
 }
 
-/** Wrap fetch so each request is abandoned after `timeoutMs` (Req 6.4). */
+/** Wrap fetch so each request is abandoned after `timeoutMs` (Req 6.4) and never follows a redirect. */
 export function withTimeout(base: typeof fetch, timeoutMs: number): typeof fetch {
   return (input, init) => {
     const timeout = AbortSignal.timeout(timeoutMs)
     const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout
-    return base(input, { ...init, signal })
+    // redirect: 'error' so a local endpoint cannot forward content past the egress gate and call log.
+    return base(input, { ...init, signal, redirect: 'error' })
   }
 }
 

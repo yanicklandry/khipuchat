@@ -40,10 +40,24 @@ describe('compileResponseSchema (Req 3.5)', () => {
     expect(err.message).toContain("'x'")
   })
 
-  it('caches the compiled validator by schema identity', () => {
+  it('reuses the compiled validator for the same schema', () => {
     const a = compileResponseSchema(verdict)
     const b = compileResponseSchema(verdict)
     expect(a.validate('{"important":true,"reason":"r"}')).toEqual(b.validate('{"important":true,"reason":"r"}'))
+  })
+})
+
+describe('review fixes (finding 5)', () => {
+  it('compiles a fresh schema object with the same $id again', () => {
+    const make = (): LlmResponseSchema<unknown> => ({ name: 'v', schema: { $id: 'https://khipu.local/verdict.json', type: 'object', properties: { a: { type: 'string' } } } })
+    expect(compileResponseSchema(make()).validate('{"a":"x"}').ok).toBe(true)
+    expect(compileResponseSchema(make()).validate('{"a":1}').ok).toBe(false)
+  })
+
+  it('accepts a draft 2020-12 schema', () => {
+    const compiled = compileResponseSchema({ name: 'v2020', schema: { $schema: 'https://json-schema.org/draft/2020-12/schema', type: 'object', properties: { a: { type: 'string' } }, required: ['a'] } })
+    expect(compiled.validate('{"a":"x"}').ok).toBe(true)
+    expect(compiled.validate('{}').ok).toBe(false)
   })
 })
 

@@ -5,7 +5,7 @@ import * as path from 'node:path'
 import type { ChatRequest, ChatResponse } from 'ollama'
 import type { CallLogEntry, CallLogSink } from '../src/llm-call-log'
 import { LlmError, describeLlmError } from '../src/llm-errors'
-import { createLlmClientFromEnv } from '../src/llm-factory'
+import { createLlmClientFromEnv, localOnlyLlmEnv } from '../src/llm-factory'
 import type { OllamaChatPort } from '../src/llm-ollama'
 import type { LlmEnv } from '../src/llm-config'
 
@@ -136,5 +136,24 @@ describe('createLlmClientFromEnv (Req 1.1 to 1.6, 4.5, 4.6, 4.8, 5.4, 7.5)', () 
     createLlmClientFromEnv({ ...muse, KHIPU_LLM_FALLBACK: 'ollama', OLLAMA_HOST: 'http://ollama:11434', KHIPU_LLM_LOCAL_HOSTS: 'ollama' }, { writeStderr: (l) => notices.push(l) })
     expect(notices).toHaveLength(1)
     expect(notices[0]).toContain('ollama:11434')
+  })
+})
+
+describe('localOnlyLlmEnv (review finding 1)', () => {
+  it('never reaches the cloud model even when the base env points at it with the opt-in on', async () => {
+    const port = new Port()
+    const { fetch, count } = fetchReturning(() => new Response(okBody, { status: 200 }))
+    const base: LlmEnv = { ...muse, KHIPU_LLM_ALLOW_CLOUD: '1', KHIPU_LLM_FALLBACK: 'ollama', OLLAMA_HOST: 'http://ollama:11434', KHIPU_LLM_LOCAL_HOSTS: 'ollama' }
+    const client = createLlmClientFromEnv(localOnlyLlmEnv(base), { fetch, ollamaClient: port, sink: new MemorySink(), writeStderr: () => {} })
+    expect(client.info).toEqual({ provider: 'ollama', model: 'qwen2.5', endpointHost: 'ollama:11434', destination: 'local' })
+    expect((await client.chat({ messages })).message.content).toBe('from ollama')
+    expect(count()).toBe(0)
+  })
+
+  it('drops the opt-in, so a remote unlisted OLLAMA_HOST is refused', async () => {
+    const port = new Port()
+    const client = createLlmClientFromEnv(localOnlyLlmEnv({ ...muse, KHIPU_LLM_ALLOW_CLOUD: '1', OLLAMA_HOST: 'http://gpu-box:11434' }), { ollamaClient: port, sink: new MemorySink() })
+    expect((await failure(client.chat({ messages }))).kind).toBe('cloud_not_allowed')
+    expect(port.requests).toHaveLength(0)
   })
 })

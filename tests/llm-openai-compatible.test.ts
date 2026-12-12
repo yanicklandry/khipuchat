@@ -128,6 +128,21 @@ describe('OpenAI-compatible transport (Req 1.4, 6.2 to 6.4)', () => {
   })
 })
 
+describe('review fixes', () => {
+  it('refuses to follow redirects (finding 2)', async () => {
+    const { fetch, calls } = scripted([new Response(okBody, { status: 200 })])
+    await createOpenAiCompatibleTransport(config, { fetch }).complete(req)
+    expect(calls[0].init.redirect).toBe('error')
+  })
+
+  it('scrubs the key before truncating a long provider message (finding 4)', async () => {
+    const long = JSON.stringify({ error: { message: `${'x'.repeat(280)} invalid key ${KEY}` } })
+    const { fetch } = scripted([new Response(long, { status: 401 })])
+    const err = await failure(createOpenAiCompatibleTransport(config, { fetch }).complete(req))
+    expect(err.message).not.toContain('sk-live')
+  })
+})
+
 describe('retryAfterMs', () => {
   it('parses seconds and HTTP dates, caps, and ignores junk', () => {
     expect(retryAfterMs('3', 0)).toBe(3000)

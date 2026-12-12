@@ -32,9 +32,13 @@ export const DEFAULT_TIMEOUT_MS = 60_000
 
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
 
+// A last label of digits or 0x-hex makes URL parsing read the name as an IPv4 address (127, 0x7f.1).
+const NUMERIC_LAST_LABEL = /^(?:0x[0-9a-f]*|\d+)$/
+
 function isPlainHostname(entry: string): boolean {
   if (entry.length < 1 || entry.length > 253 || isIP(entry) !== 0) return false
-  return entry.split('.').every((label) => LABEL.test(label))
+  const labels = entry.split('.')
+  return labels.every((label) => LABEL.test(label)) && !NUMERIC_LAST_LABEL.test(labels[labels.length - 1])
 }
 
 /** Parse KHIPU_LLM_LOCAL_HOSTS: trim, drop empties, lowercase, dedupe; one problem per invalid entry (Req 4.7). */
@@ -106,6 +110,10 @@ function checkUrl(raw: string, source: string, problems: string[]): string | nul
   }
   if (url.username !== '' || url.password !== '') {
     problems.push(`${source}: must not contain credentials (use KHIPU_LLM_API_KEY)`)
+    return null
+  }
+  if (url.search !== '' || url.hash !== '') {
+    problems.push(`${source}: must not contain a query string or fragment`)
     return null
   }
   return url.toString().replace(/\/+$/, '')

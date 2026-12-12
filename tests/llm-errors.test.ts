@@ -70,6 +70,20 @@ describe('describeLlmError (Req 6.5, 1.7)', () => {
     expect(msg).toContain('server error')
   })
 
+  it('describes the provider that failed, not the client, when the error carries info (review finding 3)', () => {
+    const msg = describeLlmError(new LlmError('unreachable', 'fallback failed', { info: local, primaryKind: 'server' }), cloud)
+    expect(msg).toContain('ollama at 127.0.0.1:11434')
+    expect(msg).toContain('ollama serve')
+    expect(msg).not.toContain('api.meta.ai')
+  })
+
+  it('gives a usable hint for an IP OLLAMA_HOST (review finding 9)', () => {
+    const ip: LlmProviderInfo = { ...local, endpointHost: '0.0.0.0:11434', destination: 'cloud' }
+    const msg = describeLlmError(new LlmError('cloud_not_allowed', 'blocked'), ip)
+    expect(msg).toContain('OLLAMA_HOST=http://127.0.0.1:11434')
+    expect(msg).toContain('IP addresses cannot be listed')
+  })
+
   it('wraps a non-LlmError as a server error', () => {
     const msg = describeLlmError(new Error('weird'), cloud)
     expect(msg).toContain('weird')

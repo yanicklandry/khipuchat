@@ -133,6 +133,13 @@ describe('Ollama error mapping (Req 6.1, 6.4)', () => {
     expect(err.kind).toBe('timeout')
   })
 
+  it('never follows a redirect on the default client (review finding 2)', async () => {
+    const seen: RequestInit[] = []
+    const capture: typeof fetch = async (_input, init) => { seen.push(init ?? {}); return new Response(JSON.stringify(reply({ message: { role: 'assistant', content: 'ok' } })), { status: 200 }) }
+    await createOllamaTransport(config.primary, { fetch: capture }).complete({ messages: [] })
+    expect(seen[0].redirect).toBe('error')
+  })
+
   it('classifies raw errors by marker', () => {
     expect(mapOllamaError(new Error('getaddrinfo ENOTFOUND box'), info).kind).toBe('unreachable')
     expect(mapOllamaError(new Error('model "x" not found'), info).kind).toBe('model_not_found')

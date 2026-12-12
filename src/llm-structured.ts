@@ -1,6 +1,7 @@
 // Structured output: compile caller JSON Schemas once, validate answers, and build the corrective
 // turn for the single retry (llm-provider Req 3.2 to 3.5). The only importer of ajv.
 import Ajv, { type ErrorObject, type ValidateFunction } from 'ajv'
+import Ajv2020 from 'ajv/dist/2020'
 import { LlmError } from './llm-errors'
 import type { LlmResponseSchema, LlmUserMessage } from './llm-types'
 
@@ -12,20 +13,29 @@ export interface CompiledSchema<T> {
 const NAME = /^[A-Za-z0-9_-]{1,64}$/
 const MAX_PROBLEMS = 10
 
-const ajv = new Ajv({ allErrors: true, strict: false })
-const cache = new WeakMap<object, ValidateFunction>()
+// addUsedSchema: false keeps a schema's $id out of the instance registry, so a fresh schema object
+// with the same $id compiles again instead of failing with "already exists".
+const AJV_OPTIONS = { allErrors: true, strict: false, addUsedSchema: false } as const
+const ajv = new Ajv(AJV_OPTIONS)
+const ajv2020 = new Ajv2020(AJV_OPTIONS)
+// Keyed by schema content, not identity: a caller that rebuilds the same schema per call (a triage
+// loop) compiles it once instead of growing the validator caches on every call.
+const cache = new Map<string, ValidateFunction>()
 
 function compile(schema: object, name: string): ValidateFunction {
-  const cached = cache.get(schema)
+  const key = JSON.stringify(schema)
+  const cached = cache.get(key)
   if (cached) return cached
+  const dialect = (schema as Record<string, unknown>)['$schema']
+  const instance = typeof dialect === 'string' && dialect.includes('2020-12') ? ajv2020 : ajv
   let fn: ValidateFunction
   try {
-    fn = ajv.compile(schema)
+    fn = instance.compile(schema)
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err)
     throw new LlmError('schema_invalid', `response schema '${name}' is not a valid JSON Schema: ${reason}`)
   }
-  cache.set(schema, fn)
+  cache.set(key, fn)
   return fn
 }
 

@@ -38,17 +38,16 @@ export function createOpenAiCompatibleTransport(config: LlmEndpointConfig, deps:
   if (config.apiKey) headers['Authorization'] = `Bearer ${config.apiKey}`
 
   /** Belt and braces for Req 1.7: a provider could echo the key back in an error body. */
-  const scrub = (err: LlmError): LlmError => {
-    const key = config.apiKey
-    if (!key || !err.message.includes(key)) return err
-    return new LlmError(err.kind, err.message.split(key).join('<redacted>'), err.details)
-  }
+  const scrubText = (text: string): string => (config.apiKey ? text.split(config.apiKey).join('<redacted>') : text)
+  const scrub = (err: LlmError): LlmError =>
+    scrubText(err.message) === err.message ? err : new LlmError(err.kind, scrubText(err.message), err.details)
 
   async function attempt(body: string): Promise<{ response: LlmResponse } | { error: LlmError; retryAfter: number | null }> {
     let res: Response
     let text: string
     try {
-      res = await doFetch(url, { method: 'POST', headers, body, signal: AbortSignal.timeout(config.timeoutMs) })
+      // redirect: 'error': a redirect would re-send the content to a host the egress gate never checked.
+      res = await doFetch(url, { method: 'POST', headers, body, redirect: 'error', signal: AbortSignal.timeout(config.timeoutMs) })
       text = await res.text()
     } catch (err) {
       const name = err instanceof Error ? err.name : ''
@@ -59,7 +58,8 @@ export function createOpenAiCompatibleTransport(config: LlmEndpointConfig, deps:
       return { error: scrub(new LlmError('unreachable', `could not reach ${info.endpointHost}: ${reason}`, { info })), retryAfter: null }
     }
     if (!res.ok) {
-      return { error: scrub(mapHttpError(res.status, text, info)), retryAfter: retryAfterMs(res.headers.get('retry-after'), now()) }
+      // Scrub the body before mapHttpError truncates it, so no key prefix can survive the cut.
+      return { error: scrub(mapHttpError(res.status, scrubText(text), info)), retryAfter: retryAfterMs(res.headers.get('retry-after'), now()) }
     }
     let parsed: unknown
     try {
