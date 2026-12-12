@@ -269,6 +269,16 @@ describe('runDoctor', () => {
 })
 
 describe('runDoctor: settings', () => {
+  it('gates platforms by the injected host, not the machine running the tests', async () => {
+    writeConfig()
+    const linux = await doctor(deps({ platform: 'linux' }))
+    expect(linux.out.find((line) => line.includes('freshness imessage/default'))).toMatch(/^ {2}info .*requires macos/)
+    installCurrentAgent()
+    writeLog(HEALTHY_LOG)
+    const mac = await doctor(deps({ platform: 'darwin' }))
+    expect(mac.out.find((line) => line.includes('freshness imessage/default'))).toMatch(/^ {2}ok /)
+  })
+
   it('reports a broken secret file and still runs every check', async () => {
     installCurrentAgent()
     writeLog(HEALTHY_LOG)

@@ -7,7 +7,7 @@ import * as path from 'node:path'
 import * as dotenv from 'dotenv'
 import { resolveArchiveKey } from './archive-key'
 import { resolveDbPath } from './db-path'
-import { DeploymentConfigError } from './deployment'
+import { DeploymentConfigError, detectHostCapabilities } from './deployment'
 import { checkMcpAgent, checkSyncAgent, launchdNotApplicable, syncAgentLayout, type SyncAgentLayout } from './doctor/agent-checks'
 import { checkAgentNode, checkCredentials, checkLogSize, checkNodeVersion } from './doctor/environment-checks'
 import { formatReport } from './doctor/report'
@@ -232,7 +232,7 @@ export async function runDoctor(argv: readonly string[], deps: DoctorDeps, outpu
         reader: opened.reader,
         now,
         staleMs,
-        hostRefusal: (platform) => hostRefusalOrMessage(platform, env),
+        hostRefusal: (platform) => hostRefusalOrMessage(platform, env, deps.platform),
         logStatus: (subject) => known?.get(subject),
       })
     } finally {
@@ -245,9 +245,13 @@ export async function runDoctor(argv: readonly string[], deps: DoctorDeps, outpu
   return report.exitCode
 }
 
-function hostRefusalOrMessage(platform: Parameters<typeof hostRefusal>[0], env: NodeJS.ProcessEnv): string | null {
+function hostRefusalOrMessage(
+  platform: Parameters<typeof hostRefusal>[0],
+  env: NodeJS.ProcessEnv,
+  os: NodeJS.Platform,
+): string | null {
   try {
-    return hostRefusal(platform, { env })
+    return hostRefusal(platform, { env, host: detectHostCapabilities(env, os) })
   } catch (err) {
     if (err instanceof DeploymentConfigError) return err.message
     throw err
