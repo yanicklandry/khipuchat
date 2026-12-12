@@ -34,8 +34,8 @@
   - _Depends: 1.3_
   - _Requirements: 4.1, 4.6, 4.7, 7.5_
 
-- [ ] 2. Core: policy helpers and provider adapters
-- [ ] 2.1 (P) Implement structured-output schema compilation and answer validation
+- [x] 2. Core: policy helpers and provider adapters
+- [x] 2.1 (P) Implement structured-output schema compilation and answer validation
   - Compile caller schemas once (cached), rejecting invalid names, non-object roots, and schemas the validator refuses with a schema error before any provider is contacted
   - Validate an answer by stripping one optional surrounding code fence, parsing JSON, and checking the schema, returning either a typed value or at most ten readable problems
   - Build the corrective user turn that names the schema and lists the problems
@@ -43,7 +43,7 @@
   - _Requirements: 3.2, 3.3, 3.4, 3.5_
   - _Boundary: StructuredValidator_
 
-- [ ] 2.2 (P) Implement the cloud call-log entry and sinks
+- [x] 2.2 (P) Implement the cloud call-log entry and sinks
   - Entry carries timestamp, provider, endpoint host, model, operation, purpose, outcome, error category, duration, attempt, and token counts; content (request turns and answer) is present only when content logging is enabled
   - File sink appends one JSON line per entry with owner-only permissions; otherwise one JSON line per entry goes to standard error
   - A failing write never throws to the caller and reports one standard-error notice instead
@@ -51,7 +51,7 @@
   - _Requirements: 1.7, 5.1, 5.2, 5.3, 5.4, 5.5_
   - _Boundary: CallLog_
 
-- [ ] 2.3 (P) Implement the Ollama transport
+- [x] 2.3 (P) Implement the Ollama transport
   - Map neutral turns, tools, response schema, temperature, and output-token limit to the local Ollama request, and map the reply back with synthesized call ids, finish reason, and usage (unknown when not reported)
   - Reject non-object tool arguments as an invalid response naming the tool
   - Apply the per-request timeout through the client's fetch hook and map refused connections, missing models, aborts, and other failures to the matching categories (reimplementing the current Ollama error classification in the new module; the old function in the ask module is removed later by task 4.1, not here)
@@ -59,7 +59,7 @@
   - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 3.1, 6.1, 6.4_
   - _Boundary: OllamaTransport_
 
-- [ ] 2.4 (P) Implement the Chat Completions wire mapping and HTTP error mapping
+- [x] 2.4 (P) Implement the Chat Completions wire mapping and HTTP error mapping
   - Build requests with model, turns (assistant tool-call turns replayed in full, tool results keyed by call id), tools, strict JSON-schema response format, and optional temperature and output-token limit; never emit a tool-choice field or streaming
   - Parse responses from untyped JSON with type guards: empty content for null, tool arguments parsed and required to be objects, finish reasons mapped, usage read when numeric
   - Map HTTP statuses to categories per the design table, including 404 without a JSON error body as a base-URL configuration problem
@@ -67,7 +67,7 @@
   - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 3.1, 6.1_
   - _Boundary: OpenAiWire_
 
-- [ ] 2.5 Implement the OpenAI-compatible transport with timeout and bounded retry
+- [x] 2.5 Implement the OpenAI-compatible transport with timeout and bounded retry
   - POST to the chat completions path under the configured base URL with JSON body and bearer authorization when a key is configured
   - Abort each attempt after the configured timeout and report a timeout; report network failures as unreachable
   - Retry only rate-limited and server failures, at most twice, honoring the provider-advised delay capped at 30 seconds and otherwise an increasing delay with jitter; never retry other 4xx failures
