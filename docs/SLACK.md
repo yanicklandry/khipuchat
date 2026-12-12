@@ -154,4 +154,4 @@ When an account shows `needs_reauth`, capture fresh credentials for it:
 node bin/khipu slack login --account <name>
 ```
 
-The account keeps its name, settings and archive; only its token and cookie are replaced. The next cycle picks up the new credentials and the account returns to `ok`.
+The account keeps its name, settings and archive; only its token and cookie are replaced. The running sync daemon picks up the new credentials on its next cycle and the account returns to `ok`.

@@ -56,6 +56,8 @@ export interface MessageBatch {
   readonly messages: readonly SlackMessage[]
   /** false when paging stopped early (maxPages, deadline or rate limit) */
   readonly complete: boolean
+  /** why paging stopped early: a deadline or rate limit, null for maxPages or a complete read */
+  readonly stoppedBy?: SlackFailure | null
   readonly oldestTs: string | null
   readonly newestTs: string | null
 }

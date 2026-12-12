@@ -19,6 +19,9 @@ export interface ChannelState {
   readonly backfillBeforeTs: string | null
   readonly backfillDone: boolean
   readonly member: boolean
+  /** a newer-than-cursor read that stopped early stored every message in [pendingLowTs, pendingHighTs] */
+  readonly pendingLowTs: string | null
+  readonly pendingHighTs: string | null
 }
 
 export interface ThreadState {
@@ -51,16 +54,20 @@ export interface SlackStateStore {
   setCursor(account: string, channelId: string, cursorTs: string, lastPolledAt: number): void
   markPolled(account: string, channelId: string, lastPolledAt: number): void
   setBackfill(account: string, channelId: string, beforeTs: string | null, done: boolean): void
+  setPending(account: string, channelId: string, lowTs: string | null, highTs: string | null): void
   markMembership(account: string, presentIds: readonly string[]): void
   resetHistoryImport(account: string): void
   upsertThread(t: ThreadState): void
   listActiveThreads(account: string, channelId: string, sinceEpochSec: number, limit: number): readonly ThreadState[]
+  /** Threads with known replies not fetched yet, any age, most recently active first. */
+  listPendingThreads(account: string, channelId: string, limit: number): readonly ThreadState[]
   getThread(account: string, channelId: string, threadTs: string): ThreadState | null
 }
 
 interface ChannelRow {
   account: string; channel_id: string; chat_id: number; cursor_ts: string | null; last_activity_ts: string | null
   last_polled_at: number | null; backfill_before_ts: string | null; backfill_done: number; member: number
+  pending_low_ts: string | null; pending_high_ts: string | null
 }
 interface ThreadRow {
   account: string; channel_id: string; thread_ts: string; latest_reply_ts: string | null
@@ -75,6 +82,7 @@ const toChannel = (r: ChannelRow): ChannelState => ({
   account: r.account, channelId: r.channel_id, chatId: r.chat_id, cursorTs: r.cursor_ts,
   lastActivityTs: r.last_activity_ts, lastPolledAt: r.last_polled_at, backfillBeforeTs: r.backfill_before_ts,
   backfillDone: r.backfill_done === 1, member: r.member === 1,
+  pendingLowTs: r.pending_low_ts, pendingHighTs: r.pending_high_ts,
 })
 const toThread = (r: ThreadRow): ThreadState => ({
   account: r.account, channelId: r.channel_id, threadTs: r.thread_ts, latestReplyTs: r.latest_reply_ts,
@@ -154,6 +162,10 @@ export function createSlackStateStore(db: Database.Database): SlackStateStore {
       db.prepare('UPDATE slack_channel_state SET backfill_before_ts = ?, backfill_done = ? WHERE account = ? AND channel_id = ?')
         .run(beforeTs, done ? 1 : 0, account, channelId)
     },
+    setPending(account, channelId, lowTs, highTs) {
+      db.prepare('UPDATE slack_channel_state SET pending_low_ts = ?, pending_high_ts = ? WHERE account = ? AND channel_id = ?')
+        .run(lowTs, highTs, account, channelId)
+    },
     markMembership(account, presentIds) {
       const present = new Set(presentIds)
       const update = db.prepare('UPDATE slack_channel_state SET member = ? WHERE account = ? AND channel_id = ?')
@@ -186,6 +198,14 @@ export function createSlackStateStore(db: Database.Database): SlackStateStore {
         SELECT * FROM slack_threads WHERE account = ? AND channel_id = ? AND last_activity_at >= ?
         ORDER BY last_activity_at DESC, thread_ts DESC LIMIT ?
       `).all(account, channelId, sinceEpochSec, limit) as ThreadRow[]).map(toThread)
+    },
+    listPendingThreads(account, channelId, limit) {
+      if (limit <= 0) return []
+      return (db.prepare(`
+        SELECT * FROM slack_threads WHERE account = ? AND channel_id = ? AND latest_reply_ts IS NOT NULL
+          AND (fetched_reply_ts IS NULL OR fetched_reply_ts <> latest_reply_ts)
+        ORDER BY last_activity_at DESC, thread_ts DESC
+      `).all(account, channelId) as ThreadRow[]).map(toThread).filter(threadHasNewReplies).slice(0, limit)
     },
     getThread,
   }

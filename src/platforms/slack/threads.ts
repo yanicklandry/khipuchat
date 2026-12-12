@@ -90,17 +90,29 @@ export async function syncThreadsForPage(
   return result(acc)
 }
 
-/** Re-checks up to maxThreadChecks threads active within the thread window, most recent first. */
+/**
+ * Re-checks up to maxThreadChecks threads: first those with known replies not fetched yet
+ * (any age: a read that stopped early or a failed fetch, 5.6), then those active within
+ * the thread window, most recent first.
+ */
 export async function recheckActiveThreads(
   deps: ThreadSyncDeps, channelId: string, chatId: number, now: number, deadline: number | null,
   skip: ReadonlySet<string> = new Set(),
 ): Promise<ThreadSyncOutcome> {
   const acc: Acc = { checked: 0, stored: 0, failed: [], handled: [], stop: null }
   const since = Math.floor((now - deps.settings.threadWindowMs) / 1000)
-  const threads = deps.store
-    .listActiveThreads(deps.account, channelId, since, deps.settings.maxThreadChecks + skip.size)
-    .filter((t) => !skip.has(t.threadTs))
-    .slice(0, deps.settings.maxThreadChecks)
+  const limit = deps.settings.maxThreadChecks + skip.size
+  const seen = new Set(skip)
+  const threads: ThreadState[] = []
+  for (const t of [
+    ...deps.store.listPendingThreads(deps.account, channelId, limit),
+    ...deps.store.listActiveThreads(deps.account, channelId, since, limit),
+  ]) {
+    if (threads.length >= deps.settings.maxThreadChecks) break
+    if (seen.has(t.threadTs)) continue
+    seen.add(t.threadTs)
+    threads.push(t)
+  }
   for (const thread of threads) {
     if (acc.stop !== null) break
     await fetchThread(deps, thread, chatId, deadline, acc)

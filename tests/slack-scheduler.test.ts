@@ -15,7 +15,7 @@ function view(id: string, name: string | null, state: Partial<ChannelState> = {}
     id, name, kind,
     state: {
       account: 'a', channelId: id, chatId: 1, cursorTs: sec(NOW - 86_400_000 * 30), lastActivityTs: null, lastPolledAt: null,
-      backfillBeforeTs: null, backfillDone: true, member: true, ...state,
+      backfillBeforeTs: null, backfillDone: true, member: true, pendingLowTs: null, pendingHighTs: null, ...state,
     },
   }
 }

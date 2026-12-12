@@ -125,4 +125,18 @@ describe('runLogin', () => {
     expect(await login(fakeIO([T_ACME, COOKIE], ['n']), options())).toBe(1)
     expect(fs.readdirSync(dir)).toEqual([])
   })
+
+  it('keeps the legacy default account when a different workspace logs in without a config file (review finding 5)', async () => {
+    fs.writeFileSync(path.join(dir, '.env'), `SLACK_USER_TOKEN=${T_ACME}\nSLACK_COOKIE=${COOKIE}\n`)
+    createSlackStateStore(db).saveIdentity({ account: 'default', teamId: 'TACME', teamName: 'Acme', url: '', userId: 'U', userName: 'me', enterpriseId: null, backend: 'session', fingerprint: 'f', verifiedAt: 1 })
+    const io = fakeIO([T_BETA, COOKIE])
+    expect(await login(io, options())).toBe(0)
+    const env = fs.readFileSync(path.join(dir, '.env'), 'utf8')
+    expect(env).toContain(`SLACK_USER_TOKEN=${T_ACME}`)
+    expect(env).toContain(`SLACK_TOKEN_BETA_CORP=${T_BETA}`)
+    expect(fs.existsSync(path.join(dir, 'khipu.config.json'))).toBe(false)
+    expect(io.out.join('\n')).toContain('"beta-corp"')
+    expect(createSlackStateStore(db).getIdentity('default')?.teamId).toBe('TACME')
+    expect(getAccountHealth(db, 'slack', 'beta-corp')?.status).toBe('ok')
+  })
 })

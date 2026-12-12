@@ -68,29 +68,67 @@ async function syncThreads(
   }
 }
 
-function afterThreads(threads: ThreadSyncOutcome, stored: number, complete: boolean): PollOutcome {
+function afterThreads(threads: ThreadSyncOutcome, stored: number, batch: MessageBatch | null): PollOutcome {
   const total = stored + threads.stored
   if (threads.stop !== null && (threads.stop.kind === 'auth' || threads.stop.kind === 'restricted')) {
     return { kind: 'stop', failure: threads.stop }
   }
-  if (!complete || threads.stop !== null) return { kind: 'partial', stored: total, failure: threads.stop }
+  const complete = batch === null || batch.complete
+  if (!complete || threads.stop !== null) return { kind: 'partial', stored: total, failure: threads.stop ?? batch?.stoppedBy ?? null }
   return { kind: 'ok', stored: total, threadsChecked: threads.checked }
 }
 
 /**
  * Reads messages newer than the read position, stores them oldest first, syncs threads,
  * and only then advances the position, and only when the read completed (7.2).
+ *
+ * Slack returns history newest first, so a read that stops early (deadline, rate limit)
+ * has stored a contiguous block at the top and left a gap above the read position. The
+ * block is remembered (pendingLowTs, pendingHighTs) and later polls read the gap
+ * downwards from the block until it closes; only then does the position jump to the
+ * block's top and the normal newer-than-position read resume. Each poll makes progress.
  */
 export async function pollConversation(deps: ChannelSyncDeps, view: ConversationView, deadline: number | null): Promise<PollOutcome> {
-  const cursor = view.state.cursorTs ?? EMPTY_CURSOR
+  let cursor = view.state.cursorTs ?? EMPTY_CURSOR
+  let stored = 0
+  const { pendingLowTs, pendingHighTs } = view.state
+  if (pendingLowTs !== null && pendingHighTs !== null && compareTs(pendingHighTs, cursor) > 0) {
+    const res = await deps.client.fetchHistory(view.id, { oldest: cursor, latest: pendingLowTs }, deadline)
+    if (!res.ok) return failed(deps, view, res.failure)
+    const gap = res.value
+    stored += await storeBatch(deps, view, gap)
+    const threads = await syncThreads(deps, view, gap, deadline, false)
+    if (!gap.complete) {
+      if (gap.oldestTs !== null) deps.store.setPending(deps.account, view.id, gap.oldestTs, pendingHighTs)
+      deps.store.markPolled(deps.account, view.id, deps.now())
+      return afterThreads(threads, stored, gap)
+    }
+    // Threads left unfetched stay recorded and are retried by later re-checks.
+    closeGap(deps, view, pendingHighTs)
+    if (threads.stop !== null) return afterThreads(threads, stored, gap)
+    cursor = pendingHighTs
+  } else if (pendingLowTs !== null || pendingHighTs !== null) {
+    deps.store.setPending(deps.account, view.id, null, null)
+  }
   const res = await deps.client.fetchHistory(view.id, { oldest: cursor }, deadline)
-  if (!res.ok) return failed(deps, view, res.failure)
+  if (!res.ok) return stored > 0 ? { kind: 'partial', stored, failure: res.failure } : failed(deps, view, res.failure)
   const batch = res.value
-  const stored = await storeBatch(deps, view, batch)
+  stored += await storeBatch(deps, view, batch)
   const threads = await syncThreads(deps, view, batch, deadline, true)
-  if (batch.complete && batch.newestTs !== null) deps.store.setCursor(deps.account, view.id, batch.newestTs, deps.now())
-  else deps.store.markPolled(deps.account, view.id, deps.now())
-  return afterThreads(threads, stored, batch.complete)
+  if (batch.complete) {
+    if (batch.newestTs !== null) deps.store.setCursor(deps.account, view.id, batch.newestTs, deps.now())
+    else deps.store.markPolled(deps.account, view.id, deps.now())
+  } else {
+    if (batch.oldestTs !== null && batch.newestTs !== null) deps.store.setPending(deps.account, view.id, batch.oldestTs, batch.newestTs)
+    deps.store.markPolled(deps.account, view.id, deps.now())
+  }
+  return afterThreads(threads, stored, batch)
+}
+
+/** Everything between the read position and the stored block is stored: move to its top. */
+function closeGap(deps: ChannelSyncDeps, view: ConversationView, highTs: string): void {
+  deps.store.setCursor(deps.account, view.id, highTs, deps.now())
+  deps.store.setPending(deps.account, view.id, null, null)
 }
 
 /** Oldest ts allowed by the history depth, or undefined when unlimited. */
@@ -110,7 +148,7 @@ export async function initializeConversation(deps: ChannelSyncDeps, view: Conver
     const threads = await syncThreads(deps, view, batch, deadline, false)
     deps.store.setCursor(deps.account, view.id, batch.newestTs ?? EMPTY_CURSOR, deps.now())
     deps.store.setBackfill(deps.account, view.id, batch.oldestTs, batch.complete || batch.oldestTs === null)
-    return afterThreads(threads, stored, true)
+    return afterThreads(threads, stored, null)
   })
 }
 
@@ -138,6 +176,6 @@ export async function importHistory(
     deps.store.setBackfill(deps.account, view.id, before, done)
     // A re-read after --force may find messages newer than the read position.
     if (batch.newestTs !== null) deps.store.setCursor(deps.account, view.id, batch.newestTs, view.state.lastPolledAt ?? deps.now())
-    return afterThreads(threads, stored, true)
+    return afterThreads(threads, stored, null)
   })
 }

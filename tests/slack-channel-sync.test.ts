@@ -49,6 +49,50 @@ describe('ChannelSync', () => {
     expect(messagesOf(h.db, chatId).map((r) => r.external_id)).toEqual([1, 2, 3, 4, 5].map(ts))
   })
 
+  it('makes progress on a backlog larger than one read: closes the gap below the stored block (review finding 1)', async () => {
+    const { h, chatId, view } = setup()
+    h.store.setCursor('acme', 'C1', ts(0), 0)
+    h.slack.pageSize = 2
+    for (let i = 1; i <= 20; i++) h.slack.post('T1', 'C1', msg(ts(i)))
+    // Every second history page is rate limited: each poll reads at most one page.
+    let n = 0
+    h.slack.overrides.push((c) => (c.method === 'conversations.history' && n++ % 2 === 1 ? json({ ok: false }, 429, { 'Retry-After': '600' }) : null))
+    const first = await pollConversation(h.deps, view(), h.clock.now() + 10_000)
+    expect(first).toMatchObject({ kind: 'partial', failure: { kind: 'rate_limited' } })
+    expect(view().state).toMatchObject({ cursorTs: ts(0), pendingLowTs: ts(19), pendingHighTs: ts(20) })
+    let polls = 1
+    while (view().state.cursorTs !== ts(20) && polls < 30) {
+      h.clock.advance(601_000) // past the Retry-After penalty
+      await pollConversation(h.deps, view(), h.clock.now() + 10_000)
+      polls++
+    }
+    expect(view().state).toMatchObject({ cursorTs: ts(20), pendingLowTs: null, pendingHighTs: null })
+    expect(messagesOf(h.db, chatId).map((r) => r.external_id)).toEqual(Array.from({ length: 20 }, (_, i) => ts(i + 1)))
+    // New messages after the gap closed are read normally.
+    h.slack.post('T1', 'C1', msg(ts(21)))
+    h.clock.advance(601_000)
+    n = 0
+    expect(await pollConversation(h.deps, view(), null)).toMatchObject({ kind: 'ok', stored: 1 })
+    expect(view().state.cursorTs).toBe(ts(21))
+  })
+
+  it('fetches thread replies left behind by a read that ran out of time, whatever their age (review finding 3)', async () => {
+    const { h, chatId, view } = setup()
+    for (const p of [1, 3, 5]) {
+      h.slack.post('T1', 'C1', msg(ts(p), `parent-${p}`))
+      h.slack.post('T1', 'C1', msg(ts(p + 1), `reply-${p}`), ts(p))
+    }
+    // The clock is far past the thread window: only the pending-reply check can find them.
+    h.clock.t = (1_700_000_000 + 60 * 86_400) * 1000
+    let replies = 0
+    h.slack.overrides.push((c) => (c.method === 'conversations.replies' && replies++ === 1 ? json({ ok: false }, 429, { 'Retry-After': '600' }) : null))
+    await initializeConversation(h.deps, view(), h.clock.now() + 10_000)
+    expect(view().state.backfillDone).toBe(true)
+    expect(messagesOf(h.db, chatId).map((r) => r.text)).not.toContain('reply-3')
+    expect(await pollConversation(h.deps, view(), null)).toMatchObject({ kind: 'ok' })
+    expect(messagesOf(h.db, chatId).map((r) => r.text).sort()).toEqual(['parent-1', 'parent-3', 'parent-5', 'reply-1', 'reply-3', 'reply-5'])
+  })
+
   it('imports history in chunks, honors the depth limit and marks it done', async () => {
     const { h, view } = setup({ SLACK_BACKFILL_DAYS: '1' })
     h.slack.pageSize = 2

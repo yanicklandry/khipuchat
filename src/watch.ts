@@ -15,7 +15,7 @@ import { createDiscordAdapter } from './platforms/discord/sync'
 import { createEmailAdapter } from './platforms/email/sync'
 import { createIMessageAdapter } from './platforms/imessage/sync'
 import { createTelegramAdapter } from './platforms/telegram/sync'
-import { createSlackAdapter } from './platforms/slack/sync'
+import { createSlackAdapter, reloadSlackFields } from './platforms/slack/sync'
 import { createWhatsAppAdapter } from './platforms/whatsapp/sync'
 import { resolveSignalFactory } from './platforms/signal/backend'
 import { createFacebookAdapter } from './platforms/facebook/sync'
@@ -138,7 +138,7 @@ process.on('SIGTERM', () => { void shutdown() })
 const ADAPTER_FACTORIES: Record<Platform, AdapterFactory> = {
   telegram: createTelegramAdapter,
   discord: createDiscordAdapter,
-  slack: createSlackAdapter,
+  slack: (account, credentials) => createSlackAdapter(account, credentials, { deps: { reload: () => reloadSlackFields(account) } }),
   email: createEmailAdapter,
   imessage: createIMessageAdapter,
   whatsapp: createWhatsAppAdapter,

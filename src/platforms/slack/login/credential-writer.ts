@@ -83,9 +83,11 @@ export function planCredentialWrite(input: {
   cookie: string
   configExists: boolean
   printOnly: boolean
+  /** false when the legacy default account belongs to another workspace; default true */
+  legacyAllowed?: boolean
 }): WritePlan {
   const { workspaces, cookie } = input
-  if (!input.printOnly && !input.configExists && workspaces.length === 1) {
+  if (!input.printOnly && !input.configExists && workspaces.length === 1 && input.legacyAllowed !== false) {
     return { kind: 'legacy', env: { SLACK_USER_TOKEN: workspaces[0].candidate.token, SLACK_COOKIE: cookie } }
   }
   const env: Record<string, string> = {}

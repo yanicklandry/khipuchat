@@ -138,8 +138,14 @@ export async function runLogin(options: LoginOptions, deps: LoginDeps): Promise<
 
   const store = createSlackStateStore(deps.db)
   const configExists = deps.writerFs.existsSync(options.configPath)
-  const legacy = !options.printOnly && !configExists && valid.length === 1
+  // The legacy variables hold the default account: never point them at another workspace,
+  // and honor --account naming another account (review finding 5).
+  const legacyIdentity = store.getIdentity('default')
+  const legacyAllowed = (options.account === null || options.account === 'default')
+    && (legacyIdentity === null || valid.length !== 1 || legacyIdentity.teamId === valid[0].identity.teamId)
+  const legacy = !options.printOnly && !configExists && valid.length === 1 && legacyAllowed
   const taken = existingNames(options, deps.writerFs)
+  if (!configExists && legacyIdentity !== null) taken.add('default')
   const workspaces: ValidatedWorkspace[] = valid.map((c) => {
     const existing = legacy ? 'default'
       : options.account !== null && valid.length === 1 ? options.account
@@ -149,7 +155,7 @@ export async function runLogin(options: LoginOptions, deps: LoginDeps): Promise<
     return { candidate: c.candidate, identity: c.identity, account }
   })
 
-  const plan = planCredentialWrite({ workspaces, cookie, configExists, printOnly: options.printOnly })
+  const plan = planCredentialWrite({ workspaces, cookie, configExists, printOnly: options.printOnly, legacyAllowed: legacy || valid.length !== 1 })
   const written = applyCredentialWrite(plan, { envPath: options.envPath, configPath: options.configPath }, deps.writerFs)
   for (const line of written.lines) io.print(line)
   for (const line of written.errLines) io.printErr(line)

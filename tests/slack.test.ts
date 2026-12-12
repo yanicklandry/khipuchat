@@ -1,7 +1,10 @@
 import { describe, it, expect } from 'vitest'
 import { initDb, getChats } from '../src/db'
 import { getAccountHealth } from '../src/account-health'
-import { createSlackAdapter, defaultHistorical } from '../src/platforms/slack/sync'
+import * as fs from 'node:fs'
+import * as os from 'node:os'
+import * as path from 'node:path'
+import { createSlackAdapter, defaultHistorical, reloadSlackFields } from '../src/platforms/slack/sync'
 import { runIngest } from '../src/ingest-context'
 import { runAdapterCycle } from '../src/watch-events'
 import { FakeClock, FakeSlack, channel, msg, workspace } from './helpers/fake-slack'
@@ -75,5 +78,39 @@ describe('Slack adapter', () => {
     expect(stats.backfillEvents).toBe(1)
     const bad = setup({ SLACK_USER_TOKEN: 'xoxc-revoked-fake', SLACK_COOKIE: COOKIE })
     await expect(runAdapterCycle(bad.adapter, bad.db)).resolves.toBeDefined()
+  })
+
+  it('picks up credentials saved by khipu slack login on the next daemon cycle (review finding 2)', async () => {
+    const db = initDb(':memory:')
+    const w = workspace({ token: XOXC, cookie: 'xoxd-renewed', teamId: 'T1' })
+    w.conversations.push(channel('C1', 'general'))
+    const slack = new FakeSlack(w)
+    slack.post('T1', 'C1', msg('1700000000.000001', 'hello'))
+    let current: Record<string, string> = { SLACK_USER_TOKEN: XOXC, SLACK_COOKIE: COOKIE }
+    const logs: string[] = []
+    const adapter = createSlackAdapter('acme', { name: 'acme', fields: current }, {
+      deps: { fetch: slack.fetch, clock: new FakeClock(), env: {}, log: (l) => logs.push(l), reload: () => current },
+    })
+    await adapter.runBackfill(db)
+    expect(getAccountHealth(db, 'slack', 'acme')?.status).toBe('needs_reauth')
+    current = { SLACK_USER_TOKEN: XOXC, SLACK_COOKIE: 'xoxd-renewed' }
+    await adapter.runBackfill(db)
+    expect(getAccountHealth(db, 'slack', 'acme')?.status).toBe('ok')
+    expect(getChats()).toHaveLength(1)
+  })
+})
+
+describe('reloadSlackFields', () => {
+  it('reads the config and .env again, the file winning for login-managed names only', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-reload-'))
+    const config = path.join(dir, 'khipu.config.json')
+    const envFile = path.join(dir, '.env')
+    fs.writeFileSync(config, JSON.stringify({ slack: [{ name: 'acme', SLACK_USER_TOKEN: '$SLACK_TOKEN_ACME', SLACK_COOKIE: '$SLACK_COOKIE_ACME', SLACK_WATCH_CHANNELS: '$WATCH' }] }))
+    fs.writeFileSync(envFile, 'SLACK_TOKEN_ACME=xoxc-new-fake\nSLACK_COOKIE_ACME=xoxd-new-fake\nWATCH=from-file\n')
+    const env = { SLACK_TOKEN_ACME: 'xoxc-old-fake', SLACK_COOKIE_ACME: 'xoxd-old-fake', WATCH: 'from-process' }
+    expect(reloadSlackFields('acme', config, envFile, env)).toEqual({ SLACK_USER_TOKEN: 'xoxc-new-fake', SLACK_COOKIE: 'xoxd-new-fake', SLACK_WATCH_CHANNELS: 'from-process' })
+    expect(reloadSlackFields('other', config, envFile, env)).toBeNull()
+    fs.writeFileSync(config, '{ not json')
+    expect(reloadSlackFields('acme', config, envFile, env)).toBeNull()
   })
 })

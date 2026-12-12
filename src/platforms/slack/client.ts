@@ -1,7 +1,7 @@
 /** Slack Web API methods with pagination over the classified transport. */
 import type { SlackTransport } from './transport'
 import { compareTs } from './ts'
-import type { MessageBatch, SlackConversation, SlackIdentity, SlackMessage, SlackResult } from './types'
+import type { MessageBatch, SlackConversation, SlackFailure, SlackIdentity, SlackMessage, SlackResult } from './types'
 
 export type { SlackConversation, SlackMessage } from './types'
 
@@ -35,11 +35,12 @@ interface InfoBody extends Paged { channel?: SlackConversation }
 interface MessagesBody extends Paged { messages?: SlackMessage[] }
 interface UserBody extends Paged { user?: { name?: string; real_name?: string; profile?: { display_name?: string; real_name?: string } } }
 
-function toBatch(messages: Map<string, SlackMessage>, complete: boolean): MessageBatch {
+function toBatch(messages: Map<string, SlackMessage>, complete: boolean, stoppedBy: SlackFailure | null = null): MessageBatch {
   const sorted = [...messages.values()].sort((a, b) => compareTs(a.ts, b.ts))
   return {
     messages: sorted,
     complete,
+    stoppedBy,
     oldestTs: sorted[0]?.ts ?? null,
     newestTs: sorted[sorted.length - 1]?.ts ?? null,
   }
@@ -64,7 +65,7 @@ export function createSlackClient(transport: SlackTransport, options: { teamId?:
       const res = await transport.call<MessagesBody>(method, { ...params, limit: PAGE_LIMIT, ...(cursor ? { cursor } : {}) }, { deadline })
       if (!res.ok) {
         const early = res.failure.kind === 'deadline' || res.failure.kind === 'rate_limited'
-        if (pages > 0 && early) return { ok: true, value: toBatch(collected, false) }
+        if (pages > 0 && early) return { ok: true, value: toBatch(collected, false, res.failure) }
         return res
       }
       pages++

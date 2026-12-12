@@ -33,6 +33,9 @@ export function applySlackSchema(db: Database.Database): void {
       backfill_before_ts TEXT,
       backfill_done      INTEGER NOT NULL DEFAULT 0,
       member             INTEGER NOT NULL DEFAULT 1,
+      -- a read newer than cursor_ts that stopped early stored [pending_low_ts, pending_high_ts]
+      pending_low_ts     TEXT,
+      pending_high_ts    TEXT,
       PRIMARY KEY (account, channel_id)
     );
 
