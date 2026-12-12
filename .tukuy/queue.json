@@ -3,16 +3,16 @@
     "facebook-direct"
   ],
   "ready": [
-    "khipu-doctor",
-    "message-events",
-    "slack-all-workspaces",
-    "presence-context",
     "triage-agent",
     "notifier",
     "action-runner"
   ],
   "in-progress": [
-    "zalo-history-probe-window"
+    "zalo-history-probe-window",
+    "khipu-doctor",
+    "message-events",
+    "slack-all-workspaces",
+    "presence-context"
   ],
   "done": [
     "platform-abstraction",

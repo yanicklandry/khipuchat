@@ -2,9 +2,15 @@
 
 A playbook for Claude Code, adapted from `tran-track/docs/agents/parallel-lanes.md`. One **control session** reads what is left, starts **lane sessions** (one worktree, branch and PR each), and each lane builds, reviews adversarially, tests, merges and closes itself out.
 
-Start it with a short prompt, for example:
+## Simple usage
+1. Open Claude Code in the repo and say:
+   > Follow `docs/agents/parallel-lanes.md` for this repo. This repo is solely mine: you and every lane may commit, push and merge PRs into `master`.
+2. That session becomes the control session: it shows the wave plan and starts up to 4 lane sessions. Leave it open.
+3. Answer the questions it groups for you (owner gates). Nothing else is needed while lanes work.
+4. Check where things stand at any time in `docs/agents/lanes-status.md` (who builds what, what waits for you) or with `/tukuy-progress` (what is left, in order).
+5. To continue later, say: "Follow `docs/agents/parallel-lanes.md`. Read `docs/agents/lanes-status.md` first and continue from there."
 
-> Follow `docs/agents/parallel-lanes.md` for this repo. This repo is solely mine: you and every lane may commit, push and merge PRs into `master`.
+Never run `tukuy` (the pipeline) while lanes are working: it would build the same specs again.
 
 ## 0. Permissions
 - khipuchat is a personal project: lanes commit, push their branch, open the PR (with its description) and merge it into `master` without asking.
@@ -57,9 +63,16 @@ Known khipuchat gates:
 ## 5. The control session
 - Writes no code itself.
 - Keeps one status table: lane, items, branch, PR, state (working, review, merged, waiting for owner).
-- After each merge: marks the spec done in `.tukuy/queue.json` and its roadmap checkbox (one small commit on `master`), then starts the next wave as soon as its dependencies are merged. Does not poll lanes; reacts to their reports.
+- When a lane starts: moves its spec to `in-progress` in `.tukuy/queue.json`. After each merge: moves it to `done`. One small commit on `master` each time, then it starts the next wave as soon as its dependencies are merged. Does not poll lanes; reacts to their reports.
+- Keeps `docs/agents/lanes-status.md` current: the queued items and their lanes, and everything that waits for the owner.
 - Groups the owner's questions into one message.
 - At the end: lists what was merged and what waits for the owner, gives how to run the final `master` (`node bin/khipu ...` under Node 24), then runs `/close-conversation` itself.
+
+## Progress view: `/tukuy-progress`
+`tukuy progress --json` (shown by the `/tukuy-progress` skill) still works here and only reads. Keep it for "what is left, in what order", with these limits:
+- It reads `.tukuy/queue.json`, so it is only right if the control session moves specs to `in-progress` and `done` as lanes start and merge.
+- Its minutes come from past tukuy pipeline runs (about 21 per spec). A lane also writes a PR, gets a review, fixes and merges, so it takes longer: read the numbers as relative sizes.
+- It does not know about lanes, PRs or owner gates. Its "needs you" list stays empty even when a PR waits for the owner, and it does not list work outside the queue (dependency bumps, PR fixes). `lanes-status.md` covers those.
 
 ## Style
 No em dash and no `->` in files or messages (use `:` and `=>`).
