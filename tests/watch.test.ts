@@ -764,3 +764,28 @@ describe('daemon services wiring (message-events)', () => {
     expect(exitSpy).toHaveBeenCalledWith(0)
   })
 })
+
+describe('getIntervalMs with an adapter default (slack-all-workspaces 1.6)', () => {
+  const ENV_KEY = 'WATCH_INTERVAL_SLACK_MS'
+  let originalEnv: string | undefined
+  beforeEach(() => { originalEnv = process.env[ENV_KEY]; delete process.env[ENV_KEY] })
+  afterEach(() => {
+    if (originalEnv === undefined) delete process.env[ENV_KEY]
+    else process.env[ENV_KEY] = originalEnv
+  })
+
+  it('uses the adapter value when the env override is unset', () => {
+    expect(getIntervalMs('slack', 60_000)).toBe(60_000)
+  })
+
+  it('lets the env override win over the adapter value', () => {
+    process.env[ENV_KEY] = '120000'
+    expect(getIntervalMs('slack', 60_000)).toBe(120_000)
+  })
+
+  it('keeps the 5 minute default for adapters without a value or with an invalid one', () => {
+    expect(getIntervalMs('telegram')).toBe(DEFAULT_INTERVAL_MS)
+    expect(getIntervalMs('slack', 0)).toBe(DEFAULT_INTERVAL_MS)
+    expect(getIntervalMs('slack', Number.NaN)).toBe(DEFAULT_INTERVAL_MS)
+  })
+})

@@ -5,6 +5,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import * as dotenv from 'dotenv'
+import { recordAccountHealth } from '../src/account-health'
 import * as db from '../src/db'
 import * as archive from '../src/db-readonly'
 import type { ArchiveReadFailure } from '../src/db-readonly'
@@ -161,9 +162,21 @@ describe('runSyncStatus: archive', () => {
     const result = run()
     expect(result).toMatchObject({ code: 0, err: '' })
     expect(result.out).toContain(`telegram:\n  default: ${TIME}\n`)
-    expect(result.out).toContain(`slack:\n  default: ${TIME} ${NEWEST_MESSAGE_LABEL}\n`)
+    expect(result.out).toContain(`slack:\n  default: ${TIME} ${NEWEST_MESSAGE_LABEL}  [not yet checked]\n`)
     expect(result.out).toContain('zalo:\n  default: never\n')
     expect(fileHash()).toBe(before)
+  })
+
+  it('shows the recorded account health next to the sync time (slack-all-workspaces 11.2)', () => {
+    const database = db.initDb(dbPath)
+    recordAccountHealth(database, { platform: 'slack', account: 'default', status: 'needs_reauth', reason: 'invalid_auth', now: AT })
+    recordAccountHealth(database, { platform: 'telegram', account: 'default', status: 'ok', now: AT })
+    database.close()
+    writeRunFile('.env', 'TELEGRAM_API_ID=FAKEtelegramid\nSLACK_USER_TOKEN=FAKEslacktoken\n')
+    const result = run()
+    expect(result.out).toContain('slack:\n  default: never  [needs_reauth: invalid_auth]\n')
+    expect(result.out).toContain('telegram:\n  default: never  [ok]\n')
+    expect(result.out).toContain('zalo:\n  default: never\n')
   })
 
   it('opens an encrypted archive with the key from the env file and prints no env value', () => {

@@ -35,9 +35,13 @@ regenerate it instead.
 ## Slack
 
 - **`SLACK_USER_TOKEN`** (Required)
-  - URL: https://api.slack.com/apps
-  - Click-path: Open https://api.slack.com/apps => Create New App => From scratch => OAuth & Permissions => add User Token Scopes (channels:history, groups:history, im:history, mpim:history, users:read) => Install to Workspace => copy the "User OAuth Token" starting with xoxp-
-  - Example: `xoxp-...`
+  - URL: https://app.slack.com (guide: docs/SLACK.md)
+  - Click-path: Default, no admin or app install needed: run khipu slack login and follow the steps (it captures every signed-in workspace and saves SLACK_USER_TOKEN and SLACK_COOKIE for you). By hand: open https://app.slack.com in a browser => sign in => developer tools => Console => paste the snippet from docs/SLACK.md => copy the token starting with xoxc-. Alternative where you may install apps: https://api.slack.com/apps => Create New App => From scratch => OAuth & Permissions => add User Token Scopes (channels:history, groups:history, im:history, mpim:history, users:read) => Install to Workspace => copy the "User OAuth Token" starting with xoxp-
+  - Example: `xoxc-... (session token; xoxp-... for an installed app)`
+- **`SLACK_COOKIE`** (Optional)
+  - URL: https://app.slack.com (guide: docs/SLACK.md)
+  - Click-path: Needed with an xoxc- session token, not with an xoxp- token; khipu slack login saves it for you. By hand: in the browser signed in to https://app.slack.com open developer tools => Application (Chrome) or Storage (Firefox) => Cookies => https://app.slack.com => copy the value of the cookie named d (shared by every workspace signed in to that browser)
+  - Example: `xoxd-... (URL-encoded d cookie value)`
 
 ## Email/IMAP
 
