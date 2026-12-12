@@ -156,3 +156,8 @@
   - Done when the end-to-end test passes and the full suite is green
   - _Requirements: 8.1, 8.3, 8.5, 9.1, 10.1, 6.2_
   - _Depends: 4.1, 5.1, 5.3_
+
+## Implementation Notes
+- `/kiro-impl` is owner-only (it refuses to start from an agent), so the lane implemented the approved tasks directly, with tests per task.
+- Adversarial review (fresh subagent) found 12 issues; 11 are fixed with tests (see the PR "Review" section). Finding 5 (use CoreLocationCLI's own fix time) waits for the 1.1 spike, which shows the real output format.
+- Validation (2026-12-12): GO for the code. Full suite green after merging origin/master (3411 passed), typecheck clean, TODO and secrets greps clean, `khipu presence --json` and `--help` smoke, MCP stdio smoke lists and calls `get_presence`, requirements 1 to 11 mapped, file layout matches the design, D9 amendment recorded. Open owner gates: task 1.1 on a real Mac and the first real OwnTracks phone post.
