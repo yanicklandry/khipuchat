@@ -1,6 +1,9 @@
 // Where khipuchat is deployed and what that host can do. Everything here reads an
 // injected env (defaulting to the process env) so callers and tests can vary it.
 
+import { archiveKeyConfigured } from './archive-key'
+import type { ReadProjectEnv } from './archive-key'
+
 const SETTING = 'KHIPU_DEPLOYMENT'
 
 export type DeploymentProfile = 'local' | 'server'
@@ -36,8 +39,11 @@ export function detectHostCapabilities(
 }
 
 /** Human-readable startup warnings. They name settings, never their values. */
-export function startupWarnings(env: NodeJS.ProcessEnv = process.env): readonly string[] {
-  const unencryptedServer = readDeploymentProfile(env) === 'server' && !env['DB_KEY']
+export function startupWarnings(
+  env: NodeJS.ProcessEnv = process.env,
+  readProjectEnv?: ReadProjectEnv,
+): readonly string[] {
+  const unencryptedServer = readDeploymentProfile(env) === 'server' && !archiveKeyConfigured(env, readProjectEnv)
   return unencryptedServer ? ['archive stored unencrypted (DB_KEY is not set)'] : []
 }
 

@@ -288,6 +288,8 @@ An account entry without its token is not skipped: for Slack, Discord, email, Fa
 
 When `khipu.config.json` is absent or is an empty object (`{}`), the single-account env-var resolution is used as a fallback. A file whose platforms hold only empty lists, or only unknown keys, turns the fallback off too, so nothing is synced.
 
+Sync one account by hand with `khipu sync <platform>@<name>`, for example `khipu sync slack@personal`. On a server, see [the account registry](docs/DEPLOYMENT.md#several-accounts-the-account-registry) in the deployment guide.
+
 **Platform notes:**
 
 - iMessage reads the local `chat.db` and always performs a full scan (cannot filter server-side). All other platforms sync incrementally using `sync_state` tracking.
