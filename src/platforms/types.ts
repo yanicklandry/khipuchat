@@ -13,6 +13,8 @@ export interface PlatformAdapter {
   startListener(db: Database.Database): void
   /** Optional. If present, called instead of runBackfill when since is available and --backfill is not set. */
   syncIncremental?(db: Database.Database, since: Date): Promise<void>
+  /** Optional default daemon interval (positive ms); WATCH_INTERVAL_<PLATFORM>_MS still wins. */
+  readonly pollIntervalMs?: number
 }
 
 export type AdapterFactory = (account: string, credentials: AccountCredentials) => PlatformAdapter

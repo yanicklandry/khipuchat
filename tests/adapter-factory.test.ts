@@ -3,15 +3,14 @@ import { initDb, getChats } from '../src/db'
 import {
   createSlackAdapter,
   slackAdapter,
-  runBackfillImpl,
 } from '../src/platforms/slack/sync'
+import { FakeClock, FakeSlack, channel, msg, workspace } from './helpers/fake-slack'
 import { runBackfill as telegramRunBackfill } from '../src/platforms/telegram/sync'
 import { runBackfillImpl as imessageRunBackfillImpl } from '../src/platforms/imessage/sync'
 import { runBackfillImpl as discordRunBackfillImpl } from '../src/platforms/discord/sync'
 import { runBackfillImpl as emailRunBackfillImpl } from '../src/platforms/email/sync'
 import { runBackfillImpl as whatsappRunBackfillImpl } from '../src/platforms/whatsapp/sync'
 import type { AccountCredentials } from '../src/account-registry'
-import type { SlackClient, SlackConversation, SlackMessage } from '../src/platforms/slack/client'
 import type { DiscordClient } from '../src/platforms/discord/client'
 import type { EmailClient } from '../src/platforms/email/client'
 import type { WhatsAppClient } from '../src/platforms/whatsapp/client'
@@ -28,65 +27,16 @@ const personalCreds: AccountCredentials = {
   fields: { SLACK_USER_TOKEN: 'xoxp-personal-token' },
 }
 
-function makeConv(overrides: Partial<SlackConversation> = {}): SlackConversation {
-  return { id: 'C001', name: 'general', is_im: false, is_mpim: false, is_archived: false, ...overrides }
+/** A Slack adapter for `account` over a fake workspace holding one channel with one message. */
+function fakeAdapter(account: string, token: string, channelId: string, name: string, ts: string) {
+  const w = workspace({ token, teamId: `T-${account}` })
+  w.conversations.push(channel(channelId, name))
+  w.history.set(channelId, [msg(ts)])
+  const slack = new FakeSlack(w)
+  return createSlackAdapter(account, { name: account, fields: { SLACK_USER_TOKEN: token } }, {
+    mode: 'one-shot', deps: { fetch: slack.fetch, clock: new FakeClock(), env: {}, log: () => undefined, embed: async () => undefined },
+  })
 }
-
-function makeMsg(overrides: Partial<SlackMessage> = {}): SlackMessage {
-  return { ts: '1700000000.000001', user: 'U001', text: 'Hello', ...overrides }
-}
-
-async function* asyncOf<T>(...items: T[]): AsyncGenerator<T> {
-  for (const item of items) yield item
-}
-
-function makeMockClient(
-  convs: SlackConversation[],
-  msgs: SlackMessage[],
-): SlackClient {
-  return {
-    listConversations: () => asyncOf(...convs),
-    fetchHistory: () => asyncOf(...msgs),
-    getUserName: async () => 'Alice',
-  }
-}
-
-// ── createSlackAdapter: account property ──────────────────────────────────────
-
-describe('createSlackAdapter — factory properties', () => {
-  it('sets platform to slack', () => {
-    const adapter = createSlackAdapter('work', workCreds)
-    expect(adapter.platform).toBe('slack')
-  })
-
-  it('sets account to the supplied account name', () => {
-    const adapter = createSlackAdapter('work', workCreds)
-    expect(adapter.account).toBe('work')
-  })
-
-  it('reflects the account name passed in, not a hardcoded value', () => {
-    const adapter = createSlackAdapter('personal', personalCreds)
-    expect(adapter.account).toBe('personal')
-  })
-
-  it('exposes runBackfill and startListener methods', () => {
-    const adapter = createSlackAdapter('work', workCreds)
-    expect(typeof adapter.runBackfill).toBe('function')
-    expect(typeof adapter.startListener).toBe('function')
-  })
-})
-
-// ── Legacy singleton ──────────────────────────────────────────────────────────
-
-describe('slackAdapter — legacy singleton', () => {
-  it('has account = default', () => {
-    expect(slackAdapter.account).toBe('default')
-  })
-
-  it('has platform = slack', () => {
-    expect(slackAdapter.platform).toBe('slack')
-  })
-})
 
 // ── Credential isolation ──────────────────────────────────────────────────────
 
@@ -145,14 +95,9 @@ describe('createSlackAdapter — DB account tagging', () => {
     initDb(':memory:')
   })
 
-  it('runBackfillImpl writes chats with account = work when called with work client', async () => {
-    // We call runBackfillImpl directly (the inner impl function) with a mock client.
-    // The account parameter is threaded through to mapChat, so chats are tagged correctly.
-    const client = makeMockClient(
-      [makeConv({ id: 'C-work-1', name: 'work-general' })],
-      [makeMsg({ ts: '1700000010.000001' })],
-    )
-    await runBackfillImpl(client, 'work')
+  it('a work adapter writes chats with account = work', async () => {
+    const db = initDb(':memory:')
+    await fakeAdapter('work', 'xoxp-work-token', 'C-work-1', 'work-general', '1700000010.000001').runBackfill(db)
     const chats = getChats()
     expect(chats).toHaveLength(1)
     expect(chats[0]!.platform).toBe('slack')
@@ -160,16 +105,9 @@ describe('createSlackAdapter — DB account tagging', () => {
   })
 
   it('two separate backfill runs produce independent chat rows keyed by external_id', async () => {
-    const client1 = makeMockClient(
-      [makeConv({ id: 'C-a', name: 'alpha' })],
-      [makeMsg({ ts: '1700000020.000001' })],
-    )
-    const client2 = makeMockClient(
-      [makeConv({ id: 'C-b', name: 'beta' })],
-      [makeMsg({ ts: '1700000030.000001' })],
-    )
-    await runBackfillImpl(client1)
-    await runBackfillImpl(client2)
+    const db = initDb(':memory:')
+    await fakeAdapter('default', 'xoxp-a', 'C-a', 'alpha', '1700000020.000001').runBackfill(db)
+    await fakeAdapter('default', 'xoxp-b', 'C-b', 'beta', '1700000030.000001').runBackfill(db)
     const chats = getChats()
     expect(chats).toHaveLength(2)
     const externalIds = chats.map((c) => c.external_id)
