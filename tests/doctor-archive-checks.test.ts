@@ -1,0 +1,129 @@
+import * as fs from 'node:fs'
+import * as os from 'node:os'
+import * as path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { checkFreshness, formatAge, listConfiguredAccounts, openArchive, type FreshnessInput } from '../src/doctor/archive-checks'
+import type { AccountStatus } from '../src/doctor/sync-log'
+
+const NOW = new Date('2026-12-12T12:00:00Z')
+const HOUR = 3600
+const nowSeconds = NOW.getTime() / 1000
+
+function input(times: Record<string, [number | null, number | null]>, overrides: Partial<FreshnessInput> = {}): FreshnessInput {
+  return {
+    accounts: Object.keys(times).map((subject) => {
+      const [platform, account] = subject.split('/')
+      return { platform: platform as never, account }
+    }),
+    reader: {
+      recordedSyncAt: (platform, account) => times[`${platform}/${account}`][0],
+      newestMessageAt: (platform, account) => times[`${platform}/${account}`][1],
+    },
+    now: NOW,
+    staleMs: 24 * HOUR * 1000,
+    hostRefusal: () => null,
+    logStatus: () => undefined,
+    ...overrides,
+  }
+}
+
+describe('checkFreshness', () => {
+  it('is ok within the threshold and warns past it', () => {
+    const findings = checkFreshness(
+      input({
+        'telegram/default': [nowSeconds - 23 * HOUR, nowSeconds - 2 * HOUR],
+        'slack/default': [nowSeconds - 25 * HOUR, nowSeconds - 2 * HOUR],
+        'zalo/default': [nowSeconds - HOUR, nowSeconds - 30 * 24 * HOUR],
+      }),
+    )
+    expect(findings.map((f) => [f.subject, f.status])).toEqual([
+      ['telegram/default', 'ok'],
+      ['slack/default', 'warn'],
+      ['zalo/default', 'warn'],
+    ])
+    expect(findings[0].message).toBe('last recorded sync 23 h ago, newest message 2 h ago')
+    expect(findings[1].message).toBe('last recorded sync 25 h ago, newest message 2 h ago (threshold 24 h)')
+    expect(findings[2].message).toBe('last recorded sync 1 h ago, newest message 30 d ago (threshold 24 h)')
+  })
+
+  it('warns about an account that never synced', () => {
+    expect(checkFreshness(input({ 'signal/default': [null, null] }))).toEqual([
+      { status: 'warn', check: 'freshness', subject: 'signal/default', message: 'never synced: no recorded sync and no archived message' },
+    ])
+  })
+
+  it('does not hold an old recorded sync against an account whose last daemon cycle succeeded', () => {
+    const ok: AccountStatus = { kind: 'ok' }
+    const [finding] = checkFreshness(
+      input({ 'slack/default': [nowSeconds - 30 * 24 * HOUR, nowSeconds - HOUR] }, { logStatus: () => ok }),
+    )
+    expect(finding).toMatchObject({ status: 'ok', message: 'last recorded sync 30 d ago, newest message 1 h ago, the last daemon cycle succeeded' })
+  })
+
+  it('uses the configured threshold', () => {
+    const [finding] = checkFreshness(input({ 'slack/default': [nowSeconds - 3 * HOUR, nowSeconds - 3 * HOUR] }, { staleMs: 2 * HOUR * 1000 }))
+    expect(finding.status).toBe('warn')
+  })
+
+  it('reports a platform this host cannot run as info', () => {
+    const [finding] = checkFreshness(input({ 'imessage/default': [null, null] }, { hostRefusal: () => 'imessage requires macos' }))
+    expect(finding).toEqual({ status: 'info', check: 'freshness', subject: 'imessage/default', message: 'not run on this host: imessage requires macos' })
+  })
+})
+
+describe('formatAge', () => {
+  it.each([
+    [5 * 60_000, '5 min'],
+    [3 * HOUR * 1000, '3 h'],
+    [47 * HOUR * 1000, '47 h'],
+    [72 * HOUR * 1000, '3 d'],
+  ])('%i ms is %s', (ms, text) => {
+    expect(formatAge(ms)).toBe(text)
+  })
+})
+
+describe('listConfiguredAccounts and openArchive', () => {
+  let dir: string
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-archive-'))
+  })
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('lists config accounts even when a variable is missing', () => {
+    const configPath = path.join(dir, 'khipu.config.json')
+    fs.writeFileSync(
+      configPath,
+      JSON.stringify({ slack: [{ name: 'default', cookie: '$SLACK_COOKIE' }, { name: 'work' }], zalo: [{ name: 'default' }], nope: [] }),
+    )
+    expect(listConfiguredAccounts(configPath, {})).toEqual([
+      { platform: 'slack', account: 'default' },
+      { platform: 'slack', account: 'work' },
+      { platform: 'zalo', account: 'default' },
+    ])
+  })
+
+  it('falls back to the legacy accounts without a config', () => {
+    const accounts = listConfiguredAccounts(path.join(dir, 'khipu.config.json'), { DISCORD_TOKEN: 't' })
+    expect(accounts).toContainEqual({ platform: 'discord', account: 'default' })
+    expect(accounts).toContainEqual({ platform: 'imessage', account: 'default' })
+  })
+
+  it('reports a missing archive without creating it', () => {
+    const dbPath = path.join(dir, 'khipuchat.db')
+    const result = openArchive(dbPath, undefined)
+    expect(result).toMatchObject({ kind: 'failed', finding: { status: 'error', message: `no archive at ${dbPath}` } })
+    expect(fs.existsSync(dbPath)).toBe(false)
+  })
+
+  it('reports an unreadable archive without the key', () => {
+    const dbPath = path.join(dir, 'khipuchat.db')
+    fs.writeFileSync(dbPath, 'this is not a database, it is long enough to have a header'.repeat(20))
+    const result = openArchive(dbPath, 'super-secret-key')
+    expect(result.kind).toBe('failed')
+    const text = JSON.stringify(result)
+    expect(text).toContain('not a database, or DB_KEY is missing or wrong')
+    expect(text).not.toContain('super-secret-key')
+  })
+})
