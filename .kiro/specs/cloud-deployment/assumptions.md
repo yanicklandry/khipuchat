@@ -447,3 +447,13 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## initDb applies DB_KEY_FILE for direct starts
+- Run: maintenance lane, 2026-12-12
+- Phase: validate-impl
+- Question: Through `khipu`, `DB_KEY_FILE` written only in `.env` now encrypts the archive (6.2 passes). Direct starts (the Claude Desktop MCP as `tsx src/mcp.ts`, `npm run` scripts) load `DB_KEY_FILE` from `.env` without resolving it and still create an unencrypted archive. Leave it documented, or close it?
+- Decision: Close it at the archive layer: `initDb` uses the contents of `DB_KEY_FILE` when `DB_KEY` is empty, and throws the standard unreadable or empty file message before it creates the file. A set `DB_KEY` wins, with no conflict check in `initDb`, because `ingress` and `backup` resolve in process and keep both.
+- Alternatives: Keep the documented limitation; refuse to open when `DB_KEY_FILE` is set without `DB_KEY`
+- Impact: medium
+- Reversible: yes
+- Status: assumed

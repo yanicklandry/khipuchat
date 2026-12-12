@@ -4,6 +4,7 @@ import type { Platform } from './platforms/types'
 import { loadVecExtension, createVecSchema } from './vec-db'
 import { runMigrations, applyFtsSchema } from './db-migrations'
 import { ensureArchiveDir } from './db-path'
+import { formatSecretFileError, resolveSecretFiles } from './secret-files'
 
 export type { Platform }
 export type ChatType = 'user' | 'group' | 'channel' | 'private'
@@ -95,6 +96,8 @@ const LOCK_WAIT_MS = 5000
 const OPEN_RETRY_PAUSE_MS = 25
 
 export function initDb(path: string): Database.Database {
+  // Before the file exists: a bad key setting must not leave an empty archive behind.
+  const dbKey = archiveKey(process.env)
   ensureArchiveDir(path)
   const startedEmpty = path !== ':memory:' && !fs.statSync(path, { throwIfNoEntry: false })?.size
   const deadline = Date.now() + LOCK_WAIT_MS
@@ -102,7 +105,7 @@ export function initDb(path: string): Database.Database {
     const database = new Database(path)
     _db = database
     try {
-      prepareArchive(database, path)
+      prepareArchive(database, path, dbKey)
       return database
     } catch (err) {
       if (Date.now() >= deadline || !isOpenCollision(err, startedEmpty)) throw err
@@ -112,8 +115,21 @@ export function initDb(path: string): Database.Database {
   }
 }
 
-function prepareArchive(database: Database.Database, path: string): void {
-  const dbKey = process.env['DB_KEY']
+/**
+ * DB_KEY, or the contents of DB_KEY_FILE when DB_KEY is empty. Entry points that skip the
+ * khipu router (the Claude Desktop MCP, npm run scripts) load DB_KEY_FILE from .env without
+ * resolving it; ignoring it would silently create an unencrypted archive. A set DB_KEY wins:
+ * callers that resolve secret files in process keep DB_KEY_FILE next to the DB_KEY they
+ * derived from it, and report a real conflict themselves before opening the archive.
+ */
+function archiveKey(env: NodeJS.ProcessEnv): string | undefined {
+  if (env['DB_KEY']) return env['DB_KEY']
+  const secrets = resolveSecretFiles({ DB_KEY_FILE: env['DB_KEY_FILE'] })
+  if (!secrets.ok) throw new Error(formatSecretFileError(secrets.error))
+  return secrets.env['DB_KEY'] || undefined
+}
+
+function prepareArchive(database: Database.Database, path: string, dbKey: string | undefined): void {
   if (dbKey && path !== ':memory:') {
     try {
       database.pragma(`key="${dbKey.replace(/"/g, '')}"`)

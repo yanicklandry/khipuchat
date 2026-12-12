@@ -851,6 +851,7 @@ describe('initDb on a file archive', () => {
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'khipu-initdb-'))
     vi.stubEnv('DB_KEY', '')
+    vi.stubEnv('DB_KEY_FILE', '')
   })
 
   afterEach(() => {
@@ -882,6 +883,46 @@ describe('initDb on a file archive', () => {
       'busy_timeout = 5000',
       'journal_mode = WAL',
     ])
+  })
+
+  it('encrypts with the contents of DB_KEY_FILE when DB_KEY is not set', () => {
+    const keyFile = path.join(dir, 'db-key')
+    fs.writeFileSync(keyFile, 'file-key\n')
+    vi.stubEnv('DB_KEY_FILE', keyFile)
+    const dbPath = path.join(dir, 'archive.db')
+    initDb(dbPath).close()
+
+    expect(fs.readFileSync(dbPath).subarray(0, 15).toString('latin1')).not.toBe('SQLite format 3')
+    const reopened = new Database(dbPath)
+    reopened.pragma('key="file-key"')
+    expect(reopened.prepare('SELECT count(*) AS n FROM messages').get()).toEqual({ n: 0 })
+    reopened.close()
+  })
+
+  it('refuses DB_KEY_FILE that cannot be read instead of opening unencrypted', () => {
+    const missing = path.join(dir, 'no-such-key')
+    vi.stubEnv('DB_KEY_FILE', missing)
+    const dbPath = path.join(dir, 'archive.db')
+    expect(() => initDb(dbPath)).toThrow(`DB_KEY_FILE: cannot read the file "${missing}"`)
+    expect(fs.existsSync(dbPath)).toBe(false)
+  })
+
+  it('uses a set DB_KEY and leaves DB_KEY_FILE to the caller that resolved it', () => {
+    vi.stubEnv('DB_KEY', 'test-key')
+    vi.stubEnv('DB_KEY_FILE', path.join(dir, 'no-such-key'))
+    const dbPath = path.join(dir, 'archive.db')
+    initDb(dbPath).close()
+    const reopened = new Database(dbPath)
+    reopened.pragma('key="test-key"')
+    expect(reopened.prepare('SELECT count(*) AS n FROM messages').get()).toEqual({ n: 0 })
+    reopened.close()
+  })
+
+  it('refuses an empty DB_KEY_FILE instead of opening unencrypted', () => {
+    const keyFile = path.join(dir, 'db-key')
+    fs.writeFileSync(keyFile, '\n')
+    vi.stubEnv('DB_KEY_FILE', keyFile)
+    expect(() => initDb(path.join(dir, 'archive.db'))).toThrow(`DB_KEY_FILE: the file "${keyFile}" is empty`)
   })
 
   it('opens and reads while another connection releases a write lock within 5 seconds', async () => {

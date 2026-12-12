@@ -51,25 +51,23 @@ Surface-parity tests (`surface-e2e.test.ts`, `query-parity.test.ts`) seed a shar
 ## Deployment
 
 ### Docker
-Two-stage build (Alpine builder + runtime, still on `node:20-alpine`: **drift** against the Node 24 pin). The runtime image runs `npm link` so `khipu` is on PATH; the default `CMD` is `khipu mcp` (stdio MCP server).
+Two-stage build on `node:24-bookworm-slim` (Debian slim, glibc: onnxruntime-node and sqlite-vec ship no musl builds), for `linux/amd64` and `linux/arm64`. The runtime image runs as uid 1000 (`node`), sets the server deployment profile, has `khipu` on PATH, and its default `CMD` is `khipu mcp` (stdio MCP server).
 
-`docker-compose.yml` defines two services sharing named volumes:
-- `web` (`khipu web`, port `127.0.0.1:3333`)
-- `sync` (poll loop: `khipu sync all` every `$SYNC_INTERVAL` seconds, default 3600)
+`docker-compose.yml` defines four services sharing one `khipu-data` volume at `/app/data` (`KHIPU_DB_PATH=/app/data/khipuchat.db`, `MEDIA_DIR=/app/data/media`) and a `model-cache` volume for the embedding model:
+- `sync` (`khipu sync all`, the long-running daemon)
+- `web` (`khipu web`, published on `127.0.0.1:3333`)
+- `ingress` (`khipu ingress`, published on `127.0.0.1:3334`)
+- `mcp-http` (`khipu mcp --http`, opt-in profile `remote-mcp`, published on `127.0.0.1:3335`)
 
-Shared volumes: `db-data` (database), `hf-cache` (HuggingFace ONNX model), `media-data` (image attachments).
+Server setup, secrets (`<NAME>_FILE`), the database key, the account registry and backups are documented in `docs/DEPLOYMENT.md`.
 
 Claude Desktop can connect via stdio with:
 ```bash
-docker run -i --rm -v khipuchat_db-data:/app/khipuchat.db <image> khipu mcp
+docker compose run --rm -T sync khipu mcp
 ```
 
-Remote mode: `khipu mcp --http` runs the Streamable HTTP endpoint (remote-mcp) as its own process. An opt-in compose service (`mcp-http`, profile `remote-mcp`, host loopback only) is **planned** in the cloud-deployment spec and not yet in `docker-compose.yml`.
-
-Known gap: compose mounts the `db-data` volume at the database file path; cloud-deployment owns the fix.
-
 ### CI/CD (GitHub Actions)
-- `ci.yml`: triggers on push/PR to `main` only while the repository branch is `master`, so pushes to `master` are not tested; runs `npm ci` + `npm test` on `ubuntu-latest`, Node 20 — **drift**: this is stale against the Node 24 engine pin (`package.json#engines`, `.nvmrc`, `engine-strict=true`); cloud-deployment owns the fix (Node 24, `[master, main]` triggers)
+- `ci.yml`: triggers on push/PR to `master` and `main`; Node 24 (`npm ci`, `npm test`), then a `docker-image` job that builds the image, cross-builds for `linux/arm64`, loads the native modules inside the image and smoke-tests the ingress health check
 - `release.yml`: triggers on `v*` tags; multi-arch build (`linux/amd64,linux/arm64`) via QEMU + Buildx; pushes to `ghcr.io` using `GITHUB_TOKEN` only (no manual secrets); tags image with version + `latest`
 
 ## Common Commands
@@ -133,4 +131,4 @@ npm test
 - **Media fields**: `messages` schema includes `media_file_path`, `media_url`, `media_width`, `media_height` columns (nullable) for image and media messages; added via migration using `columnExists` from `src/db-migrations.ts`.
 - **Multi-account**: `khipu.config.json` is the canonical account registry (optional). When absent, the system falls back to legacy single-account env-var resolution. The `account` column on messages/chats distinguishes accounts within a platform.
 
-_updated_at: 2026-12-04 (sync: Zalo and Ollama libraries, tool registry, .env loading, Docker/CI drift, planned compose service; sync agent supervision, adapter error rule, test conventions; read-only inspection commands; Zalo profile lookup; Zalo PC store wait)_
+_updated_at: 2026-12-12 (Docker and CI sections match the cloud-deployment image, compose services and CI; sync: Zalo and Ollama libraries, tool registry, .env loading, Docker/CI drift, planned compose service; sync agent supervision, adapter error rule, test conventions; read-only inspection commands; Zalo profile lookup; Zalo PC store wait)_

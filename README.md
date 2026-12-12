@@ -258,21 +258,26 @@ For a single conversation that Zalo PC does not hold locally, Zalo PC's own Sett
 
 ## Multi-account configuration
 
-By default, KhipuChat reads credentials from environment variables. For multiple accounts on the same platform, create a `khipu.config.json` file in the project root:
+By default, KhipuChat reads credentials from environment variables. For multiple accounts on the same platform, create a `khipu.config.json` file in the project root. The top-level keys are platform names, each entry needs a `name`, and the other fields use the same names as in `.env`. A value that starts with `$` is read from the environment, which keeps the secrets out of the file:
 
 ```json
 {
-  "accounts": {
-    "telegram": [
-      { "account": "personal", "TELEGRAM_API_ID": "...", "TELEGRAM_API_HASH": "...", "TELEGRAM_SESSION_STRING": "..." }
-    ],
-    "slack": [
-      { "account": "work", "userToken": "SLACK_USER_TOKEN_WORK" },
-      { "account": "personal", "userToken": "SLACK_USER_TOKEN_PERSONAL" }
-    ]
-  }
+  "telegram": [
+    {
+      "name": "default",
+      "TELEGRAM_API_ID": "$TELEGRAM_API_ID",
+      "TELEGRAM_API_HASH": "$TELEGRAM_API_HASH",
+      "TELEGRAM_SESSION_STRING": "$TELEGRAM_SESSION_STRING"
+    }
+  ],
+  "slack": [
+    { "name": "work", "SLACK_USER_TOKEN": "$SLACK_TOKEN_WORK" },
+    { "name": "personal", "SLACK_USER_TOKEN": "$SLACK_TOKEN_PERSONAL", "SLACK_COOKIE": "$SLACK_COOKIE_PERSONAL" }
+  ]
 }
 ```
+
+Sync one account with `khipu sync <platform>@<name>`, for example `khipu sync slack@work`. Name the account you already sync `default`, so that it continues where it was. Once the file lists any account, platforms left out of it are not synced. On a server, see [the account registry](docs/DEPLOYMENT.md#several-accounts-the-account-registry) in the deployment guide.
 
 When `khipu.config.json` is absent, the single-account env-var resolution is used as a fallback.
 
