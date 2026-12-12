@@ -41,6 +41,9 @@ print(lines.joined(separator: "\\n"))
  * Fast (~1s), no Full Disk Access needed, requires Contacts permission.
  */
 function loadContactsViaSwift(): Map<string, string> | null {
+  // The Contacts framework exists only on macOS. Elsewhere `swift` (present on many Linux
+  // hosts and CI runners) would spend several seconds compiling a script that cannot import it.
+  if (process.platform !== 'darwin') return null
   try {
     const raw = execSync(`swift -e '${SWIFT_CONTACTS_SCRIPT.replace(/'/g, "'\"'\"'")}'`, {
       encoding: 'utf8', timeout: 15000,

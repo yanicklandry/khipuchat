@@ -23,7 +23,7 @@ Outside the 7:
 | setup-sync-stale-path (background sync) | A | done: PR #13, agent reinstalled without WhatsApp, validation GO |
 | cloud-deployment re-validation | B | done: PR #14, validation GO |
 | search fix (issue #9) | B | done: PR #12 |
-| dependency alerts | B | PR #19 open: critical alerts 5 to 0, one test times out on Linux CI under vitest 5; resumed |
+| dependency alerts | B | done: PR #19, 0 critical alerts; `tar` 7 and the pinned WhatsApp stack left (reasons in the PR) |
 | llm-provider | D | done: PR #16 |
 
 ## What the owner needs to do

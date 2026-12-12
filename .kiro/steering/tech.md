@@ -12,7 +12,7 @@ Single Node.js process per role (MCP server, web server, sync scripts). All pers
 - **MCP**: `@modelcontextprotocol/sdk`: stdio by default; opt-in Streamable HTTP mode via `khipu mcp --http` (remote-mcp): one bearer token per client (`MCP_TOKEN_<CLIENT>`), binds loopback by default (`127.0.0.1:3335`), published to cloud clients only via Tailscale Funnel or Cloudflare Tunnel. Never mounted on the ingress.
 - **Embeddings**: `@huggingface/transformers` with local ONNX model (all-MiniLM-L6-v2) + `sqlite-vec` for vector similarity search
 - **Web server**: Express 5 serving plain HTML (no frontend framework)
-- **Testing**: Vitest with `--pool=forks --poolOptions.forks.singleFork`
+- **Testing**: Vitest 5 with `--pool=forks --maxWorkers=1` (one test file at a time, each isolated)
 
 ## Key Libraries
 

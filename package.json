@@ -25,8 +25,8 @@
     "setup-claude": "tsx src/setup-claude.ts",
     "setup-sync": "tsx src/setup-sync.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --pool=forks --poolOptions.forks.singleFork",
-    "test:watch": "vitest --pool=forks --poolOptions.forks.singleFork",
+    "test": "vitest run --pool=forks --maxWorkers=1",
+    "test:watch": "vitest --pool=forks --maxWorkers=1",
     "index:embeddings": "tsx src/index-embeddings.ts",
     "cli": "tsx src/cli.ts",
     "web": "tsx src/web/server.ts",
@@ -54,16 +54,19 @@
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.0",
     "@types/express": "^5.0.6",
-    "@types/node": "^20.0.0",
+    "@types/node": "^24.19.5",
     "@types/qrcode-terminal": "^0.12.2",
     "@types/supertest": "^7.2.0",
     "patch-package": "^8.0.1",
     "supertest": "^7.2.2",
     "tsx": "^4.0.0",
     "typescript": "^5.0.0",
-    "vitest": "^2.0.0"
+    "vitest": "^5.1.2"
   },
   "allowScripts": {
     "better-sqlite3-multiple-ciphers@12.11.1": true
+  },
+  "overrides": {
+    "sharp": "^0.35.6"
   }
 }

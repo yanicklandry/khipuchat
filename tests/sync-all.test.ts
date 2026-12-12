@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock, type MockInstance } from 'vitest'
 import { EventEmitter } from 'events'
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -31,7 +31,7 @@ vi.mock('child_process', () => ({
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe('runAllPlatforms', () => {
-  let spawnMock: ReturnType<typeof vi.fn>
+  let spawnMock: Mock<(...args: any[]) => any>
 
   beforeEach(async () => {
     const cp = await import('child_process')
@@ -165,8 +165,8 @@ describe('runAllPlatforms', () => {
 })
 
 describe('runAllPlatforms host gating', () => {
-  let spawnMock: ReturnType<typeof vi.fn>
-  let logSpy: ReturnType<typeof vi.spyOn>
+  let spawnMock: Mock<(...args: any[]) => any>
+  let logSpy: MockInstance<typeof console.log>
 
   beforeEach(async () => {
     const cp = await import('child_process')

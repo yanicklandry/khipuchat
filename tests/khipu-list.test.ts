@@ -1,9 +1,10 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest'
 import type { ChatResult } from '../src/query-handlers'
 import type { MessageResult } from '../src/db'
 
 // We test by exercising runList() which accepts injected deps — no real DB needed.
 import { runList } from '../src/khipu-list'
+import type { ListDeps } from '../src/khipu-list'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -41,11 +42,7 @@ describe('runList', () => {
   let logLines: string[]
   let errLines: string[]
   let exitCode: number | undefined
-  let defaultDeps: {
-    handleListChats: ReturnType<typeof vi.fn>
-    handleListArchiveMessages: ReturnType<typeof vi.fn>
-    listArchiveAccounts: ReturnType<typeof vi.fn>
-  }
+  let defaultDeps: { [K in keyof ListDeps]: Mock<ListDeps[K]> }
 
   beforeEach(() => {
     logLines = []
