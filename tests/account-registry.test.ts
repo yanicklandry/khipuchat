@@ -3,6 +3,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
 import { loadRegistry } from '../src/account-registry'
+import { PLATFORMS } from '../src/sync-all'
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -293,6 +294,19 @@ function envFor(text: string): NodeJS.ProcessEnv {
   return env
 }
 
+/** The credential fields each platform's adapter reads (src/platforms/<platform>/sync.ts). */
+const ADAPTER_FIELDS: Record<string, readonly string[]> = {
+  telegram: ['TELEGRAM_API_ID', 'TELEGRAM_API_HASH', 'TELEGRAM_SESSION_STRING'],
+  slack: ['SLACK_USER_TOKEN', 'SLACK_COOKIE'],
+  discord: ['DISCORD_TOKEN'],
+  email: ['EMAIL_IMAP_HOST', 'EMAIL_IMAP_USER', 'EMAIL_IMAP_PASS'],
+  signal: ['BEEPER_ACCESS_TOKEN', 'SIGNAL_CLI_SOCKET'],
+  facebook: ['BEEPER_ACCESS_TOKEN'],
+  whatsapp: ['WHATSAPP_SESSION'],
+  zalo: ['ZALO_SESSION', 'ZALO_UID'],
+  imessage: [],
+}
+
 describe('loadRegistry: README khipu.config.json examples', () => {
   const sections = ['## Multi-account configuration', '**QR logins.**']
 
@@ -304,12 +318,14 @@ describe('loadRegistry: README khipu.config.json examples', () => {
         const raw = JSON.parse(block) as Record<string, Array<Record<string, string>>>
         const reg = loadRegistry(writeTmpConfig(raw), envFor(block))
         for (const [platform, entries] of Object.entries(raw)) {
+          expect(PLATFORMS as readonly string[]).toContain(platform)
           expect(Array.isArray(entries)).toBe(true)
           expect(reg.listAccounts(platform as never)).toEqual(entries.map((e) => e.name))
           for (const entry of entries) {
             const creds = reg.credentialsFor(platform as never, entry.name)
             for (const [field, value] of Object.entries(entry)) {
               if (field === 'name') continue
+              expect(ADAPTER_FIELDS[platform]).toContain(field)
               // Credentials are $VAR references resolved from the environment, never literals.
               expect(value.startsWith('$')).toBe(true)
               expect(creds.fields[field]).toBe(`value-of-${value.slice(1)}`)
@@ -333,5 +349,45 @@ describe('loadRegistry: README khipu.config.json examples', () => {
     const env = envFor(block)
     delete env['TELEGRAM_SESSION_STRING']
     expect(() => loadRegistry(writeTmpConfig(JSON.parse(block)), env)).toThrow('Missing env var "TELEGRAM_SESSION_STRING"')
+  })
+})
+
+describe('loadRegistry: $VAR from the .env beside the config file', () => {
+  function configWithEnvFile(config: unknown, dotEnv: string): string {
+    const file = writeTmpConfig(config)
+    fs.writeFileSync(path.join(path.dirname(file), '.env'), dotEnv, 'utf8')
+    return file
+  }
+
+  const config = {
+    slack: [{ name: 'default', SLACK_USER_TOKEN: '$SLACK_USER_TOKEN' }],
+    zalo: [{ name: 'default' }],
+  }
+
+  it('resolves a variable the environment lacks from that .env (one-shot scripts do not load it)', () => {
+    const reg = loadRegistry(configWithEnvFile(config, 'SLACK_USER_TOKEN=from-dotenv\n'), {})
+    expect(reg.credentialsFor('slack', 'default').fields['SLACK_USER_TOKEN']).toBe('from-dotenv')
+    expect(reg.listAccounts('zalo')).toEqual(['default'])
+  })
+
+  it('prefers the environment over that .env, as dotenv does', () => {
+    const reg = loadRegistry(configWithEnvFile(config, 'SLACK_USER_TOKEN=from-dotenv\n'), { SLACK_USER_TOKEN: 'from-env' })
+    expect(reg.credentialsFor('slack', 'default').fields['SLACK_USER_TOKEN']).toBe('from-env')
+  })
+
+  it('still fails when neither defines the variable', () => {
+    expect(() => loadRegistry(configWithEnvFile(config, 'OTHER=1\n'), {})).toThrow('Missing env var "SLACK_USER_TOKEN"')
+  })
+
+  it('does not change the no-file fallback, which reads the environment alone', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'khipu-reg-'))
+    fs.writeFileSync(path.join(dir, '.env'), 'SLACK_USER_TOKEN=from-dotenv\n', 'utf8')
+    const reg = loadRegistry(path.join(dir, 'khipu.config.json'), {})
+    expect(reg.listAccounts('slack')).toEqual([])
+  })
+
+  it('does not load that .env into process.env', () => {
+    loadRegistry(configWithEnvFile(config, 'KHIPU_REGISTRY_TEST_ONLY=1\nSLACK_USER_TOKEN=x\n'), {})
+    expect(process.env['KHIPU_REGISTRY_TEST_ONLY']).toBeUndefined()
   })
 })
