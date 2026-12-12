@@ -75,8 +75,8 @@
   - _Depends: 2.4_
   - _Requirements: 1.4, 1.7, 6.2, 6.3, 6.4_
 
-- [ ] 3. Composition: client policy, fallback, factory
-- [ ] 3.1 Implement the client with the cloud egress gate, call logging, and free-text chat
+- [x] 3. Composition: client policy, fallback, factory
+- [x] 3.1 Implement the client with the cloud egress gate, call logging, and free-text chat
   - Before every transport call, refuse cloud destinations unless cloud use is enabled, with no transport call made; local destinations never need the opt-in
   - Free-text chat passes turns and tools through and returns the transport response unchanged; provider errors propagate with their category
   - Write exactly one call-log entry per transport call to a cloud destination (success or failure) and none for local destinations
@@ -84,7 +84,7 @@
   - _Depends: 1.4, 2.2_
   - _Requirements: 4.2, 4.3, 4.4, 5.1, 5.6_
 
-- [ ] 3.2 Add structured chat with one corrective retry to the client
+- [x] 3.2 Add structured chat with one corrective retry to the client
   - Compile the schema before the gate and any provider call; request the answer with the response schema and validate it
   - On a parse or validation failure, append the previous answer and the corrective turn and retry exactly once; on a second failure raise the structured-output error with the problems and two attempts and no partial value
   - Return value, raw answer, attempt count, usage summed across attempts (unknown if any attempt was unknown), and the serving provider; one log entry per attempt with its attempt number
@@ -92,14 +92,14 @@
   - _Depends: 2.1_
   - _Requirements: 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 5.1_
 
-- [ ] 3.3 Implement the local fallback composition
+- [x] 3.3 Implement the local fallback composition
   - On a fallback-eligible primary failure, send the same request once to the fallback client and write a standard-error notice naming the fallback host and model; non-eligible failures propagate unchanged
   - Results report the provider and model that actually served them; a failed fallback raises the fallback category together with the primary category
   - Tests cover unreachable primary served by fallback, invalid-request primary not falling back, both failing, and a remote fallback host blocked by the gate
   - _Depends: 3.1, 3.2_
   - _Requirements: 7.1, 7.2, 7.3, 7.4, 7.5_
 
-- [ ] 3.4 Implement the factory that builds the configured client from the environment
+- [x] 3.4 Implement the factory that builds the configured client from the environment
   - Resolve configuration, construct the transport for the selected provider, wrap it in the policy client with the shared sink and content setting, and wrap with fallback when configured
   - Configuration errors are raised at construction; gate errors at call time
   - For each endpoint classified local only through the local-hosts setting, write one standard-error notice at construction naming the host and the setting (host only, never path or key); no notice otherwise
