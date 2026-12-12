@@ -1,0 +1,58 @@
+# Implementation Plan
+
+- [ ] 1. Shared foundations
+- [ ] 1.1 Add launchd run count and last exit code to the launchctl client
+  - Add `parsePrintRuns` and `parsePrintLastExitCode` (top-level fields only, one tab of indent) and optional `runs` and `lastExitCode` on `JobInfo`, filled by `getJob()`.
+  - Done when the recorded crash-loop fixture parses to `runs 106235` and `last exit code 1`, a nested `state` block is not read, and the existing launchctl and setup-sync tests still pass.
+  - _Requirements: 3.4, 9.4_
+- [ ] 1.2 Move the remote MCP agent label and paths to a native-free module and export the legacy credential table
+  - `src/remote-mcp/agent-paths.ts` holds `MCP_HTTP_AGENT_LABEL`, `McpHttpAgentPaths` and `resolveMcpHttpAgentPaths`; `setup-mcp-http.ts` re-exports them unchanged. `account-registry.ts` exports `LEGACY_ENV_VARS`.
+  - Done when typecheck passes and the setup-mcp-http tests pass unchanged.
+  - _Requirements: 6.3, 8.3, 9.1_
+- [ ] 1.3 Doctor finding types and report formatting
+  - `src/doctor/types.ts` (`Status`, `Finding`, `AgentFacts`) and `src/doctor/report.ts` (`formatReport`: one line per finding, a `fix:` line, a summary, exit 1 on any error).
+  - Done when report tests show the line layout, the summary counts and exit codes 0 (warnings only) and 1 (one error).
+  - _Requirements: 1.1, 1.2, 1.3, 1.4_
+
+- [ ] 2. Check modules (pure)
+- [ ] 2.1 (P) Sync agent and remote MCP agent checks
+  - `src/doctor/agent-checks.ts`: `syncAgentLayout`, `checkSyncAgent`, `checkMcpAgent`, `launchdNotApplicable`, reusing `readProgramArguments` and `findMissingTargets`.
+  - Done when tests cover: absent plist, the old definition naming a deleted `src/sync.ts`, not loaded, loaded without pid (runs and last exit in the message), healthy (both pids), daemon between restarts, another project folder, and the MCP agent absent, broken, healthy and crashed.
+  - _Boundary: agent-checks_
+  - _Depends: 1.1, 1.3_
+  - _Requirements: 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.9, 3.10, 9.1, 9.2, 9.3, 9.4_
+- [ ] 2.2 (P) Sync log parsing, per-account errors, restarts and redaction
+  - `src/doctor/sync-log.ts`: `TAIL_BYTES`, `parseAccountStatuses`, `checkAccountErrors` with the Zalo and iMessage fixes, `sanitizeLogMessage`, `parseSupervisorEvents`, `checkSupervisorHistory`.
+  - Done when tests on the real log shape report Zalo and iMessage errors with their fixes and nothing for telegram, slack and signal; a later success clears an error; lines before the last daemon start are ignored; gave-up is an error; requested stops and old exits are not counted; an `xoxc-` token is masked and long lines are cut.
+  - _Boundary: sync-log_
+  - _Depends: 1.3_
+  - _Requirements: 2.4, 3.7, 3.8, 4.1, 4.2, 4.3, 4.4_
+- [ ] 2.3 (P) Node, agent Node, log size and credential checks
+  - `src/doctor/environment-checks.ts`: `checkNodeVersion`, `checkAgentNode`, `checkLogSize`, `checkCredentials`.
+  - Done when tests show Node 22 as an error, an agent Node 22 as an error, a 325 MB log as an error and 25 MB as a warning, no log as info, a missing `$SLACK_COOKIE` as an error naming it, a literal secret after `$` never printed, invalid JSON as an error, and a partial legacy Telegram setup as a warning.
+  - _Boundary: environment-checks_
+  - _Depends: 1.2, 1.3_
+  - _Requirements: 2.3, 6.1, 6.2, 6.4, 7.1, 7.2, 7.3, 7.4, 7.5, 8.1, 8.2, 8.3, 8.4, 8.5_
+- [ ] 2.4 (P) Freshness per platform and account
+  - `src/doctor/archive-checks.ts`: `checkFreshness`, `listConfiguredAccounts`, `openArchive` (missing file, `ArchiveReadError`), reusing `openArchiveReadOnly`, `resolveDbPath` and `resolveArchiveKey`.
+  - Done when tests with a fixed clock and a fake reader show 23 h ok, 25 h sync warn, an old newest message warn, never-synced warn, a host refusal as info, a missing archive error and a wrong-key error without the key; accounts come from the config names even when a variable is missing.
+  - _Boundary: archive-checks_
+  - _Depends: 1.3_
+  - _Requirements: 5.1, 5.2, 5.3, 5.4, 5.5, 5.7, 5.8, 5.9_
+
+- [ ] 3. Command entry and integration
+- [ ] 3.1 Doctor entry with injected dependencies
+  - `src/doctor.ts`: `parseDoctorArgs` (`--stale-hours`, `--help`), `DoctorDeps`, `createDoctorDeps` (real readers, `runCommand`, tail read, dynamic import of the archive checks), `runDoctor` running every group inside a guard.
+  - Done when `runDoctor` tests reproduce: the Mac today (healthy agent, Zalo and iMessage errors, exit 1), the old crash loop (exit 1), a clean install (exit 0), Linux (one launchd info line), a failing archive import (native error, other checks still listed), a throwing group, invalid options (usage, non-zero, no check run), and only `launchctl print`, `ps` and `node --version` are run.
+  - _Depends: 2.1, 2.2, 2.3, 2.4_
+  - _Requirements: 1.5, 1.6, 1.7, 2.1, 2.2, 4.5, 4.6, 5.6, 6.3_
+- [ ] 3.2 Route `khipu doctor` and document it
+  - `src/khipu.ts`: `doctor` in the operational scripts, the usage line and `SUBCOMMAND_USAGE.doctor`; README section with the command, the exit status and a cron example.
+  - Done when `resolveCommand(['doctor'])` runs `src/doctor.ts`, `khipu doctor --help` prints the usage, and the router tests pass.
+  - _Depends: 3.1_
+  - _Requirements: 1.1, 1.6_
+- [ ] 3.3 Full checks and a read-only run against the main checkout
+  - Typecheck and the full test suite under Node 24; run `node bin/khipu doctor` from the main checkout (read-only) and confirm it reports the live Zalo and iMessage errors with no secret in the output.
+  - Done when typecheck and tests are green and the manual run output is recorded in the PR description.
+  - _Depends: 3.2_
+  - _Requirements: 1.4, 2.3, 4.2, 4.3_
