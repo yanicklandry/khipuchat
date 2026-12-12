@@ -3,7 +3,7 @@ import * as path from 'path'
 import * as dotenv from 'dotenv'
 import type { Platform } from './platforms/types'
 import { openArchiveReadOnly, ArchiveReadError } from './db-readonly'
-import type { ArchiveFreshnessReader } from './db-readonly'
+import type { ArchiveFreshnessReader, HealthLabel } from './db-readonly'
 import { resolveDbPathOrExit } from './db-path'
 import { resolveArchiveKey } from './archive-key'
 import { loadRegistry } from './account-registry'
@@ -41,10 +41,21 @@ export function formatFreshness(freshness: Freshness): string {
   return freshness.kind === 'recorded' ? time : `${time} ${NEWEST_MESSAGE_LABEL}`
 }
 
+/**
+ * "  [ok]", "  [<status>: <reason>]", "  [not yet checked]" for a Slack account without a
+ * record, or "" for other platforms without one (slack-all-workspaces 11.2, 11.3).
+ */
+export function formatHealth(platform: Platform, health: HealthLabel | null): string {
+  if (health === null) return platform === 'slack' ? '  [not yet checked]' : ''
+  if (health.status === 'ok') return '  [ok]'
+  return health.reason === null ? `  [${health.status}]` : `  [${health.status}: ${health.reason}]`
+}
+
 /** Pure: lines in output order, '' before each platform heading, no trailing newline. */
 export function renderSyncStatus(
   registry: AccountRegistry,
   getFreshness: (platform: Platform, account: string) => Freshness,
+  getHealth?: (platform: Platform, account: string) => HealthLabel | null,
 ): string[] {
   const lines: string[] = []
   for (const platform of PLATFORMS) {
@@ -53,7 +64,8 @@ export function renderSyncStatus(
 
     lines.push('', `${platform}:`)
     for (const account of accounts) {
-      lines.push(`  ${account}: ${formatFreshness(getFreshness(platform, account))}`)
+      const health = getHealth === undefined ? '' : formatHealth(platform, getHealth(platform, account))
+      lines.push(`  ${account}: ${formatFreshness(getFreshness(platform, account))}${health}`)
     }
   }
   return lines
@@ -104,7 +116,12 @@ function loadEnvFile(envPath: string, env: NodeJS.ProcessEnv): void {
 function readSyncStatus(registry: AccountRegistry, dbPath: string, dbKey: string | undefined): string[] {
   const reader = openArchiveReadOnly(dbPath, dbKey)
   try {
-    return renderSyncStatus(registry, (platform, account) => resolveFreshness(reader, platform, account))
+    const health = reader.accountHealth
+    return renderSyncStatus(
+      registry,
+      (platform, account) => resolveFreshness(reader, platform, account),
+      health === undefined ? undefined : (platform, account) => health.call(reader, platform, account),
+    )
   } finally {
     reader.close()
   }
