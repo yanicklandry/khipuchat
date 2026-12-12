@@ -107,7 +107,7 @@
   - _Depends: 1.5, 2.2, 2.3, 2.5, 3.2, 3.3_
   - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 4.5, 4.6, 4.8, 5.4, 7.5_
 
-- [ ] 4. Integration: `khipu ask`, configuration example, documentation
+- [x] 4. Integration: `khipu ask`, configuration example, documentation
 - [x] 4.1 Move `khipu ask` onto the neutral client and migrate its tests
   - Replace Ollama-specific config, tool mapping, and error classification in the ask module with the neutral tool mapping (identical to the shared registry), the factory, and the categorized error messages; tag calls with the ask purpose
   - Keep the system prompt, 8-iteration cap, 8000-character tool-result bound, dispatch-error feedback, and iteration-limit text unchanged
@@ -117,7 +117,7 @@
   - _Depends: 1.2, 3.4_
   - _Requirements: 8.1, 8.2, 8.3, 8.4, 8.5_
 
-- [ ] 4.2 (P) Document the LLM settings and the cloud flow
+- [x] 4.2 (P) Document the LLM settings and the cloud flow
   - Add a commented block with all ten settings and local-only defaults to the example environment file
   - Add a README section listing each setting and default, the Muse Spark endpoint and recommended model, that the opt-in sends caller-selected message content to the provider, the Contributor-mode training warning, the geographic availability caveat with the local fallback as mitigation, the call-log line format, the remote `OLLAMA_HOST` migration note, the local-hosts setting with its hostname-only format, the compose example `KHIPU_LLM_LOCAL_HOSTS=ollama`, and the security note that listing a host asserts it is private because its traffic bypasses the opt-in and the call log, and that `KHIPU_LLM_API_KEY_FILE` works through cloud-deployment's secret file loading
   - Both files contain every setting name from the design settings table
