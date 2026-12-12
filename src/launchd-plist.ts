@@ -68,6 +68,8 @@ export interface LaunchdDeps {
   }
   /** default execFileSync('/bin/launchctl', args), no shell */
   readonly launchctl?: LaunchctlFn
+  /** blocking pause between "still loaded" checks; default a synchronous wait */
+  readonly sleep?: (ms: number) => void
 }
 
 export type LaunchdInstallResult =
@@ -91,6 +93,9 @@ const CALENDAR_KEYS = Object.keys(CALENDAR_RANGES) as (keyof CalendarEntry)[]
 const MESSAGE_MAX = 200
 /** launchctl's "No such process" (3) and "Could not find specified service" (113) mean not loaded. */
 const NOT_LOADED_CODES = new Set([3, 113])
+/** launchd tears a job down asynchronously after bootout: wait this long for it to go. */
+const GONE_TIMEOUT_MS = 10_000
+const GONE_POLL_MS = 250
 
 /** XML 1.0 escaping of the five special characters. */
 export function escapeXml(value: string): string {
@@ -241,6 +246,11 @@ interface Resolved {
   readonly plistPath: string
   readonly fs: NonNullable<LaunchdDeps['fs']>
   readonly launchctl: LaunchctlFn
+  readonly sleep: (ms: number) => void
+}
+
+const blockingSleep = (ms: number): void => {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 }
 
 function resolve(label: string, deps: LaunchdDeps): Resolved {
@@ -249,6 +259,7 @@ function resolve(label: string, deps: LaunchdDeps): Resolved {
     plistPath: launchAgentPlistPath(label, deps.home),
     fs: deps.fs ?? defaultFs,
     launchctl: deps.launchctl ?? defaultLaunchctl,
+    sleep: deps.sleep ?? blockingSleep,
   }
 }
 
@@ -274,7 +285,19 @@ function bootout(r: Resolved, label: string): { failed: { code: number; stderr: 
   return { failed: NOT_LOADED_CODES.has(result.code) ? null : result, wasLoaded: false }
 }
 
-/** darwin only. If the plist exists: bootout (not-loaded ignored). Write the plist, then bootstrap gui/<uid>. */
+/** Polls `launchctl print` until the job is no longer loaded; false at the timeout. */
+function waitUntilGone(r: Resolved, label: string): boolean {
+  for (let waited = 0; ; waited += GONE_POLL_MS) {
+    if (NOT_LOADED_CODES.has(r.launchctl(['print', `gui/${r.uid}/${label}`]).code)) return true
+    if (waited >= GONE_TIMEOUT_MS) return false
+    r.sleep(GONE_POLL_MS)
+  }
+}
+
+/**
+ * darwin only. Boot out the label (not-loaded ignored, plist or not) and wait until launchd
+ * let it go, write the plist, enable the label (it may have been disabled), bootstrap gui/<uid>.
+ */
 export function installLaunchAgent(job: LaunchdJob, deps: LaunchdDeps = {}): LaunchdInstallResult {
   if ((deps.platform ?? process.platform) !== 'darwin') return notMacos()
   let xml: string
@@ -286,14 +309,17 @@ export function installLaunchAgent(job: LaunchdJob, deps: LaunchdDeps = {}): Lau
   }
   const r = resolve(job.label, deps)
   const existed = r.fs.exists(r.plistPath)
-  if (existed) {
-    const { failed } = bootout(r, job.label)
-    if (failed) return failure('bootout', failed)
+  const { failed, wasLoaded } = bootout(r, job.label)
+  if (failed) return failure('bootout', failed)
+  if (wasLoaded && !waitUntilGone(r, job.label)) {
+    return { ok: false, reason: 'launchctl-failed', message: `launchctl: ${job.label} was still loaded ${GONE_TIMEOUT_MS / 1000} s after bootout` }
   }
   r.fs.writeFile(r.plistPath, xml)
+  const enable = r.launchctl(['enable', `gui/${r.uid}/${job.label}`])
+  if (enable.code !== 0) return failure('enable', enable)
   const boot = r.launchctl(['bootstrap', `gui/${r.uid}`, r.plistPath])
   if (boot.code !== 0) return failure('bootstrap', boot)
-  return { ok: true, action: existed ? 'replaced' : 'installed', plistPath: r.plistPath }
+  return { ok: true, action: existed || wasLoaded ? 'replaced' : 'installed', plistPath: r.plistPath }
 }
 
 /** darwin only. bootout (not-loaded ignored), delete the plist; nothing installed yields 'absent'. */

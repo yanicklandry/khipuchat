@@ -17,7 +17,7 @@ export type CoreLocationError =
   /** 'kCLErrorDomain error 0' (Wi-Fi off or no signal) */
   | { readonly kind: 'no-fix' }
   | { readonly kind: 'timeout'; readonly afterMs: number }
-  /** output truncated to 80 chars */
+  /** the shape of the output only, never its text: it may hold coordinates (5.6) */
   | { readonly kind: 'unparsable'; readonly output: string }
   | { readonly kind: 'failed'; readonly code: number | null }
 
@@ -83,19 +83,25 @@ export async function runCoreLocation(
   const out = await (deps.execFile ?? defaultExecFile)(bin, CORELOCATION_ARGS, { timeout: timeoutMs })
   const text = `${out.stdout}\n${out.stderr}`
   if (out.timedOut) return { ok: false, error: { kind: 'timeout', afterMs: timeoutMs } }
-  if (/kCLErrorDomain error 1\b/.test(text)) return { ok: false, error: { kind: 'denied' } }
-  if (/kCLErrorDomain error 0\b/.test(text)) return { ok: false, error: { kind: 'no-fix' } }
+  // The error code follows the domain in every macOS language ("error 1", "erreur ... 1", "-Fehler 1").
+  const code = /kCLErrorDomain\D{0,20}?(\d+)/.exec(text)?.[1]
+  if (code === '1') return { ok: false, error: { kind: 'denied' } }
+  if (code === '0') return { ok: false, error: { kind: 'no-fix' } }
   if (out.code !== 0) return { ok: false, error: { kind: 'failed', code: out.code } }
 
-  const fields = out.stdout.trim().split(/\s+/)
+  // Never quote the output: a near miss (another locale, notation or field count) still holds coordinates.
+  const fields = out.stdout.trim().split(/\s+/).filter((f) => f !== '')
   if (fields.length !== 3 || !fields.every((f) => NUMBER.test(f))) {
-    return { ok: false, error: { kind: 'unparsable', output: out.stdout.trim().slice(0, 80) } }
+    const numeric = fields.filter((f) => NUMBER.test(f)).length
+    return { ok: false, error: { kind: 'unparsable', output: `${fields.length} fields, ${numeric} plain numbers (expected 3)` } }
   }
   const [lat, lon, acc] = fields.map(Number)
   if (lat < -90 || lat > 90 || lon < -180 || lon > 180 || (lat === 0 && lon === 0)) {
     return { ok: false, error: { kind: 'unparsable', output: 'coordinates out of range' } }
   }
-  return { ok: true, fix: { lat, lon, accuracy_m: acc < 0 ? null : acc } }
+  // Core Location marks invalid coordinates with a negative horizontal accuracy.
+  if (acc < 0) return { ok: false, error: { kind: 'no-fix' } }
+  return { ok: true, fix: { lat, lon, accuracy_m: acc } }
 }
 
 /** One actionable line per failure kind. */
@@ -110,7 +116,7 @@ export function describeCoreLocationError(e: CoreLocationError): string {
     case 'timeout':
       return `No location fix within ${Math.round(e.afterMs / 1000)} seconds. Check Wi-Fi and Location Services, then try again.`
     case 'unparsable':
-      return `CoreLocationCLI printed something unexpected ("${e.output}"). Update it with "brew upgrade --cask corelocationcli".`
+      return `CoreLocationCLI printed something unexpected (${e.output}). Update it with "brew upgrade --cask corelocationcli".`
     case 'failed':
       return `CoreLocationCLI failed (exit ${e.code ?? 'unknown'}). Run it once in Terminal to see the error.`
   }

@@ -154,9 +154,12 @@ describe('buildLaunchdPlist', () => {
 })
 
 /** In-memory file system and recorded launchctl calls. */
-function fakeDeps(over: Partial<LaunchdDeps> & { bootoutCode?: number; bootstrapCode?: number } = {}) {
+function fakeDeps(over: Partial<LaunchdDeps> & { bootoutCode?: number; bootstrapCode?: number; loaded?: boolean; stuck?: boolean } = {}) {
   const files = new Map<string, string>()
   const calls: string[][] = []
+  const slept: number[] = []
+  // A tiny launchd: bootout unloads a loaded job (unless stuck), print reports it, bootstrap loads it.
+  let loaded = over.loaded ?? false
   const deps: LaunchdDeps = {
     platform: 'darwin',
     uid: 501,
@@ -168,13 +171,23 @@ function fakeDeps(over: Partial<LaunchdDeps> & { bootoutCode?: number; bootstrap
     },
     launchctl: (args) => {
       calls.push([...args])
-      if (args[0] === 'bootout') return { code: over.bootoutCode ?? 0, stderr: over.bootoutCode ? 'Boot-out failed: 3: No such process' : '' }
-      if (args[0] === 'bootstrap') return { code: over.bootstrapCode ?? 0, stderr: over.bootstrapCode ? 'Bootstrap failed: 5: Input/output error' : '' }
+      if (args[0] === 'bootout') {
+        if (over.bootoutCode !== undefined) return { code: over.bootoutCode, stderr: 'Boot-out failed: 3: No such process' }
+        if (!loaded) return { code: 3, stderr: 'Boot-out failed: 3: No such process' }
+        if (!over.stuck) loaded = false
+        return { code: 0, stderr: '' }
+      }
+      if (args[0] === 'print') return loaded ? { code: 0, stderr: '' } : { code: 113, stderr: 'Could not find service' }
+      if (args[0] === 'bootstrap') {
+        if (over.bootstrapCode) return { code: over.bootstrapCode, stderr: 'Bootstrap failed: 5: Input/output error' }
+        loaded = true
+      }
       return { code: 0, stderr: '' }
     },
+    sleep: (ms) => void slept.push(ms),
     ...over,
   }
-  return { deps, files, calls }
+  return { deps, files, calls, slept }
 }
 
 const JOB: LaunchdJob = { label: 'com.example.job', programArguments: ['/bin/sh'], runAtLoad: true }
@@ -185,18 +198,39 @@ describe('installLaunchAgent', () => {
     const { deps, files, calls } = fakeDeps()
     expect(installLaunchAgent(JOB, deps)).toEqual({ ok: true, action: 'installed', plistPath: PLIST })
     expect(files.get(PLIST)).toBe(buildLaunchdPlist(JOB))
-    expect(calls).toEqual([['bootstrap', 'gui/501', PLIST]])
+    expect(calls).toEqual([
+      ['bootout', 'gui/501/com.example.job'],
+      ['enable', 'gui/501/com.example.job'],
+      ['bootstrap', 'gui/501', PLIST],
+    ])
   })
 
-  it('replaces: boots out the existing job before writing and bootstrapping', () => {
-    const { deps, files, calls } = fakeDeps()
+  it('replaces: boots out the loaded job and waits until launchd let it go before bootstrapping', () => {
+    const { deps, files, calls } = fakeDeps({ loaded: true })
     files.set(PLIST, 'old')
     expect(installLaunchAgent(JOB, deps)).toEqual({ ok: true, action: 'replaced', plistPath: PLIST })
     expect(calls).toEqual([
       ['bootout', 'gui/501/com.example.job'],
+      ['print', 'gui/501/com.example.job'],
+      ['enable', 'gui/501/com.example.job'],
       ['bootstrap', 'gui/501', PLIST],
     ])
     expect(files.get(PLIST)).toBe(buildLaunchdPlist(JOB))
+  })
+
+  it('replaces a job that is loaded with no plist on disk', () => {
+    const { deps } = fakeDeps({ loaded: true })
+    expect(installLaunchAgent(JOB, deps)).toMatchObject({ ok: true, action: 'replaced' })
+  })
+
+  it('gives up, writing nothing, when the job stays loaded after bootout', () => {
+    const { deps, files, calls, slept } = fakeDeps({ loaded: true, stuck: true })
+    const result = installLaunchAgent(JOB, deps)
+    expect(result).toMatchObject({ ok: false, reason: 'launchctl-failed' })
+    expect(!result.ok && result.message).toContain('still loaded')
+    expect(files.size).toBe(0)
+    expect(slept.length).toBeGreaterThan(0)
+    expect(calls.some((c) => c[0] === 'bootstrap')).toBe(false)
   })
 
   it('ignores "not loaded" on boot out', () => {

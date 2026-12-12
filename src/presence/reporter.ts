@@ -56,7 +56,11 @@ export async function runLaptopReport(deps: ReporterDeps = {}): Promise<ReportOu
     if (err instanceof PresenceConfigError) return { ok: false, error: { kind: 'config', problems: err.problems } }
     throw err
   }
-  const endpoint = new URL(REPORT_PATH, cfg.url)
+  // Keep a path prefix of the base URL (a reverse proxy at /khipu, for example).
+  const endpoint = new URL(cfg.url)
+  endpoint.pathname = `${endpoint.pathname.replace(/\/+$/, '')}${REPORT_PATH}`
+  endpoint.search = ''
+  endpoint.hash = ''
   if (endpoint.protocol === 'http:' && !isLoopbackHost(endpoint.hostname)) {
     return { ok: false, error: { kind: 'insecure-url', host: endpoint.hostname } }
   }
@@ -87,6 +91,8 @@ export async function runLaptopReport(deps: ReporterDeps = {}): Promise<ReportOu
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${cfg.token}` },
       body: JSON.stringify(body),
+      // A redirect could lead to plain HTTP elsewhere (3.5): never follow one.
+      redirect: 'manual',
       signal: AbortSignal.timeout(REPORT_TIMEOUT_MS),
     })
   } catch (err) {
@@ -102,9 +108,16 @@ export async function runLaptopReport(deps: ReporterDeps = {}): Promise<ReportOu
   }
   const obj = typeof reply === 'object' && reply !== null ? (reply as Record<string, unknown>) : {}
   if (!response.ok) {
-    const error = typeof obj['error'] === 'string' ? scrub(obj['error'], cfg.token).slice(0, 80) : undefined
+    const error =
+      response.status >= 300 && response.status < 400
+        ? 'redirect refused'
+        : typeof obj['error'] === 'string'
+          ? scrub(obj['error'], cfg.token).slice(0, 80)
+          : undefined
     return { ok: false, error: { kind: 'rejected', status: response.status, error } }
   }
+  // A proxy or captive portal answering 200 with a page is not the presence endpoint.
+  if (obj['ok'] !== true) return { ok: false, error: { kind: 'rejected', status: response.status, error: 'unexpected reply' } }
   return { ok: true, recorded: obj['recorded'] === true, at }
 }
 

@@ -5,7 +5,8 @@ import type { PresenceConfig } from './config'
 import { DEVICE_ROLES, type DeviceRole, type NewFix, type PresenceSource, type StoredFix } from './types'
 
 export type RecordResult =
-  | { readonly recorded: true; readonly pruned: number }
+  /** kept: false when the fix was older than the newest maxCount and pruned at once */
+  | { readonly recorded: true; readonly pruned: number; readonly kept: boolean }
   | { readonly recorded: false; readonly reason: 'duplicate' }
 
 interface Row {
@@ -63,9 +64,8 @@ export function recordFix(
       })
     if (inserted.changes === 0) return { recorded: false, reason: 'duplicate' }
 
-    const old = db
-      .prepare('DELETE FROM device_locations WHERE device = ? AND at < ?')
-      .run(fix.device, nowS - retention.maxAgeS).changes
+    // The age limit holds for every role, so a device that went silent does not keep its history (5.1).
+    const old = pruneExpired(db, retention, nowS)
     const extra = db
       .prepare(
         `DELETE FROM device_locations WHERE device = ? AND id NOT IN (
@@ -73,9 +73,15 @@ export function recordFix(
          )`,
       )
       .run(fix.device, fix.device, retention.maxCount).changes
-    return { recorded: true, pruned: old + extra }
+    const kept = db.prepare('SELECT 1 FROM device_locations WHERE id = ?').get(inserted.lastInsertRowid) !== undefined
+    return { recorded: true, pruned: old + extra, kept }
   })
   return run()
+}
+
+/** Deletes every fix older than the age limit, whatever its role; returns the count. */
+export function pruneExpired(db: Database.Database, retention: PresenceConfig['retention'], nowS: number): number {
+  return db.prepare('DELETE FROM device_locations WHERE at < ?').run(nowS - retention.maxAgeS).changes
 }
 
 /** Fix with the greatest `at` per role (ties: greatest id). Read-only (5.4). */

@@ -63,9 +63,9 @@ describe('presence schema', () => {
 
 describe('recordFix', () => {
   it('stores a fix and ignores a duplicate device, source and fix time (1.5, 2.5)', () => {
-    expect(recordFix(db, fix(), RETENTION, NOW)).toEqual({ recorded: true, pruned: 0 })
+    expect(recordFix(db, fix(), RETENTION, NOW)).toEqual({ recorded: true, pruned: 0, kept: true })
     expect(recordFix(db, fix({ lat: 11 }), RETENTION, NOW)).toEqual({ recorded: false, reason: 'duplicate' })
-    expect(recordFix(db, fix({ source: 'report' }), RETENTION, NOW)).toEqual({ recorded: true, pruned: 0 })
+    expect(recordFix(db, fix({ source: 'report' }), RETENTION, NOW)).toEqual({ recorded: true, pruned: 0, kept: true })
     expect(countFixes(db)).toEqual({ phone: 2, laptop: 0 })
   })
 
@@ -78,17 +78,22 @@ describe('recordFix', () => {
   it('prunes beyond the count, only for the inserted role (5.1, 5.2)', () => {
     for (let i = 0; i < 3; i++) recordFix(db, fix({ device: 'laptop', at: NOW - 1000 + i }), RETENTION, NOW)
     for (let i = 0; i < 3; i++) recordFix(db, fix({ at: NOW - 500 + i }), RETENTION, NOW)
-    expect(recordFix(db, fix({ at: NOW - 10 }), RETENTION, NOW)).toEqual({ recorded: true, pruned: 1 })
+    expect(recordFix(db, fix({ at: NOW - 10 }), RETENTION, NOW)).toEqual({ recorded: true, pruned: 1, kept: true })
     expect(countFixes(db)).toEqual({ phone: 3, laptop: 3 })
     const ats = (db.prepare("SELECT at FROM device_locations WHERE device = 'phone' ORDER BY at").all() as { at: number }[]).map((r) => r.at)
     expect(ats).toEqual([NOW - 499, NOW - 498, NOW - 10])
   })
 
-  it('prunes fixes older than the age limit for that role', () => {
+  it('reports a late fix older than the newest maxCount as not kept', () => {
+    for (let i = 0; i < 3; i++) recordFix(db, fix({ at: NOW - 100 + i }), RETENTION, NOW)
+    expect(recordFix(db, fix({ at: NOW - 1000 }), RETENTION, NOW)).toEqual({ recorded: true, pruned: 1, kept: false })
+  })
+
+  it('prunes fixes older than the age limit for every role (5.1)', () => {
     db.prepare("INSERT INTO device_locations (device, lat, lon, at, received_at, source) VALUES ('phone', 1, 1, ?, ?, 'report')").run(NOW - 8 * 86_400, NOW)
     db.prepare("INSERT INTO device_locations (device, lat, lon, at, received_at, source) VALUES ('laptop', 1, 1, ?, ?, 'report')").run(NOW - 8 * 86_400, NOW)
-    expect(recordFix(db, fix(), RETENTION, NOW)).toEqual({ recorded: true, pruned: 1 })
-    expect(countFixes(db)).toEqual({ phone: 1, laptop: 1 })
+    expect(recordFix(db, fix(), RETENTION, NOW)).toEqual({ recorded: true, pruned: 2, kept: true })
+    expect(countFixes(db)).toEqual({ phone: 1, laptop: 0 })
   })
 })
 

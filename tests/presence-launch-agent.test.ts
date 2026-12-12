@@ -30,6 +30,7 @@ function fake(over: Partial<AgentDeps> = {}) {
   const files = new Map<string, string>()
   const calls: string[][] = []
   const located: string[] = []
+  let loaded = false
   const deps: AgentDeps = {
     platform: 'darwin',
     uid: 501,
@@ -41,8 +42,15 @@ function fake(over: Partial<AgentDeps> = {}) {
     fs: { writeFile: (p, s) => void files.set(p, s), exists: (p) => files.has(p), remove: (p) => void files.delete(p) },
     launchctl: ((args) => {
       calls.push([...args])
+      if (args[0] === 'bootout') {
+        if (!loaded) return { code: 3, stderr: 'Boot-out failed: 3: No such process' }
+        loaded = false
+      }
+      if (args[0] === 'print' && !loaded) return { code: 113, stderr: 'Could not find service' }
+      if (args[0] === 'bootstrap') loaded = true
       return { code: 0, stderr: '' }
     }) as LaunchdDeps['launchctl'],
+    sleep: () => {},
     locate: async (bin) => {
       located.push(bin)
       return { ok: true, fix: { lat: 10, lon: 20, accuracy_m: 30 } }
@@ -89,17 +97,19 @@ describe('installAgent', () => {
     const { deps, files, calls, located } = fake()
     expect(await installAgent(deps)).toEqual({ ok: true, action: 'installed' })
     expect(located).toEqual([BIN])
-    expect(calls).toEqual([['bootstrap', 'gui/501', PLIST]])
+    expect(calls.map((c) => c[0])).toEqual(['bootout', 'enable', 'bootstrap'])
+    expect(calls.at(-1)).toEqual(['bootstrap', 'gui/501', PLIST])
     const xml = files.get(PLIST)!
     expect(xml).toBe(buildAgentPlist({ ...INPUT }))
     expect(xml).not.toContain(TOKEN)
   })
 
   it('replaces an installed agent: boot out before bootstrap (4.5)', async () => {
-    const { deps, files, calls } = fake()
-    files.set(PLIST, 'old')
+    const { deps, calls } = fake()
+    await installAgent(deps)
+    calls.length = 0
     expect(await installAgent(deps)).toEqual({ ok: true, action: 'replaced' })
-    expect(calls.map((c) => c[0])).toEqual(['bootout', 'bootstrap'])
+    expect(calls.map((c) => c[0])).toEqual(['bootout', 'print', 'enable', 'bootstrap'])
   })
 
   it('writes nothing when permission is denied and points to System Settings (4.2)', async () => {

@@ -33,7 +33,7 @@ describe('runLaptopReport', () => {
     expect(await runLaptopReport(d)).toEqual({ ok: true, recorded: true, at: NOW.getTime() / 1000 })
     expect(located).toEqual(['/opt/homebrew/bin/CoreLocationCLI'])
     expect(requests).toHaveLength(1)
-    expect(requests[0].url).toBe('https://khipu.example.com/v1/presence/report')
+    expect(requests[0].url).toBe('https://khipu.example.com/base/v1/presence/report')
     expect(requests[0].init.method).toBe('POST')
     expect(requests[0].init.headers).toEqual({ 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` })
     expect(JSON.parse(String(requests[0].init.body))).toEqual({
@@ -47,6 +47,7 @@ describe('runLaptopReport', () => {
       device_id: 'my-mac.local',
     })
     expect(requests[0].init.signal).toBeInstanceOf(AbortSignal)
+    expect(requests[0].init.redirect).toBe('manual')
   })
 
   it('uses --corelocation over the settings', async () => {
@@ -110,6 +111,13 @@ describe('runLaptopReport', () => {
     const denied = deps({}, async () => Response.json({ error: 'unauthorized' }, { status: 401 }))
     const res = await runLaptopReport(denied.deps)
     expect(!res.ok && describeReporterError(res.error)).toContain('KHIPU_PRESENCE_TOKEN')
+  })
+
+  it('refuses a redirect and a 200 that is not the endpoint reply (3.5)', async () => {
+    const moved = deps({}, async () => new Response(null, { status: 307, headers: { location: 'http://elsewhere/' } }))
+    expect(await runLaptopReport(moved.deps)).toEqual({ ok: false, error: { kind: 'rejected', status: 307, error: 'redirect refused' } })
+    const portal = deps({}, async () => new Response('<html>', { status: 200 }))
+    expect(await runLaptopReport(portal.deps)).toMatchObject({ ok: false, error: { kind: 'rejected', error: 'unexpected reply' } })
   })
 
   it('describes a timeout without the token', async () => {

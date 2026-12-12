@@ -29,9 +29,14 @@ describe('runCoreLocation', () => {
     expect(CORELOCATION_ARGS.join(' ')).not.toMatch(/address|locality|country|name|json/i)
   })
 
-  it('treats a negative accuracy as unknown', async () => {
+  it('treats a negative accuracy as no fix (invalid coordinates)', async () => {
     const { execFile } = fakeExec({ stdout: '-10.5 -20.25 -1' })
-    expect(await runCoreLocation('/x', { execFile })).toEqual({ ok: true, fix: { lat: -10.5, lon: -20.25, accuracy_m: null } })
+    expect(await runCoreLocation('/x', { execFile })).toEqual({ ok: false, error: { kind: 'no-fix' } })
+  })
+
+  it('recognises the error code in another macOS language', async () => {
+    const { execFile } = fakeExec({ stderr: '(erreur kCLErrorDomain 1.)', code: 1 })
+    expect(await runCoreLocation('/x', { execFile })).toEqual({ ok: false, error: { kind: 'denied' } })
   })
 
   it.each<[string, Partial<Out>, string]>([
@@ -47,10 +52,12 @@ describe('runCoreLocation', () => {
     expect(result).toMatchObject({ ok: false, error: { kind } })
   })
 
-  it('truncates unparsable output to 80 characters', async () => {
-    const { execFile } = fakeExec({ stdout: 'x'.repeat(200) })
-    const result = await runCoreLocation('/x', { execFile })
-    expect(!result.ok && result.error.kind === 'unparsable' && result.error.output).toHaveLength(80)
+  it('never quotes unparsable output, which may hold coordinates (5.6)', async () => {
+    for (const stdout of ['45,501689 -73,567256 65', '12.345678 23.456789', '4.5e-05 23.456789 65']) {
+      const result = await runCoreLocation('/x', { execFile: fakeExec({ stdout }).execFile })
+      expect(result).toMatchObject({ ok: false, error: { kind: 'unparsable' } })
+      expect(!result.ok && describeCoreLocationError(result.error)).not.toMatch(/501689|567256|345678|456789|4\.5e/)
+    }
   })
 })
 

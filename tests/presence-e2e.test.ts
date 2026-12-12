@@ -101,10 +101,16 @@ describe('GET /api/presence', () => {
     expect(coarse.body).toEqual(handleGetPresence({ surface: 'operator' }))
     expect(coarse.body).toMatchObject({ together: 'unknown', unknown_reasons: ['phone_missing', 'laptop_missing'] })
 
-    const precise = await request(app).get('/api/presence?precision=precise')
+    // Precise needs the web login to be set: without it anyone on the network could read coordinates.
+    const open = await request(app).get('/api/presence?precision=precise')
+    expect([open.status, open.body]).toEqual([403, { error: 'precise_requires_auth' }])
+    process.env['WEB_USER'] = 'u'
+    process.env['WEB_PASS'] = 'p'
+    const precise = await request(createApp()).get('/api/presence?precision=precise').auth('u', 'p')
+    expect(precise.status).toBe(200)
     expect(precise.body).toEqual(handleGetPresence({ surface: 'operator', precision: 'precise' }))
 
-    const bad = await request(app).get('/api/presence?precision=exact')
+    const bad = await request(createApp()).get('/api/presence?precision=exact').auth('u', 'p')
     expect([bad.status, bad.body]).toEqual([400, { error: 'invalid_precision' }])
   })
 

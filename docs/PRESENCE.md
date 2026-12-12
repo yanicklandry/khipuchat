@@ -149,7 +149,7 @@ Call it from an automation triggered by the tracker's state or attribute changes
 |---------|-----|-----------|
 | Terminal | `khipu presence` (human text), `khipu presence --json` | Coarse; `--precise` adds coordinates |
 | MCP and `khipu ask` | Tool `get_presence`, optional argument `precision` | Coarse unless `KHIPU_PRESENCE_LLM_PRECISION=precise` |
-| Web UI | `GET /api/presence?precision=coarse\|precise` (behind `WEB_USER` / `WEB_PASS`) | Coarse by default |
+| Web UI | `GET /api/presence?precision=coarse\|precise` (behind `WEB_USER` / `WEB_PASS`) | Coarse by default; precise answers 403 `precise_requires_auth` unless `WEB_USER` and `WEB_PASS` are set |
 
 Every surface returns the same structure for the same data. Reading never changes stored data. With no fix stored, the answer is normal: `together: "unknown"` with `phone_missing` and `laptop_missing`.
 
@@ -171,7 +171,7 @@ Server settings go in the server `.env`; laptop settings in the `.env` of the Ma
 | `KHIPU_PRESENCE_RETENTION_DAYS` | 7 | Oldest fix kept, in days (1 to 365) |
 | `KHIPU_PRESENCE_PHONE_DEVICE` | any | Only this OwnTracks device id counts as the phone |
 | `KHIPU_PRESENCE_LLM_PRECISION` | `coarse` | `precise` gives coordinates to LLM clients |
-| `KHIPU_PRESENCE_URL` | none | Laptop: base URL of the ingress |
+| `KHIPU_PRESENCE_URL` | none | Laptop: base URL of the ingress; a path prefix is kept (`https://host/khipu` posts to `https://host/khipu/v1/presence/report`) |
 | `KHIPU_PRESENCE_TOKEN` | none | Laptop: token for the reporter (`INGRESS_TOKEN_PRESENCE` value) |
 | `KHIPU_PRESENCE_INTERVAL_MIN` | 5 | Laptop: minutes between reports, a divisor of 60 |
 | `KHIPU_CORELOCATIONCLI` | found on `PATH`, `/opt/homebrew/bin` or `/usr/local/bin` | Laptop: absolute path to CoreLocationCLI |
@@ -186,6 +186,7 @@ An invalid server setting stops the ingress at startup with a list naming each b
 | `No location fix available` / `kCLErrorDomain error 0` | Wi-Fi is off or no network is in range: macOS locates the Mac through nearby Wi-Fi networks |
 | `CoreLocationCLI not found` | `brew install --cask corelocationcli`, or set `KHIPU_CORELOCATIONCLI` to its absolute path |
 | `Refusing to send the location over plain HTTP` | Use an `https://` `KHIPU_PRESENCE_URL` |
+| `redirect refused` or `unexpected reply` | The URL answered with a redirect or with a page that is not the ingress (a captive portal, a login page): point `KHIPU_PRESENCE_URL` at the ingress itself. Redirects are never followed, so the location cannot leak to another host |
 | `The server rejected the token (401)` | `KHIPU_PRESENCE_TOKEN` differs from the server's `INGRESS_TOKEN_PRESENCE` (or `INGRESS_TOKEN`) |
 | Laptop always `stale` | The lid was closed or the Mac slept: the agent reports again within a minute of wake. Check `~/Library/Logs/khipuchat-presence.log` |
 | Phone `stale` while you moved | OwnTracks in Significant mode reports only on larger moves; publish once by hand or use Move mode |

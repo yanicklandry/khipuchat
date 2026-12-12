@@ -141,6 +141,11 @@ router.get('/api/presence', (req: Request, res: Response) => {
       res.status(400).json({ error: 'invalid_precision' })
       return
     }
+    // Coordinates only to an authenticated client (8.3): any page in the browser can reach an open loopback port.
+    if (raw === 'precise' && !(process.env['WEB_USER'] && process.env['WEB_PASS'])) {
+      res.status(403).json({ error: 'precise_requires_auth' })
+      return
+    }
     const result = handleGetPresence({ surface: 'operator', precision: raw })
     if (isPresenceError(result)) {
       res.status(500).json(result)

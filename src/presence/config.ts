@@ -51,12 +51,18 @@ export const DEFAULT_PRESENCE_CONFIG: PresenceConfig = {
   llmPrecision: 'coarse',
 }
 
-/** Intl.DateTimeFormat throws RangeError on an unknown zone. */
+/**
+ * An IANA zone name as written in the tz database. Intl throws RangeError on an unknown
+ * zone, but also accepts offsets ('+05:00') and any letter case ('america/new_york'):
+ * both are refused here. Links such as 'GMT' or 'Etc/UTC' stay valid.
+ */
 export function isValidTimeZone(tz: string): boolean {
   if (typeof tz !== 'string' || tz.trim() === '' || tz !== tz.trim()) return false
+  if (/^[+-]|^\d|:/.test(tz)) return false
   try {
-    new Intl.DateTimeFormat('en-US', { timeZone: tz })
-    return true
+    const resolved = new Intl.DateTimeFormat('en-US', { timeZone: tz }).resolvedOptions().timeZone
+    // Same name in another case: a mistyped name that Intl silently corrected.
+    return resolved === tz || resolved.toLowerCase() !== tz.toLowerCase()
   } catch {
     return false
   }

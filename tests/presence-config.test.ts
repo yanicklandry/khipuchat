@@ -108,6 +108,10 @@ describe('isValidTimeZone', () => {
     expect(isValidTimeZone('Mars/Olympus')).toBe(false)
     expect(isValidTimeZone('')).toBe(false)
     expect(isValidTimeZone(' UTC')).toBe(false)
+    expect(isValidTimeZone('+05:00')).toBe(false)
+    expect(isValidTimeZone('-0330')).toBe(false)
+    expect(isValidTimeZone('america/new_york')).toBe(false)
+    expect(isValidTimeZone('Etc/UTC')).toBe(true)
   })
 })
 

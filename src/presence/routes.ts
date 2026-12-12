@@ -22,7 +22,9 @@ function firstString(value: unknown): string | undefined {
 function store(ctx: IngressContext, cfg: PresenceConfig, fix: NewFix, now: number): boolean {
   const result = recordFix(ctx.db, fix, cfg.retention, now)
   const what = `${fix.device} ${fix.source} device=${safeId(fix.source_device)} at=${iso(fix.at)}`
-  ctx.log.info(result.recorded ? `fix ${what}` : `duplicate ${what}`)
+  if (!result.recorded) ctx.log.info(`duplicate ${what}`)
+  else if (!result.kept) ctx.log.info(`superseded ${what} (older than the ${cfg.retention.maxCount} newest fixes, not kept)`)
+  else ctx.log.info(`fix ${what}`)
   return result.recorded
 }
 
