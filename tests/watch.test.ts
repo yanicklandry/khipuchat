@@ -748,7 +748,19 @@ describe('daemon services wiring (message-events)', () => {
     expect(services.stopDaemonServices).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(400)
     expect(services.stopDaemonServices).toHaveBeenCalledTimes(1)
-    expect(vi.mocked(services.stopDaemonServices).mock.calls[0][0]).toBe(vi.mocked(services.startDaemonServices).mock.results[0].value)
+    const [stopped, options] = vi.mocked(services.stopDaemonServices).mock.calls[0]
+    expect(stopped).toBe(vi.mocked(services.startDaemonServices).mock.results[0].value)
+    expect(options).toEqual({ drain: true })
+    expect(exitSpy).toHaveBeenCalledWith(0)
+  })
+
+  it('on SIGTERM during a --once run stops the services without draining and skips the single pass', async () => {
+    const { services, exitSpy } = await boot(['--once'], () => new Promise<void>(() => undefined))
+    const added = process.listeners('SIGTERM').filter(l => !listenersBefore.SIGTERM.includes(l as NodeJS.SignalsListener))
+    ;(added[0] as () => void)()
+    await vi.advanceTimersByTimeAsync(15_200)
+    expect(vi.mocked(services.stopDaemonServices).mock.calls[0][1]).toEqual({ drain: false })
+    expect(services.runSinglePass).not.toHaveBeenCalled()
     expect(exitSpy).toHaveBeenCalledWith(0)
   })
 })

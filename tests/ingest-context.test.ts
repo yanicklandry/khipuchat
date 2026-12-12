@@ -92,6 +92,20 @@ describe('ingest-context', () => {
     expect(outer.stats).toEqual({ inserted: 4, updated: 0, unchanged: 0, liveEvents: 2, backfillEvents: 2, maxEventId: 6 })
   })
 
+  it('gives work that outlives a closed inner scope the open outer origin, counted in the outer scope', async () => {
+    let late: string | null = null
+    const outer = await runIngest('live', async () => {
+      let fire: () => void = () => undefined
+      const fired = new Promise<void>((resolve) => { fire = resolve })
+      await runIngest('backfill', async () => {
+        setTimeout(() => { late = currentOrigin(); recordInsert(inserted(11), currentOrigin()); fire() }, 5)
+      })
+      await fired
+    })
+    expect(late).toBe('live')
+    expect(outer.stats).toMatchObject({ inserted: 1, liveEvents: 1, maxEventId: 11 })
+  })
+
   it('keeps the outer scope open when an inner scope fails', async () => {
     const outer = await runIngest('live', async () => {
       const inner = await runIngest('backfill', async () => { throw new Error('inner') })

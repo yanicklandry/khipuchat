@@ -72,6 +72,9 @@ export function insertMessageWithEvent(database: Database.Database, msg: Message
     const existing = database.prepare(SELECT_ID_SQL).get(msg.external_id, msg.chat_id) as { id: number }
     return { outcome: 'unchanged', messageId: existing.id, eventId: null }
   })()
+  // Inside a caller's own transaction this commit is only a savepoint: if the caller
+  // rolls back, the stats (and so the wake-up signal) may count an event that never
+  // committed. The signal is only a hint and reads are authoritative, so this is safe.
   recordInsert(result, origin)
   return result
 }

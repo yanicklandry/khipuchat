@@ -67,7 +67,10 @@ describe('message-events end to end', () => {
     expect(bus.readEvents('triage-agent').ackId).toBeNull()
     const woken = bus.waitForEvents({ timeoutMs: 60_000 })
 
-    // Cycle 2 reaches the incremental path only through the sync time cycle 1 recorded.
+    // A one-shot `khipu sync` records the sync time (the daemon write, decision D1, waits for the owner).
+    db.setPlatformLastSyncedAt('discord', 'alice', 1)
+    db.setPlatformLastSyncedAt('slack', 'work', 1)
+    // Cycle 2 takes the incremental path.
     await Promise.all([watchEvents.runAdapterCycle(discord, database), watchEvents.runAdapterCycle(slack, database)])
     await expect(woken).resolves.toBe('signalled')
 

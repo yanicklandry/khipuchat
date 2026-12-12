@@ -69,6 +69,19 @@ export const DAEMON_SERVICES: readonly DaemonService[] = [
 
 const errorMessage = (err: unknown): string => err instanceof Error ? err.message : String(err)
 
+/** Makes stop idempotent: a signal during a single pass may reach a service twice. */
+function stopOnce(handle: ServiceHandle): ServiceHandle {
+  let stopped = false
+  return {
+    drain: (timeoutMs) => handle.drain(timeoutMs),
+    stop: () => {
+      if (stopped) return
+      stopped = true
+      handle.stop()
+    },
+  }
+}
+
 /** Starts every service once, in order, with one shared context. */
 export function startDaemonServices(
   base: { db: Database.Database; env: NodeJS.ProcessEnv; mode: DaemonMode },
@@ -80,7 +93,7 @@ export function startDaemonServices(
     try {
       const handle = service.start(ctx)
       if (handle === null) console.log(`[services] ${service.name} not started (not configured)`)
-      else started.push({ name: service.name, handle })
+      else started.push({ name: service.name, handle: stopOnce(handle) })
     } catch (err) {
       console.error(`[services] ${service.name} failed to start: ${errorMessage(err)}`)
     }
@@ -107,27 +120,34 @@ async function drainWithin(service: StartedService, budgetMs: number): Promise<b
   }
 }
 
-/** Signal shutdown: reverse order, drain then stop, under ONE overall deadline. Never rejects. */
+/**
+ * Signal shutdown: reverse order, drain then stop, under ONE overall deadline. Never rejects.
+ * `drain: false` stops without draining: watch.ts uses it for a signal during a --once run,
+ * whose services drain in single-pass mode (pending work), which a signal must not start.
+ */
 export async function stopDaemonServices(
   started: readonly StartedService[],
-  options: { deadlineMs?: number; now?: () => number } = {},
+  options: { deadlineMs?: number; now?: () => number; drain?: boolean } = {},
 ): Promise<void> {
   const now = options.now ?? Date.now
   const deadline = now() + (options.deadlineMs ?? SERVICE_SHUTDOWN_DEADLINE_MS)
   for (const service of [...started].reverse()) {
-    const remaining = deadline - now()
-    if (remaining > 0) {
-      try {
-        if (!await drainWithin(service, remaining)) {
-          console.error(`[services] ${service.name} drain error: shutdown deadline reached`)
-        }
-      } catch (err) {
-        console.error(`[services] ${service.name} drain error: ${errorMessage(err)}`)
-      }
-    } else {
-      console.error(`[services] ${service.name} drain skipped: shutdown deadline reached`)
-    }
+    if (options.drain !== false) await drainBeforeDeadline(service, deadline - now())
     stopOne(service)
+  }
+}
+
+async function drainBeforeDeadline(service: StartedService, remaining: number): Promise<void> {
+  if (remaining <= 0) {
+    console.error(`[services] ${service.name} drain skipped: shutdown deadline reached`)
+    return
+  }
+  try {
+    if (!await drainWithin(service, remaining)) {
+      console.error(`[services] ${service.name} drain error: shutdown deadline reached`)
+    }
+  } catch (err) {
+    console.error(`[services] ${service.name} drain error: ${errorMessage(err)}`)
   }
 }
 

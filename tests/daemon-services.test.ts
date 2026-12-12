@@ -65,6 +65,15 @@ describe('startDaemonServices', () => {
     expect(contexts[0].shared).toEqual(composeSharedWiring(env))
   })
 
+  it('makes each started service stop only once, even when shutdown and a single pass overlap', async () => {
+    const inner = handle('svc')
+    const [svc] = startDaemonServices({ db, env: {}, mode: 'once' }, [{ name: 'svc', start: () => inner }])
+    await runSinglePass([svc])
+    await stopDaemonServices([svc], { drain: false })
+    expect(inner.stop).toHaveBeenCalledTimes(1)
+    expect(inner.drain).toHaveBeenCalledTimes(1)
+  })
+
   it('skips and logs a declining service and a throwing one, and still starts the rest', () => {
     const services: DaemonService[] = [
       { name: 'quiet', start: () => null },
@@ -124,6 +133,13 @@ describe('stopDaemonServices', () => {
     await vi.advanceTimersByTimeAsync(1)
     expect(done).toBe(true)
     expect(services[0].handle.stop).toHaveBeenCalledTimes(1)
+  })
+
+  it('stops without draining when asked (a signal during a --once run)', async () => {
+    const services = started('a', 'b')
+    await stopDaemonServices(services, { drain: false })
+    expect(log).toEqual(['stop:b', 'stop:a'])
+    for (const service of services) expect(service.handle.drain).not.toHaveBeenCalled()
   })
 
   it('logs a throwing or rejecting drain and a throwing stop, never rejects, stops everything', async () => {

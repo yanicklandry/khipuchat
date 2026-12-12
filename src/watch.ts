@@ -103,6 +103,7 @@ let inFlight = 0
 let shutdownRequested = false
 const timers: NodeJS.Timeout[] = []
 let services: StartedService[] = []
+let servicesMode: 'watch' | 'once' = 'watch'
 
 // ---- Shutdown handler ----
 
@@ -116,7 +117,8 @@ async function shutdown(): Promise<void> {
   while (inFlight > 0 && Date.now() < deadline) {
     await new Promise<void>(resolve => setTimeout(resolve, 100))
   }
-  await stopDaemonServices(services)
+  // A --once run's services drain pending work, which a signal must not start: stop only.
+  await stopDaemonServices(services, { drain: servicesMode === 'watch' })
 
   console.log('Watch daemon stopped.')
   process.exit(0)
@@ -180,7 +182,8 @@ async function main(): Promise<void> {
   }
 
   const onceMode = process.argv.includes('--once')
-  services = startDaemonServices({ db, env: process.env, mode: onceMode ? 'once' : 'watch' })
+  servicesMode = onceMode ? 'once' : 'watch'
+  services = startDaemonServices({ db, env: process.env, mode: servicesMode })
 
   if (onceMode) {
     await Promise.all(adapters.map(async (adapter) => {

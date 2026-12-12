@@ -26,13 +26,7 @@ function emptyStats(): IngestStats {
  * Never rejects: resolves with the result or the error, plus the scope's stats.
  */
 export async function runIngest<T>(origin: EventOrigin, fn: () => Promise<T>): Promise<IngestOutcome<T>> {
-  const outer = storage.getStore()
-  const scope: IngestScope = {
-    origin,
-    open: true,
-    stats: emptyStats(),
-    parent: outer !== undefined && outer.open ? outer : null,
-  }
+  const scope: IngestScope = { origin, open: true, stats: emptyStats(), parent: openScope() }
   try {
     const result = await storage.run(scope, fn)
     return { ok: true, result, stats: scope.stats }
@@ -43,10 +37,16 @@ export async function runIngest<T>(origin: EventOrigin, fn: () => Promise<T>): P
   }
 }
 
+/** The innermost scope that is still open: a closed inner scope gives way to its open outer scope. */
+function openScope(): IngestScope | null {
+  let scope: IngestScope | null = storage.getStore() ?? null
+  while (scope !== null && !scope.open) scope = scope.parent
+  return scope
+}
+
 /** The open scope's origin; `backfill` when no scope is open (importers, tests, late callbacks). */
 export function currentOrigin(): EventOrigin {
-  const scope = storage.getStore()
-  return scope !== undefined && scope.open ? scope.origin : 'backfill'
+  return openScope()?.origin ?? 'backfill'
 }
 
 function addTo(stats: IngestStats, result: InsertResult, origin: EventOrigin): void {
@@ -59,8 +59,7 @@ function addTo(stats: IngestStats, result: InsertResult, origin: EventOrigin): v
 
 /** Counts a store result in the open scope and every still-open enclosing scope; no-op without one. */
 export function recordInsert(result: InsertResult, origin: EventOrigin): void {
-  let scope: IngestScope | null | undefined = storage.getStore()
-  if (scope === undefined || !scope.open) return
+  let scope = openScope()
   while (scope !== null) {
     if (scope.open) addTo(scope.stats, result, origin)
     scope = scope.parent
