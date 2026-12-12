@@ -2,6 +2,8 @@ node_modules/
 dist/
 .lean-ctx/
 .env
+# Per-machine account list; holds $VAR references, but keep it local
+/khipu.config.json
 khipuchat.db
 *.db-shm
 *.db-wal

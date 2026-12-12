@@ -1,4 +1,6 @@
 import * as fs from 'fs'
+import * as path from 'path'
+import * as dotenv from 'dotenv'
 import type { Platform } from './platforms/types'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -170,6 +172,24 @@ function buildConfigAccounts(
   return map
 }
 
+// ── .env beside the config file ───────────────────────────────────────────────
+
+/**
+ * What the `.env` beside the config file defines, for `$VAR` references that the
+ * environment lacks. The sync daemon loads `.env` itself, but the one-shot platform
+ * scripts and the router do not, and every `$VAR` of the file is resolved when it
+ * loads: without this, `khipu sync zalo` would fail on a Slack variable. Only used
+ * for `$VAR` resolution; the no-file fallback still reads the environment alone.
+ * Parsed, never loaded into process.env; a value in the environment wins, as with dotenv.
+ */
+function dotEnvBeside(configPath: string): Record<string, string> {
+  try {
+    return dotenv.parse(fs.readFileSync(path.join(path.dirname(configPath), '.env'), 'utf8'))
+  } catch {
+    return {}
+  }
+}
+
 // ── loadRegistry ──────────────────────────────────────────────────────────────
 
 export function loadRegistry(
@@ -185,7 +205,7 @@ export function loadRegistry(
   }
 
   if (raw && Object.keys(raw).length > 0) {
-    accountMap = buildConfigAccounts(raw, env)
+    accountMap = buildConfigAccounts(raw, { ...dotEnvBeside(configPath), ...env })
   } else {
     accountMap = buildLegacyAccounts(env)
   }
