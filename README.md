@@ -251,30 +251,42 @@ The import recovers only history already synced to this Zalo PC install, not you
 The first run right after a Zalo PC update can take longer. The importer waits up to 3 minutes for Zalo PC's message store and prints a progress line while it waits. If the store is still not available after that, the import stops with a message that Zalo PC "may still be loading": nothing is imported, so re-run the command (re-running never adds a message twice). If re-runs keep failing the same way, the importer may need updating for your Zalo PC version.
 
 **Account linking**
-On the first run, the account is linked to the Zalo user logged in to Zalo PC, and the link is saved in `./.zalo_uids.json` (git-ignored). Later runs stop with "Nothing was imported" if Zalo PC is logged in as a different user, or if that Zalo user is already linked to another account. To pin the identity yourself, set `ZALO_UID` (in `.env`, or as a field on the zalo account in `khipu.config.json`); it takes precedence over the file. If the link file is reported corrupt, fix or delete it and re-run.
+On the first run, the account is linked to the Zalo user logged in to Zalo PC, and the link is saved in `./.zalo_uids.json` (git-ignored). Later runs stop with "Nothing was imported" if Zalo PC is logged in as a different user, or if that Zalo user is already linked to another account. To pin the identity yourself, set `ZALO_UID` (in `.env` when there is no `khipu.config.json`, otherwise as a field on the zalo account in it); it takes precedence over the file. If the link file is reported corrupt, fix or delete it and re-run.
 
 **Manual fallback: Export Data**
 For a single conversation that Zalo PC does not hold locally, Zalo PC's own Settings, Data, Export Data feature can save it to a file, one conversation at a time. KhipuChat does not read these exports; keep them as a personal backup.
 
 ## Multi-account configuration
 
-By default, KhipuChat reads credentials from environment variables. For multiple accounts on the same platform, create a `khipu.config.json` file in the project root:
+By default, KhipuChat reads credentials from environment variables. For multiple accounts on the same platform, or to choose which platforms the sync daemon runs, create a `khipu.config.json` file in the project root:
 
 ```json
 {
-  "accounts": {
-    "telegram": [
-      { "account": "personal", "TELEGRAM_API_ID": "...", "TELEGRAM_API_HASH": "...", "TELEGRAM_SESSION_STRING": "..." }
-    ],
-    "slack": [
-      { "account": "work", "userToken": "SLACK_USER_TOKEN_WORK" },
-      { "account": "personal", "userToken": "SLACK_USER_TOKEN_PERSONAL" }
-    ]
-  }
+  "telegram": [
+    {
+      "name": "default",
+      "TELEGRAM_API_ID": "$TELEGRAM_API_ID",
+      "TELEGRAM_API_HASH": "$TELEGRAM_API_HASH",
+      "TELEGRAM_SESSION_STRING": "$TELEGRAM_SESSION_STRING"
+    }
+  ],
+  "slack": [
+    { "name": "default", "SLACK_USER_TOKEN": "$SLACK_USER_TOKEN", "SLACK_COOKIE": "$SLACK_COOKIE" },
+    { "name": "personal", "SLACK_USER_TOKEN": "$SLACK_TOKEN_PERSONAL", "SLACK_COOKIE": "$SLACK_COOKIE_PERSONAL" }
+  ],
+  "zalo": [{ "name": "default" }]
 }
 ```
 
-When `khipu.config.json` is absent, the single-account env-var resolution is used as a fallback.
+- The top-level keys are platform names (`telegram`, `discord`, `slack`, `email`, `imessage`, `whatsapp`, `signal`, `facebook`, `zalo`), each with a list of accounts.
+- Each account needs a `name`, unique on its platform. Archived chats are stored per account name, and an install without this file uses `default`, so keep `default` for the account you already synced.
+- The other fields are the credentials, under the same names as in `.env` (see `.env.example`). A value starting with `$` is read from that variable in the environment, or else from the `.env` beside this file, which keeps secrets out of it. Name extra Slack accounts' variables `SLACK_TOKEN_<ACCOUNT>` and `SLACK_COOKIE_<ACCOUNT>`, as in `.env.example`. Every `$` value of the file is read whenever it is loaded, so one unset or empty variable makes `khipu sync` commands fail with `Missing env var "<NAME>"`, and the sync daemon does not start. The sync launch agent does not read `<NAME>_FILE` secret files: put the values it needs in `.env`.
+- iMessage, WhatsApp and Zalo need no credential field; `{ "name": "default" }` is enough. With this file, only its fields are used: if you set `WHATSAPP_SESSION`, `ZALO_SESSION` or `ZALO_UID` in `.env`, add them to the entry too (for example `"ZALO_SESSION": "$ZALO_SESSION"`), or the default session path is used and a QR login can start.
+- Once the file lists any account, the sync daemon only runs the platforms listed in it, even if other credentials are in `.env`. This is how to leave a platform out of background sync. Running `khipu sync <platform>` by hand for a platform left out uses a `default` account with no credential fields, so it works only for platforms that need none (iMessage, WhatsApp, Zalo, Signal with `SIGNAL_BACKEND=cli`) or that read `.env` themselves (Telegram).
+
+An account entry without its token is not skipped: for Slack, Discord, email, Facebook and Signal (Beeper backend), a missing `SLACK_USER_TOKEN`, `DISCORD_TOKEN`, `EMAIL_IMAP_*` or `BEEPER_ACCESS_TOKEN` field stops the whole sync daemon, not only that platform. List those fields for every such account.
+
+When `khipu.config.json` is absent or is an empty object (`{}`), the single-account env-var resolution is used as a fallback. A file whose platforms hold only empty lists, or only unknown keys, turns the fallback off too, so nothing is synced.
 
 **Platform notes:**
 
