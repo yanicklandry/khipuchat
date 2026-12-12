@@ -907,6 +907,11 @@ describe('initDb on a file archive', () => {
     expect(fs.existsSync(dbPath)).toBe(false)
   })
 
+  it('opens :memory: without reading DB_KEY_FILE', () => {
+    vi.stubEnv('DB_KEY_FILE', path.join(dir, 'no-such-key'))
+    expect(() => initDb(':memory:').close()).not.toThrow()
+  })
+
   it('uses a set DB_KEY and leaves DB_KEY_FILE to the caller that resolved it', () => {
     vi.stubEnv('DB_KEY', 'test-key')
     vi.stubEnv('DB_KEY_FILE', path.join(dir, 'no-such-key'))

@@ -22,6 +22,7 @@ const FORBIDDEN_DIRS = ['src/remote-mcp/', 'src/web/']
 /** The ingress entrypoint, and the shared config and data helpers (design: IngressContracts). */
 const MAY_READ_PROCESS_ENV = new Set([
   'src/ingress/server.ts',
+  'src/archive-key.ts',
   'src/db-path.ts',
   'src/deployment.ts',
   'src/secret-files.ts',
@@ -264,6 +265,7 @@ describe('ingress isolation: the current tree', () => {
         'src/ingress/modules.ts',
         'src/ingress/server.ts',
         'src/ingress/types.ts',
+        'src/archive-key.ts',
         'src/db.ts',
         'src/db-path.ts',
         'src/deployment.ts',
@@ -521,7 +523,8 @@ describe('ingress isolation: process environment', () => {
     const scan = scanIngress(
       writeTree({
         'src/ingress/modules.ts': EMPTY,
-        'src/ingress/server.ts': "import '../db-path'\nimport '../deployment'\nimport '../secret-files'\nimport '../db'\n",
+        'src/ingress/server.ts': "import '../archive-key'\nimport '../db-path'\nimport '../deployment'\nimport '../secret-files'\nimport '../db'\n",
+        'src/archive-key.ts': EMPTY,
         'src/db-path.ts': EMPTY,
         'src/deployment.ts': EMPTY,
         'src/secret-files.ts': EMPTY,
