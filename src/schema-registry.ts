@@ -19,6 +19,7 @@
 import type Database from 'better-sqlite3-multiple-ciphers'
 import { applyEventSchema } from './event-schema'
 import { applyPresenceSchema } from './presence/schema'
+import { applyTriageSchema } from './triage/schema'
 
 export interface SchemaModule {
   /** '<spec>[:<module>]', e.g. 'message-events', 'slack-all-workspaces:slack' */
@@ -30,6 +31,7 @@ export interface SchemaModule {
 export const SCHEMA_MODULES: readonly SchemaModule[] = [
   { name: 'message-events', apply: applyEventSchema },
   { name: 'presence-context', apply: applyPresenceSchema },
+  { name: 'triage-agent', apply: applyTriageSchema },
 ]
 
 /** Applies each module in order; a failure is rethrown naming the module. `modules` is for tests only. */
