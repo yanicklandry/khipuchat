@@ -243,7 +243,7 @@ vi.mock('@beeper/desktop-api', () => {
     messages: { search: vi.fn().mockReturnValue(makeAsyncIter([])) },
   }
 
-  const BeeperDesktop = vi.fn().mockReturnValue(mockBeeper)
+  const BeeperDesktop = vi.fn(function () { return mockBeeper })
   class APIConnectionError extends Error {}
   class AuthenticationError extends Error {}
 
