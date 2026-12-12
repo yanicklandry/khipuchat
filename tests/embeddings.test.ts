@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest'
 
 // Mock the heavy ONNX runtime — never download 90 MB in tests
 vi.mock('@huggingface/transformers', () => {
@@ -60,7 +60,7 @@ describe('embeddings', () => {
 })
 
 describe('embeddings — cache-miss download notice', () => {
-  let logSpy: ReturnType<typeof vi.spyOn>
+  let logSpy: MockInstance<typeof console.log>
 
   beforeEach(() => {
     _resetPipeline()
