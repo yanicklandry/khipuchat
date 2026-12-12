@@ -3,6 +3,12 @@ import type Database from 'better-sqlite3-multiple-ciphers'
 import type { MessageRow } from '../db'
 import type { ChatInfo } from './types'
 
+/** A stored message by its archive id, or null. */
+export function getMessage(database: Database.Database, id: number): MessageRow | null {
+  const row = database.prepare('SELECT * FROM messages WHERE id = ?').get(id) as MessageRow | undefined
+  return row ?? null
+}
+
 export function getChatInfo(database: Database.Database, chatId: number): ChatInfo | null {
   const row = database.prepare(
     'SELECT id, external_id, name, type, platform, account FROM chats WHERE id = ?',
