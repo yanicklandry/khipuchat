@@ -6,7 +6,7 @@ import type { EventOrigin } from '../../src/event-types'
 import type { Platform } from '../../src/platforms/types'
 import type { ActionCatalog, ActionDescriptor } from '../../src/triage/action-catalog'
 import { parseRules } from '../../src/triage/rules-parse'
-import type { TriageRuleSet } from '../../src/triage/types'
+import type { DecisionDraft, TriageRuleSet, TriageVerdict } from '../../src/triage/types'
 
 export const NOW_S = 1_800_000_000
 
@@ -121,4 +121,31 @@ export const EXPEDITION_RULES = {
 
 export function seedExpedition(): number {
   return seedChat({ platform: 'slack', account: 'work', externalId: 'C08EXP', name: '08-expedition', type: 'channel' })
+}
+
+/** A decision draft with sensible defaults (a not-important skipped event decision). */
+export type DraftOverrides = Omit<Partial<DecisionDraft>, 'verdict'> & { verdict?: Partial<TriageVerdict> }
+
+export function draft(over: DraftOverrides = {}): DecisionDraft {
+  const { verdict, ...rest } = over
+  return {
+    kind: 'event', event_id: 1, message_id: 1, replay_of: null, outcome: 'skipped', skip_reason: 'default',
+    rule_id: null, policy: 'skip', llm: null, llm_raw: null, failure: null, latency_ms: 3,
+    rules_version: 'abcdef012345', prompt_version: null, notes: [],
+    ...rest,
+    verdict: {
+      important: false, urgency: 'low', reason: 'Skipped by default policy', summary: '', suggested_action: null,
+      presence_snapshot: null, ...verdict,
+    },
+  }
+}
+
+/** An important rule decision draft for the given event and message. */
+export function importantDraft(eventId: number | null, messageId: number, over: DraftOverrides = {}): DecisionDraft {
+  const { verdict, ...rest } = over
+  return draft({
+    event_id: eventId, message_id: messageId, outcome: 'rule', skip_reason: null, rule_id: 'r1', policy: 'always-notify',
+    ...rest,
+    verdict: { important: true, urgency: 'high', reason: 'Rule r1 always notifies', summary: 'Sam: hi', ...verdict },
+  })
 }
