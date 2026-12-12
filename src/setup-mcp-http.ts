@@ -13,8 +13,9 @@ import { rotateIfNeeded } from './sync-agent/log-files'
 import { buildPathEnv, escapeXml } from './sync-agent/plist'
 import { writeFileAtomic } from './setup-sync'
 import { TOOL_DEFINITIONS } from './tool-registry'
+import { MCP_HTTP_AGENT_LABEL, resolveMcpHttpAgentPaths, type McpHttpAgentPaths } from './remote-mcp/agent-paths'
 
-export const MCP_HTTP_AGENT_LABEL = 'com.khipuchat.mcp-http'
+export { MCP_HTTP_AGENT_LABEL, resolveMcpHttpAgentPaths, type McpHttpAgentPaths }
 
 /** launchd rejects a definition that is group or world writable. */
 const PLIST_MODE = 0o644
@@ -43,36 +44,6 @@ export const MCP_HTTP_AGENT_LIMITS: McpHttpAgentLimits = {
   readyTimeoutMs: 45_000,
   readyPollIntervalMs: 500,
   stableCheckDelayMs: 3_000,
-}
-
-export interface McpHttpAgentPaths {
-  readonly projectRoot: string
-  readonly nodePath: string
-  readonly khipuBin: string
-  readonly tsxPackageDir: string
-  readonly envFile: string
-  readonly plistPath: string
-  readonly logPath: string
-  readonly rotatedLogPath: string
-}
-
-export function resolveMcpHttpAgentPaths(input: {
-  readonly projectRoot: string
-  readonly homeDir: string
-  readonly nodePath: string
-}): McpHttpAgentPaths {
-  const { projectRoot, homeDir, nodePath } = input
-  const logPath = path.join(homeDir, 'Library', 'Logs', 'khipuchat-mcp-http.log')
-  return {
-    projectRoot,
-    nodePath,
-    khipuBin: path.join(projectRoot, 'bin', 'khipu'),
-    tsxPackageDir: path.join(projectRoot, 'node_modules', 'tsx'),
-    envFile: path.join(projectRoot, '.env'),
-    plistPath: path.join(homeDir, 'Library', 'LaunchAgents', `${MCP_HTTP_AGENT_LABEL}.plist`),
-    logPath,
-    rotatedLogPath: `${logPath}.1`,
-  }
 }
 
 function xmlString(value: string): string {
