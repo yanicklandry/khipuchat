@@ -15,7 +15,8 @@ function settingsRead(): string[] {
   const seen = new Set<string>()
   const record = (base: LlmEnv): LlmEnv => new Proxy({ ...base }, {
     get(target, key) {
-      if (typeof key === 'string') seen.add(key)
+      if (typeof key !== 'string') return undefined
+      seen.add(key)
       return target[key]
     },
   })

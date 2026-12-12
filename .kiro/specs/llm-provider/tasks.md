@@ -125,7 +125,7 @@
   - _Boundary: Docs_
 
 - [ ] 5. Validation
-- [ ] 5.1 Run end-to-end scenarios and the full regression suite
+- [x] 5.1 Run end-to-end scenarios and the full regression suite
   - All scenarios build the client through the factory from an environment pointing at a Muse-shaped endpoint, with injected fake fetch, injected no-op sleep, injected fake Ollama port, and an in-memory sink
   - Scenario A (opt-in on): a structured call whose endpoint first returns invalid JSON then a valid verdict-shaped object yields the typed value, two attempts, and exactly two content-free log lines (attempt 1 and 2)
   - Scenario B (opt-in and fallback on): the endpoint returns 503 three times; exactly three fetch calls are made, exactly one cloud log line with the server category is written, and the result is served by the fake Ollama port with no further log line (local destination)
@@ -139,3 +139,8 @@
   - Records whether usage fields are populated under the assumed names and whether the output-token limit field is accepted, and fails with a clear message otherwise
   - Covers acceptance criteria 2.6 and 3.1 against the real provider; deferrable because unit and integration tests already guarantee behavior against the documented contract
   - _Requirements: 2.6, 3.1_
+  - Status: test written as `tests/llm-live-smoke.test.ts`, skipped unless `KHIPU_LLM_LIVE_TEST=1` and a real key are set; the live run is an owner gate (keys, region availability), so the box stays open until the owner runs it
+
+## Implementation Notes
+- `khipu ask --help` is answered by the router (`src/khipu.ts` SUBCOMMAND_USAGE), not by `ask.ts`; the usage text lives in `src/ask-usage.ts` so both share it without the router loading LLM or DB code.
+- Ollama host values follow the ollama client's own normalization (no scheme => http with port 11434, `:port` => loopback) before destination classification, so existing `OLLAMA_HOST=localhost` setups stay local.
