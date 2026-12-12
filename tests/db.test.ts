@@ -348,8 +348,35 @@ describe('searchMessages', () => {
     it('requires every word without requiring their input order', () => {
       expect(searchMessages('world hello').map(r => r.text)).toEqual(['hello world'])
       expect(searchMessages('hello goodbye')).toEqual([])
-      expect(searchMessages('hello OR goodbye')).toEqual([])
     })
+
+    it('keeps AND, OR and NOT as operators between search terms', () => {
+      expect(searchMessages('hello OR goodbye').map(r => r.text).sort()).toEqual(['goodbye', 'hello there', 'hello world'])
+      expect(searchMessages('hello AND there').map(r => r.text)).toEqual(['hello there'])
+      expect(searchMessages('hello NOT there').map(r => r.text)).toEqual(['hello world'])
+      expect(searchMessages('co-founder OR x-ray').map(r => r.text)).toEqual(['my co-founder said hi', 'x-ray done'])
+      // Lowercase is an ordinary word, as in FTS5.
+      expect(searchMessages('hello or goodbye')).toEqual([])
+    })
+
+    it('keeps a balanced quoted phrase as one phrase', () => {
+      expect(searchMessages('"hello world"').map(r => r.text)).toEqual(['hello world'])
+      expect(searchMessages('"world hello"')).toEqual([])
+      expect(searchMessages('"hello wor"*').map(r => r.text)).toEqual(['hello world'])
+      expect(searchMessages('"co-founder said"').map(r => r.text)).toEqual(['my co-founder said hi'])
+    })
+
+    it.each(['hello\0world', 'hel\0', '"hello\0world"', '\0', 'OR\0hello'])(
+      'does not throw on a NUL character in %j', query => {
+        expect(() => searchMessages(query)).not.toThrow()
+      }
+    )
+
+    it.each(['OR', 'AND hello', 'hello NOT', 'hello OR OR there', 'NOT NOT', '"" OR hello', 'a:b OR', '"hello" NEAR "x"'])(
+      'never builds an invalid FTS5 query from operators in %j', query => {
+        expect(() => searchMessages(query)).not.toThrow()
+      }
+    )
 
     it('ignores punctuation-only parts alongside searchable text', () => {
       expect(searchMessages('*** hello ()').map(r => r.text)).toEqual(['hello world', 'hello there'])
