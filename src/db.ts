@@ -297,9 +297,48 @@ export function getMessages(chatId: number, limit: number, beforeTimestamp?: num
   `).all(chatId, limit) as MessageRow[]
 }
 
+type FtsPart = { readonly kind: 'term' | 'operator', readonly text: string }
+
+const FTS_OPERATORS = new Set(['AND', 'OR', 'NOT'])
+const SEARCHABLE = /[\p{L}\p{N}]/u
+/** A "..." phrase that opens and closes on word edges, with an optional prefix `*`; or a bare word. */
+const QUERY_PART = /(?<=^|\s)"([^"]*)"(\*?)(?=\s|$)|\S+/g
+
+const quoted = (text: string): string => `"${text.replace(/"/g, '""')}"`
+
+/**
+ * Turns user input into an FTS5 query that cannot be a syntax error. Every word becomes a
+ * quoted phrase (all required, in any order) and keeps a trailing `*` as a prefix search; a
+ * balanced "..." stays one phrase; an uppercase AND, OR or NOT is an operator only with a
+ * search term on both sides, and a plain word otherwise. Parts with no letter or digit are
+ * dropped. NUL counts as whitespace: FTS5 would stop reading the query there. Returns '' when
+ * nothing searchable is left.
+ */
+export function toFtsQuery(query: string): string {
+  const parts: FtsPart[] = []
+  for (const match of query.replace(/\0/g, ' ').matchAll(QUERY_PART)) {
+    const [whole, phrase, prefix] = match
+    if (phrase !== undefined) {
+      if (SEARCHABLE.test(phrase)) parts.push({ kind: 'term', text: `"${phrase}"${prefix}` })
+      continue
+    }
+    if (FTS_OPERATORS.has(whole)) { parts.push({ kind: 'operator', text: whole }); continue }
+    const text = whole.replace(/\*+$/, '')
+    if (SEARCHABLE.test(text)) parts.push({ kind: 'term', text: `${quoted(text)}${whole.endsWith('*') ? '*' : ''}` })
+  }
+  return parts.map((part, i) => {
+    if (part.kind === 'term') return part.text
+    const between = parts[i - 1]?.kind === 'term' && parts[i + 1]?.kind === 'term'
+    return between ? part.text : quoted(part.text)
+  }).join(' ')
+}
+
 export function searchMessages(query: string, filters?: DbSearchFilters): SearchResult[] {
+  const ftsQuery = toFtsQuery(query)
+  if (!ftsQuery) return []
+
   const { chatId, platform, account, since, until, type, limit = 100 } = filters ?? {}
-  const args: unknown[] = [query]
+  const args: unknown[] = [ftsQuery]
   let extra = ''
   if (chatId !== undefined) { extra += ' AND m.chat_id = ?'; args.push(chatId) }
   if (platform !== undefined) { extra += ' AND m.platform = ?'; args.push(platform) }
