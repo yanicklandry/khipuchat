@@ -108,7 +108,7 @@
   - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 4.5, 4.6, 4.8, 5.4, 7.5_
 
 - [ ] 4. Integration: `khipu ask`, configuration example, documentation
-- [ ] 4.1 Move `khipu ask` onto the neutral client and migrate its tests
+- [x] 4.1 Move `khipu ask` onto the neutral client and migrate its tests
   - Replace Ollama-specific config, tool mapping, and error classification in the ask module with the neutral tool mapping (identical to the shared registry), the factory, and the categorized error messages; tag calls with the ask purpose
   - Keep the system prompt, 8-iteration cap, 8000-character tool-result bound, dispatch-error feedback, and iteration-limit text unchanged
   - Print usage listing every LLM setting for an empty question or `--help`; on failure print the categorized message to standard error and exit 1; update the `ask` help summary in the command router
