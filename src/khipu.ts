@@ -4,6 +4,7 @@ import * as path from 'path'
 import * as dotenv from 'dotenv'
 import { PLATFORMS } from './sync-all'
 import { loadRegistry } from './account-registry'
+import { ASK_USAGE } from './ask-usage'
 import { DeploymentConfigError } from './deployment'
 import { hostRefusal } from './platform-capabilities'
 import { formatSecretFileError, isSecretName, resolveSecretFiles } from './secret-files'
@@ -86,7 +87,7 @@ Operational commands:
   import zalo-history        Import DM history from the Zalo PC desktop app (macOS)
 
 Query commands:
-  ask "<question>" Ask a local Ollama model about your archive (use --help for options)
+  ask "<question>" Ask an LLM (local Ollama by default) about your archive (use --help for options)
   search <query>   Keyword search (use --help for options)
   list chats       List all chats (use --help for options)
   list messages    List archive messages (use --help for options)
@@ -142,17 +143,7 @@ Targets:
 
 Run "khipu import zalo-history --help" for its options.`.trim(),
 
-  ask: `Usage: khipu ask "<question>"
-
-Ask a natural-language question about your archive using a local Ollama model.
-All inference runs locally; no message data leaves your machine.
-
-Environment:
-  OLLAMA_HOST   Ollama endpoint (default http://127.0.0.1:11434)
-  OLLAMA_MODEL  Model name (default qwen2.5)
-
-Example:
-  khipu ask "when did Tony last message me about the invoice?"`.trim(),
+  ask: ASK_USAGE,
 
   search: `Usage: khipu search <query> [options]
 

@@ -1,41 +1,34 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import type { Message, Tool } from 'ollama'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { initDb, upsertChat, insertMessage } from '../src/db'
 import { TOOL_DEFINITIONS, dispatchTool } from '../src/tool-registry'
-import {
-  resolveOllamaConfig,
-  toOllamaTools,
-  runAskLoop,
-  classifyOllamaError,
-  type AskClient,
-  type AskChatResult,
-} from '../src/ask'
+import { toLlmTools, runAskLoop, main, ASK_USAGE, type AskClient } from '../src/ask'
+import { LlmError } from '../src/llm-errors'
+import type { LlmChatRequest, LlmClient, LlmResponse, LlmToolCall } from '../src/llm-types'
+import { CLOUD_INFO, LOCAL_INFO, textResponse, toolCallResponse } from './fixtures/fake-llm-transport'
 
-// ── Mock Ollama client ────────────────────────────────────────────────────────
-
-interface ChatCall { model: string; messages: Message[]; tools: Tool[] }
+// ── Mock neutral client ───────────────────────────────────────────────────────
 
 class MockClient implements AskClient {
-  public calls: ChatCall[] = []
+  public calls: LlmChatRequest[] = []
   private index = 0
   /** If loopForever is set, always returns that tool-call response. */
-  constructor(private responses: AskChatResult[], private loopForever?: AskChatResult) {}
-  async chat(request: { model: string; messages: Message[]; tools: Tool[] }): Promise<AskChatResult> {
-    this.calls.push({ model: request.model, messages: request.messages.map((m) => ({ ...m })), tools: request.tools })
+  constructor(private responses: Array<LlmResponse | Error>, private loopForever?: LlmResponse) {}
+  async chat(request: LlmChatRequest): Promise<LlmResponse> {
+    this.calls.push(structuredClone(request))
     if (this.loopForever) return this.loopForever
     const res = this.responses[this.index]
     this.index += 1
+    if (res instanceof Error) throw res
     return res
   }
 }
 
-function toolCall(name: string, args: Record<string, unknown>): AskChatResult {
-  return { message: { role: 'assistant', content: '', tool_calls: [{ function: { name, arguments: args } }] } }
+function toolCall(name: string, args: Record<string, unknown>, id = 'call_0'): LlmResponse {
+  const call: LlmToolCall = { id, name, arguments: args }
+  return toolCallResponse([call])
 }
 
-function finalAnswer(content: string): AskChatResult {
-  return { message: { role: 'assistant', content } }
-}
+const finalAnswer = (content: string): LlmResponse => textResponse(content)
 
 function seedDb(): void {
   initDb(':memory:')
@@ -43,40 +36,17 @@ function seedDb(): void {
   insertMessage({ external_id: 'm1', chat_id: chat, sender_id: '1', sender_name: 'Alice', text: 'hi', type: 'text', timestamp: 1700000000, is_sender: 0, reply_to_external_id: null, platform: 'telegram' })
 }
 
-// ── resolveOllamaConfig ───────────────────────────────────────────────────────
+// ── toLlmTools ────────────────────────────────────────────────────────────────
 
-describe('resolveOllamaConfig', () => {
-  const saved = { host: process.env['OLLAMA_HOST'], model: process.env['OLLAMA_MODEL'] }
-  afterEach(() => {
-    if (saved.host === undefined) delete process.env['OLLAMA_HOST']; else process.env['OLLAMA_HOST'] = saved.host
-    if (saved.model === undefined) delete process.env['OLLAMA_MODEL']; else process.env['OLLAMA_MODEL'] = saved.model
-  })
-
-  it('returns documented defaults when env is unset', () => {
-    delete process.env['OLLAMA_HOST']
-    delete process.env['OLLAMA_MODEL']
-    expect(resolveOllamaConfig()).toEqual({ host: 'http://127.0.0.1:11434', model: 'qwen2.5' })
-  })
-
-  it('returns overrides when env is set', () => {
-    process.env['OLLAMA_HOST'] = 'http://ollama.local:9999'
-    process.env['OLLAMA_MODEL'] = 'llama3.1'
-    expect(resolveOllamaConfig()).toEqual({ host: 'http://ollama.local:9999', model: 'llama3.1' })
-  })
-})
-
-// ── toOllamaTools ─────────────────────────────────────────────────────────────
-
-describe('toOllamaTools', () => {
-  it('maps every registry definition to a function tool preserving names and schemas', () => {
-    const tools = toOllamaTools()
+describe('toLlmTools', () => {
+  it('maps every registry definition 1:1 preserving names, descriptions, and schemas (Req 8.5)', () => {
+    const tools = toLlmTools()
     expect(tools).toHaveLength(TOOL_DEFINITIONS.length)
     tools.forEach((tool, i) => {
       const def = TOOL_DEFINITIONS[i]
-      expect(tool.type).toBe('function')
-      expect(tool.function.name).toBe(def.name)
-      expect(tool.function.description).toBe(def.description)
-      expect(tool.function.parameters).toBe(def.inputSchema)
+      expect(tool.name).toBe(def.name)
+      expect(tool.description).toBe(def.description)
+      expect(tool.parameters).toBe(def.inputSchema)
     })
   })
 })
@@ -92,64 +62,135 @@ describe('dispatchTool unknown tool', () => {
 
 // ── runAskLoop ────────────────────────────────────────────────────────────────
 
-describe('runAskLoop', () => {
+describe('runAskLoop (Req 8.1)', () => {
   beforeEach(() => seedDb())
 
   it('dispatches one tool call, appends a tool message, and returns the final content', async () => {
-    const mock = new MockClient([toolCall('list_chats', {}), finalAnswer('Here is your answer.')])
-    const result = await runAskLoop(mock, 'qwen2.5', 'who did I talk to?')
+    const mock = new MockClient([toolCall('list_chats', {}, 'call_xyz'), finalAnswer('Here is your answer.')])
+    const result = await runAskLoop(mock, 'who did I talk to?')
     expect(result).toBe('Here is your answer.')
     expect(mock.calls).toHaveLength(2)
-    // The second chat call must have received a tool-role message with the dispatched result.
-    const secondCallMessages = mock.calls[1].messages
-    const toolMsg = secondCallMessages.find((m) => m.role === 'tool')
-    expect(toolMsg).toBeDefined()
-    expect(toolMsg!.tool_name).toBe('list_chats')
+    expect(mock.calls[0].purpose).toBe('ask')
+    expect(mock.calls[0].tools).toEqual(toLlmTools())
+    expect(mock.calls[0].messages[0].role).toBe('system')
+    expect(mock.calls[0].messages[1]).toEqual({ role: 'user', content: 'who did I talk to?' })
+    // The second chat call must replay the assistant turn and carry a tool result keyed by call id.
+    const second = mock.calls[1].messages
+    expect(second[2]).toEqual({ role: 'assistant', content: '', toolCalls: [{ id: 'call_xyz', name: 'list_chats', arguments: {} }] })
+    const toolMsg = second.find((m) => m.role === 'tool')
+    expect(toolMsg).toMatchObject({ role: 'tool', toolCallId: 'call_xyz', toolName: 'list_chats' })
     expect(toolMsg!.content).toContain('Alice')
   })
 
   it('stops at the iteration cap when the model loops forever and returns a best-available answer', async () => {
     const mock = new MockClient([], toolCall('list_chats', {}))
-    const result = await runAskLoop(mock, 'qwen2.5', 'loop please')
-    expect(typeof result).toBe('string')
+    const result = await runAskLoop(mock, 'loop please')
     expect(result).toMatch(/no final answer/i)
-    // Bounded: capped, not infinite.
-    expect(mock.calls.length).toBeGreaterThan(1)
-    expect(mock.calls.length).toBeLessThanOrEqual(8)
+    expect(mock.calls).toHaveLength(8)
   })
 
   it('serializes a dispatch failure back to the model and continues the loop', async () => {
     const mock = new MockClient([toolCall('nonexistent_tool', {}), finalAnswer('Recovered.')])
-    const result = await runAskLoop(mock, 'qwen2.5', 'trigger a bad tool')
+    const result = await runAskLoop(mock, 'trigger a bad tool')
     expect(result).toBe('Recovered.')
     const toolMsg = mock.calls[1].messages.find((m) => m.role === 'tool')
-    expect(toolMsg).toBeDefined()
     expect(toolMsg!.content).toContain('Unknown tool: nonexistent_tool')
+  })
+
+  it('bounds each tool result to 8000 characters', async () => {
+    for (let i = 0; i < 300; i++) {
+      insertMessage({ external_id: `big${i}`, chat_id: 1, sender_id: '1', sender_name: 'Alice', text: 'x'.repeat(100), type: 'text', timestamp: 1700000001 + i, is_sender: 0, reply_to_external_id: null, platform: 'telegram' })
+    }
+    const mock = new MockClient([toolCall('list_messages', { chat_id: 1, limit: 300 }), finalAnswer('ok')])
+    await runAskLoop(mock, 'everything')
+    const toolMsg = mock.calls[1].messages.find((m) => m.role === 'tool')
+    expect(toolMsg!.content).toMatch(/…\[truncated \d+ chars\]$/)
+    expect(toolMsg!.content.length).toBeLessThan(8100)
   })
 
   it('returns immediately when the first response has no tool calls', async () => {
     const mock = new MockClient([finalAnswer('Direct answer.')])
-    const result = await runAskLoop(mock, 'qwen2.5', 'simple')
+    const result = await runAskLoop(mock, 'simple')
     expect(result).toBe('Direct answer.')
     expect(mock.calls).toHaveLength(1)
   })
 })
 
-// ── classifyOllamaError ───────────────────────────────────────────────────────
+// ── main ──────────────────────────────────────────────────────────────────────
 
-describe('classifyOllamaError', () => {
-  const host = 'http://127.0.0.1:11434'
-  const model = 'qwen2.5'
+describe('main (Req 8.2 to 8.4)', () => {
+  const saved = process.env['KHIPU_DB_PATH']
+  let out: string[]
+  let err: string[]
 
-  it('maps a connection failure to an Ollama + host message', () => {
-    const msg = classifyOllamaError(new Error('fetch failed: ECONNREFUSED 127.0.0.1:11434'), host, model)
-    expect(msg).toContain('Ollama')
-    expect(msg).toContain(host)
+  beforeEach(() => {
+    process.env['KHIPU_DB_PATH'] = ':memory:'
+    out = []
+    err = []
+    vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => { out.push(String(chunk)); return true })
+    vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => { err.push(String(chunk)); return true })
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    if (saved === undefined) delete process.env['KHIPU_DB_PATH']; else process.env['KHIPU_DB_PATH'] = saved
   })
 
-  it('maps a missing-model error to a model + pull message', () => {
-    const msg = classifyOllamaError(new Error('model "qwen2.5" not found, try pulling it first'), host, model)
-    expect(msg).toContain(model)
-    expect(msg.toLowerCase()).toContain('pull')
+  function fakeClient(responses: Array<LlmResponse | Error>, info = CLOUD_INFO): LlmClient & { mock: MockClient } {
+    const mock = new MockClient(responses)
+    return { info, mock, chat: (r) => mock.chat(r), chatStructured: () => Promise.reject(new Error('unused')) }
+  }
+
+  it.each([[[]], [['']], [['--help']]])('prints usage listing every LLM setting for %j', async (argv) => {
+    expect(await main(argv)).toBe(0)
+    const text = out.join('')
+    expect(text).toBe(`${ASK_USAGE}\n`)
+    for (const name of ['KHIPU_LLM_PROVIDER', 'KHIPU_LLM_BASE_URL', 'KHIPU_LLM_MODEL', 'KHIPU_LLM_API_KEY', 'KHIPU_LLM_ALLOW_CLOUD',
+      'KHIPU_LLM_FALLBACK', 'KHIPU_LLM_CALL_LOG', 'KHIPU_LLM_LOG_CONTENT', 'KHIPU_LLM_TIMEOUT_MS', 'KHIPU_LLM_LOCAL_HOSTS']) {
+      expect(text).toContain(name)
+    }
+  })
+
+  it('answers through the configured provider', async () => {
+    const client = fakeClient([finalAnswer('From Muse.')])
+    expect(await main(['what is new?'], { createClient: () => client })).toBe(0)
+    expect(out.join('')).toBe('From Muse.\n')
+    expect(client.mock.calls[0].messages[1]).toEqual({ role: 'user', content: 'what is new?' })
+  })
+
+  it('prints the categorized message and exits 1 on a provider failure', async () => {
+    const client = fakeClient([new LlmError('cloud_not_allowed', 'blocked')])
+    expect(await main(['q'], { createClient: () => client })).toBe(1)
+    const text = err.join('')
+    expect(text).toContain('api.meta.ai')
+    expect(text).toContain('muse-spark-1.3')
+    expect(text).toContain('KHIPU_LLM_ALLOW_CLOUD=1')
+    expect(out).toEqual([])
+  })
+
+  it('prints configuration problems and exits 1 when the client cannot be built', async () => {
+    const failing = (): LlmClient => { throw new LlmError('config', 'invalid', { problems: ['KHIPU_LLM_MODEL: required for the openai-compatible provider'] }) }
+    expect(await main(['q'], { createClient: failing })).toBe(1)
+    expect(err.join('')).toContain('KHIPU_LLM_MODEL: required')
+  })
+
+  it('builds the client from the environment by default (config error path, no network)', async () => {
+    const saved = { p: process.env['KHIPU_LLM_PROVIDER'], u: process.env['KHIPU_LLM_BASE_URL'], m: process.env['KHIPU_LLM_MODEL'] }
+    process.env['KHIPU_LLM_PROVIDER'] = 'openai-compatible'
+    delete process.env['KHIPU_LLM_BASE_URL']
+    delete process.env['KHIPU_LLM_MODEL']
+    try {
+      expect(await main(['q'])).toBe(1)
+      expect(err.join('')).toContain('KHIPU_LLM_BASE_URL: required')
+    } finally {
+      for (const [k, v] of [['KHIPU_LLM_PROVIDER', saved.p], ['KHIPU_LLM_BASE_URL', saved.u], ['KHIPU_LLM_MODEL', saved.m]] as const) {
+        if (v === undefined) delete process.env[k]; else process.env[k] = v
+      }
+    }
+  })
+
+  it('reports an unreachable local Ollama with the ollama serve hint', async () => {
+    const client = fakeClient([new LlmError('unreachable', 'could not reach Ollama')], LOCAL_INFO)
+    expect(await main(['q'], { createClient: () => client })).toBe(1)
+    expect(err.join('')).toContain('ollama serve')
   })
 })

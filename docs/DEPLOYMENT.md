@@ -748,9 +748,9 @@ docker compose exec ollama ollama pull qwen2.5
 docker compose exec sync khipu ask "who did I talk to last week?"
 ```
 
-`khipu ask` uses `OLLAMA_HOST` and `OLLAMA_MODEL` (default `qwen2.5`). The model needs memory and disk space on top of what khipuchat uses.
+`khipu ask` uses `OLLAMA_HOST` and `OLLAMA_MODEL` (default `qwen2.5`) unless `KHIPU_LLM_BASE_URL` and `KHIPU_LLM_MODEL` are set. The model needs memory and disk space on top of what khipuchat uses.
 
-`KHIPU_LLM_LOCAL_HOSTS` belongs to the llm-provider feature, which is **not part of this version**: setting it has no effect yet. With that feature, an endpoint whose hostname is neither a loopback address nor listed there counts as a cloud provider, which is refused unless cloud use is allowed. Listing `ollama` makes the service count as local, so that local-only routing works while cloud providers stay disallowed. Do not set `KHIPU_LLM_ALLOW_CLOUD` for this. The list takes hostnames only (no scheme, port, or IP address), and by listing a name you assert that it is a private destination under your control.
+`KHIPU_LLM_LOCAL_HOSTS` belongs to the llm-provider feature (see the README section "LLM provider and cloud opt-in"). An endpoint whose hostname is neither a loopback address nor listed there counts as a cloud provider, which is refused unless cloud use is allowed. Listing `ollama` makes the service count as local, so that local-only routing works while cloud providers stay disallowed. Do not set `KHIPU_LLM_ALLOW_CLOUD` for this. The list takes hostnames only (no scheme, port, or IP address), and by listing a name you assert that it is a private destination under your control.
 
 ## Data files
 
