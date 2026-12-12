@@ -9,7 +9,6 @@
   ],
   "in-progress": [
     "zalo-history-probe-window",
-    "khipu-doctor",
     "message-events",
     "slack-all-workspaces",
     "presence-context"
@@ -46,7 +45,8 @@
     "zalo-uid-chat-names",
     "remote-mcp-followups",
     "cloud-deployment",
-    "llm-provider"
+    "llm-provider",
+    "khipu-doctor"
   ],
   "failed": [
     "setup-sync-stale-path"

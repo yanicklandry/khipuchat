@@ -30,7 +30,7 @@ const LOCAL_ONLY_PLATFORMS: ReadonlySet<Platform> = new Set([
 ])
 
 /** Env vars each platform reads from in a legacy (no config file) install. */
-const LEGACY_ENV_VARS: Partial<Record<Platform, readonly string[]>> = {
+export const LEGACY_ENV_VARS: Partial<Record<Platform, readonly string[]>> = {
   telegram: ['TELEGRAM_API_ID', 'TELEGRAM_API_HASH', 'TELEGRAM_PHONE_NUMBER'],
   discord: ['DISCORD_TOKEN'],
   slack: ['SLACK_USER_TOKEN', 'SLACK_COOKIE'],
