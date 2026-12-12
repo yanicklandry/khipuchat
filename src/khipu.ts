@@ -47,6 +47,7 @@ const OPERATIONAL_SCRIPTS: Record<string, string> = {
   'index':        'index-embeddings.ts',
   'ingress':      'ingress/server.ts',
   'backup':       'backup.ts',
+  'presence':     'presence/cli.ts',
   'doctor':       'doctor.ts',
 }
 
@@ -88,6 +89,8 @@ Operational commands:
   backup [--out <path>]      Write a verified snapshot of the archive
   doctor [--stale-hours <n>] Check the sync agent, freshness, errors and setup (read-only)
   import zalo-history        Import DM history from the Zalo PC desktop app (macOS)
+  presence [status|report|install-agent|uninstall-agent|forget]
+                             Phone and laptop location: together or apart, place, local time
 
 Query commands:
   ask "<question>" Ask an LLM (local Ollama by default) about your archive (use --help for options)
@@ -132,6 +135,24 @@ See docs/REMOTE-MCP.md for publishing the endpoint through a tunnel.`.trim(),
 
 Start the HTTP ingress server (default 127.0.0.1:3334). Needs INGRESS_TOKEN (32+
 characters). Optional: INGRESS_HOST, INGRESS_PORT.`.trim(),
+
+  presence: `Usage: khipu presence [status] [--json] [--precise]
+       khipu presence report [--corelocation <path>]
+       khipu presence install-agent
+       khipu presence uninstall-agent
+       khipu presence forget [--yes]
+
+  status            Where the phone and laptop are: together or apart, place, local time,
+                    and how fresh each device's last fix is (the default). Coarse by default.
+    --json          Print the same structure the get_presence tool returns
+    --precise       Include coordinates and accuracy (operator output only)
+  report            Send one laptop location fix to the server (macOS, needs CoreLocationCLI,
+                    KHIPU_PRESENCE_URL and KHIPU_PRESENCE_TOKEN)
+  install-agent     Install the macOS agent that reports the laptop every 5 minutes and on wake
+  uninstall-agent   Stop and remove that agent
+  forget            Delete every stored location fix (asks first; --yes to skip the question)
+
+See docs/PRESENCE.md.`.trim(),
 
   backup: `Usage: khipu backup [--out <path>]
 
