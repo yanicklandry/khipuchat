@@ -202,8 +202,10 @@ interface FreshnessInput {
   readonly now: Date
   readonly staleMs: number
   readonly hostRefusal: (platform: Platform) => string | null
+  readonly logStatus: (subject: string) => AccountStatus | undefined
 }
 ```
+- The watch daemon does not write `sync_state` (only one-shot syncs and Telegram do), so a stale recorded sync is not held against an account whose latest Sync log result succeeded; the message says so. The newest-message rule still applies.
 - Per account: `recordedSyncAt` and `newestMessageAt` (5.1); both null: warn never synced (5.4); either older than `staleMs`: warn naming which and the age in hours (5.2, 5.3); else ok (5.5). Host refusal first: info (5.9).
 - `listConfiguredAccounts(cwd, env)`: from the raw `khipu.config.json` names when the file exists (so a missing variable does not hide the accounts), else `loadRegistry` legacy accounts over `PLATFORMS`.
 - `openArchive(dbPath, key)`: missing file: error no archive (5.8); `ArchiveReadError`: error with its fixed message (5.7).
