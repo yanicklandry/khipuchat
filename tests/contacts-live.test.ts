@@ -31,7 +31,9 @@ describe('buildContactMap (live Swift path)', () => {
 
 // ── Swift script output format ────────────────────────────────────────────────
 
-describe('Swift contacts script', () => {
+// The Contacts framework exists only on macOS: on Linux (CI) `swift` may be installed, but
+// these scripts cannot import it, and compiling them only burns seconds per test.
+describe.skipIf(process.platform !== 'darwin')('Swift contacts script (macOS)', () => {
   it('swift binary is available', () => {
     expect(swiftAvailable()).toBe(true)
   })
