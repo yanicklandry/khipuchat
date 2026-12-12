@@ -6,6 +6,7 @@ import { loadIngressConfig } from '../src/ingress/config'
 import { parseRemoteMcpConfig } from '../src/remote-mcp/config'
 import { SECRET_NAMES, SECRET_NAME_PATTERNS } from '../src/secret-files'
 import { resolveWebBind } from '../src/web/bind'
+import { resolvePresenceConfig, resolveReporterConfig } from '../src/presence/config'
 
 // Keeps the environment template, compose file, Dockerfile, and build context
 // exclusions consistent. Static checks only: no Docker, no real .env, and no YAML
@@ -235,6 +236,11 @@ const webSettings = settingsReadBy({ WEB_HOST: '0.0.0.0', WEB_USER: 'u', WEB_PAS
 const remoteMcpSettings = settingsReadBy({ MCP_TOKEN_TEST: longToken }, (env) => parseRemoteMcpConfig(env, []))
   .filter((name) => name !== 'MCP_TOKEN_TEST')
 
+const presenceSettings = [
+  ...settingsReadBy({}, resolvePresenceConfig),
+  ...settingsReadBy({ KHIPU_PRESENCE_URL: 'https://h', KHIPU_PRESENCE_TOKEN: 't' }, resolveReporterConfig),
+]
+
 const signalSettings = [
   'src/account-registry.ts',
   ...fs.readdirSync(path.join(ROOT, 'src/platforms/signal')).map((f) => `src/platforms/signal/${f}`),
@@ -254,6 +260,7 @@ const REQUIRED_SETTINGS = [
     ...webSettings,
     ...remoteMcpSettings,
     ...signalSettings,
+    ...presenceSettings,
     'KHIPU_DB_PATH',
     'KHIPU_DEPLOYMENT',
     'KHIPU_OCR_CACHE_DIR',
@@ -267,6 +274,7 @@ const DEFAULTED_SETTINGS = [
   ...new Set([
     ...dockerfileEnvNames(DOCKERFILE),
     ...signalSettings,
+    ...presenceSettings,
     'KHIPU_DB_PATH',
     'KHIPU_DEPLOYMENT',
     'KHIPU_OCR_CACHE_DIR',

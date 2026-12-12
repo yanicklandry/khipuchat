@@ -143,8 +143,8 @@ async function refused(run: Ingress): Promise<string[]> {
 const linesWith = (text: string, needle: string) => text.split('\n').filter((line) => line.includes(needle))
 
 describe('module registration list', () => {
-  it('is empty until a feature registers a module (9.1, 9.6)', () => {
-    expect(INGRESS_MODULES).toEqual([])
+  it('lists exactly the registered feature modules (9.1, 9.6)', () => {
+    expect(INGRESS_MODULES.map((m) => m.id)).toEqual(['presence'])
   })
 })
 
@@ -154,7 +154,7 @@ describe('ingress process lifecycle', () => {
     await waitUntilUp(run)
 
     expect(run.stdout()).toContain(`${LISTENING} http://127.0.0.1:${port}`)
-    expect(run.stdout()).toContain('no route modules registered')
+    expect(linesWith(run.stdout(), 'module ')).toEqual(['module presence at /v1/presence'])
     const health = await get('/healthz')
     expect([health.status, await health.json()]).toEqual([200, { status: 'ok' }])
     expect((await get('/v1/ping')).status).toBe(401)

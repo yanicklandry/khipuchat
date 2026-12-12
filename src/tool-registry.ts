@@ -10,6 +10,7 @@ import {
   handleSemanticSearchMessages,
 } from './query-handlers'
 import { handleGetImage } from './image-handlers'
+import { handleGetPresence } from './presence/query'
 
 // ── Tool definition type ────────────────────────────────────────────────────────
 
@@ -30,6 +31,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
   { name: 'semantic_find_contacts', description: 'Find contacts by meaning (e.g. "old friend from Shanghai around 2019"). Requires khipu index first.', inputSchema: { type: 'object', properties: { query: { type: 'string', description: 'Natural-language description of the contact or relationship' }, limit: { type: 'number', description: 'Max results (default 10, max 50)' }, before: { type: 'number', description: 'Unix timestamp — restrict to chats last active before this date' }, after: { type: 'number', description: 'Unix timestamp — restrict to chats last active after this date' }, platform: { type: 'string', description: 'Filter by platform' }, account: { type: 'string', description: 'Filter results to a specific account name. Omit to return results from all accounts.' } }, required: ['query'] } },
   { name: 'semantic_search_messages', description: 'Search messages by meaning rather than exact keywords. Requires khipu index first.', inputSchema: { type: 'object', properties: { query: { type: 'string', description: 'Natural-language description of the message content' }, limit: { type: 'number', description: 'Max results (default 20, max 100)' }, chat_id: { type: 'number' }, platform: { type: 'string' }, before_timestamp: { type: 'number' }, after_timestamp: { type: 'number' }, account: { type: 'string', description: 'Filter results to a specific account name. Omit to return results from all accounts.' } }, required: ['query'] } },
   { name: 'get_image', description: 'Retrieve a stored image by message ID. Returns the image as base64-encoded content along with its file path and OCR text if available.', inputSchema: { type: 'object', properties: { message_id: { type: 'number', description: 'The internal message ID of the image message' } }, required: ['message_id'] } },
+  { name: 'get_presence', description: 'Where the user is: whether phone and laptop are together, named place, local time, and data freshness. Coarse by default; never includes coordinates unless the operator enabled precise mode.', inputSchema: { type: 'object', properties: { precision: { type: 'string', enum: ['coarse', 'precise'] } } } },
 ]
 
 // ── Dispatch (moved verbatim from mcp.ts CallTool) ───────────────────────────────
@@ -75,6 +77,10 @@ export async function dispatchTool(name: string, args: Record<string, unknown>):
     })
   else if (name === 'get_image')
     result = await handleGetImage(Number(args['message_id']))
+  else if (name === 'get_presence') {
+    const precision = args['precision'] === 'coarse' || args['precision'] === 'precise' ? args['precision'] : undefined
+    result = handleGetPresence({ precision, surface: 'llm' })
+  }
   else throw new Error(`Unknown tool: ${name}`)
   return result
 }

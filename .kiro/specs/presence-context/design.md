@@ -42,7 +42,7 @@
 - Changes to `account-registry`, `khipu.config.json`, MCP transport.
 - The schema registry itself (`src/schema-registry.ts`, `SCHEMA_MODULES`, the single call from `initDb`): message-events (D6). presence adds one import and one entry only.
 - `IngressContext` (including `ctx.env`), the ingress isolation test, and `resolveDataFile` in `src/db-path.ts`: cloud-deployment (D4, D5).
-- Migrating `src/setup-sync.ts` onto `src/launchd-plist.ts`: the roadmap direct fix `setup-sync-stale-path`, not this spec.
+- Migrating `src/setup-sync.ts` onto `src/launchd-plist.ts`: the roadmap direct fix `setup-sync-stale-path`, not this spec. Settled at implementation (D9 amendment, 2026-12-12): setup-sync-stale-path shipped its own builder `src/sync-agent/plist.ts`; it stays (its installed plist output is unchanged) and only re-exports `escapeXml` from `src/launchd-plist.ts`, the single XML escaping.
 
 ### Allowed Dependencies
 - cloud-deployment: `src/ingress/types.ts` (`IngressModule`, `IngressContext` including `readonly env: NodeJS.ProcessEnv`, type-only import) and one entry in `src/ingress/modules.ts`. Ingress-side presence code reads settings only from `ctx.env`, never `process.env` (D4).
@@ -73,7 +73,7 @@
 - `tool-registry.ts` is the single tool list for MCP and ask; adding a tool there gives parity for both.
 - Ingress modules must not reach query surfaces; presence therefore puts all logic in `src/presence/`, imported by both the ingress module and the tool registry.
 - `khipu.ts` (280 lines) exceeds the 200-line target and gains at most a few lines. `db.ts` (315 lines) is not modified: table creation goes through message-events' `src/schema-registry.ts`, which `initDb` calls once (D6).
-- `src/setup-sync.ts` builds its own launchd plist inline with legacy `launchctl load`; `src/launchd-plist.ts` is introduced here as the shared replacement, and migrating setup-sync onto it is the roadmap fix `setup-sync-stale-path` (D9).
+- `src/setup-sync.ts` now installs the sync agent through `src/sync-agent/plist.ts` and `src/sync-agent/launchctl.ts` (shipped by setup-sync-stale-path before this spec). `src/launchd-plist.ts` is introduced here as the shared helper for new jobs; the sync agent keeps its builder and reuses the shared `escapeXml` (D9 amendment).
 
 ### Architecture Pattern & Boundary Map
 

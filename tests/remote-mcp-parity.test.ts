@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -47,6 +47,7 @@ function argsTable(): Record<string, Record<string, unknown>> {
     semantic_find_contacts: { query: 'old friend' },
     semantic_search_messages: { query: 'meeting plans' },
     get_image: { message_id: ids.image },
+    get_presence: {},
   }
 }
 
@@ -107,6 +108,17 @@ describe('remote MCP parity with stdio', () => {
   })
 
   it('every registry tool returns identical content on both sides, with no archive change', async () => {
+    // get_presence reports the local time to the second: both sides must read the same clock.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2030-01-01T12:00:00Z'))
+    try {
+      await compareAllTools()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  async function compareAllTools(): Promise<void> {
     const table = argsTable()
     const stdio = stdioCallHandler()
     const stdioResults = new Map<string, unknown>()
@@ -124,7 +136,7 @@ describe('remote MCP parity with stdio', () => {
       expect(remote.content, `${name} content differs`).toEqual(stdioResults.get(name))
     }
     expect(totalChanges()).toBe(before)
-  })
+  }
 
   it('compared results are real data, not empty or error payloads', () => {
     const contentOf = async (name: string): Promise<string> => {

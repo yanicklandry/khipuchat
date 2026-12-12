@@ -10,7 +10,9 @@ beforeEach(() => { db = initDb(':memory:') })
 describe('account health store', () => {
   it('creates the table on archive open through the schema registry', () => {
     const names = SCHEMA_MODULES.map((m) => m.name)
-    expect(names).toEqual(['message-events', 'slack-all-workspaces:account-health', 'slack-all-workspaces:slack'])
+    // D15: right after message-events, before every later Phase 5 module.
+    expect(names.slice(0, 3)).toEqual(['message-events', 'slack-all-workspaces:account-health', 'slack-all-workspaces:slack'])
+    if (names.includes('presence-context')) expect(names.indexOf('presence-context')).toBeGreaterThan(2)
     const table = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'account_health'").pluck().get()
     expect(table).toBe('account_health')
   })

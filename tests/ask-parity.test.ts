@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { initDb, upsertChat, insertMessage, rebuildFtsIndex } from '../src/db'
 import { handleSearchMessages, handleListChats } from '../src/query-handlers'
 import { TOOL_DEFINITIONS, dispatchTool } from '../src/tool-registry'
 import { createMcpServer } from '../src/mcp'
+import { handleGetPresence } from '../src/presence/query'
 
 // ── Seed (mirrors query-parity.test.ts) ───────────────────────────────────────
 
@@ -58,6 +59,26 @@ describe('ask surface parity: dispatchTool mirrors direct handlers', () => {
     expect(dispatched).toEqual(direct)
   })
 
+  describe('get_presence', () => {
+    // The view carries the local time to the second: both calls must see the same clock.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date('2026-11-12T19:05:00Z'))
+    })
+    afterEach(() => vi.useRealTimers())
+
+  it('get_presence: dispatchTool deep-equals handleGetPresence on the llm surface', async () => {
+    const dispatched = await dispatchTool('get_presence', {})
+    const direct = handleGetPresence({ surface: 'llm' })
+    expect(dispatched).toEqual(direct)
+  })
+
+  it('get_presence: an unsupported precision value is ignored, like no value', async () => {
+    const dispatched = await dispatchTool('get_presence', { precision: 'exact' })
+    expect(dispatched).toEqual(handleGetPresence({ surface: 'llm' }))
+  })
+  })
+
   it('unknown tool name rejects with an unknown-tool error', async () => {
     await expect(dispatchTool('nope', {})).rejects.toThrow(/Unknown tool: nope/)
   })
@@ -83,7 +104,8 @@ describe('ask surface parity: registry tool set equals MCP tool set', () => {
     expect(registryNames).toEqual(mcpNames)
   })
 
-  it('advertises all eight archive tools', () => {
-    expect(TOOL_DEFINITIONS).toHaveLength(8)
+  it('advertises the eight archive tools and get_presence', () => {
+    expect(TOOL_DEFINITIONS).toHaveLength(9)
+    expect(TOOL_DEFINITIONS.map((t) => t.name)).toContain('get_presence')
   })
 })

@@ -48,6 +48,7 @@ const OPERATIONAL_SCRIPTS: Record<string, string> = {
   'ingress':      'ingress/server.ts',
   'backup':       'backup.ts',
   'slack':        'platforms/slack/cli.ts',
+  'presence':     'presence/cli.ts',
   'doctor':       'doctor.ts',
 }
 
@@ -91,6 +92,8 @@ Operational commands:
   slack status               Show Slack workspace health and sync progress
   doctor [--stale-hours <n>] Check the sync agent, freshness, errors and setup (read-only)
   import zalo-history        Import DM history from the Zalo PC desktop app (macOS)
+  presence [status|report|install-agent|uninstall-agent|forget]
+                             Phone and laptop location: together or apart, place, local time
 
 Query commands:
   ask "<question>" Ask an LLM (local Ollama by default) about your archive (use --help for options)
@@ -143,6 +146,24 @@ Commands:
                  Capture and validate Slack session tokens (all signed-in workspaces)
   status [--verbose]
                  Show each Slack workspace's health, tiers and history import progress`,
+  presence: `Usage: khipu presence [status] [--json] [--precise]
+       khipu presence report [--corelocation <path>]
+       khipu presence install-agent
+       khipu presence uninstall-agent
+       khipu presence forget [--yes]
+
+  status            Where the phone and laptop are: together or apart, place, local time,
+                    and how fresh each device's last fix is (the default). Coarse by default.
+    --json          Print the same structure the get_presence tool returns
+    --precise       Include coordinates and accuracy (operator output only)
+  report            Send one laptop location fix to the server (macOS, needs CoreLocationCLI,
+                    KHIPU_PRESENCE_URL and KHIPU_PRESENCE_TOKEN)
+  install-agent     Install the macOS agent that reports the laptop every 5 minutes and on wake
+  uninstall-agent   Stop and remove that agent
+  forget            Delete every stored location fix (asks first; --yes to skip the question)
+
+See docs/PRESENCE.md.`.trim(),
+
   backup: `Usage: khipu backup [--out <path>]
 
 Write a verified snapshot of the archive, also while other services are using it.

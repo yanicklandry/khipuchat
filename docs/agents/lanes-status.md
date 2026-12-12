@@ -1,6 +1,6 @@
 # Lanes status
 
-The control session keeps this page current (see `parallel-lanes.md` section 5). Updated 2026-12-12, 22:05 (UTC+8).
+The control session keeps this page current (see `parallel-lanes.md` section 5). Updated 2026-12-12, 22:35 (UTC+8).
 
 ## The 7 queued items and their lanes
 
@@ -11,8 +11,8 @@ The control session keeps this page current (see `parallel-lanes.md` section 5).
 | message-events | C | PR #15 merged. Follow-up PR #17 (daemon sync time, D1) waits for the owner | owner decision on PR #17 |
 | khipu-doctor | E | done: PR #18, `node bin/khipu doctor` | none |
 | slack-all-workspaces | F | code pushed on `feat/slack-all-workspaces`, no PR yet; resumed after the usage limit | none |
-| presence-context | G | PR #20 open; resumed after the usage limit | none |
-| triage-agent | none yet | not started | presence-context merged (llm-provider and message-events are merged) |
+| presence-context | G | done: PR #20, validation GO | none |
+| triage-agent | H | started | none |
 | notifier | none yet | not started | triage-agent, slack-all-workspaces |
 | action-runner | none yet | not started | notifier |
 
@@ -38,7 +38,7 @@ Known gaps found by lanes (to fix in a later PR):
 
 Gates later lanes will raise (have them ready):
 - [ ] slack-all-workspaces: Slack session tokens (`xoxc` and the `d` cookie) for a live check.
-- [ ] presence-context: macOS location permission, and OwnTracks on the phone.
+- [ ] presence-context: task 1.1 on this Mac (location permission prompt, the reporter firing after sleep and wake), the first OwnTracks post from the phone, then review finding 5 (use the fix time CoreLocationCLI reports).
 - [ ] notifier: an ntfy topic, a Pushover account or a Telegram bot.
 - [ ] action-runner: the command that generates the ADV report.
 - [ ] llm-provider (optional): a live Muse Spark check with a real key; the command is in PR #16.
