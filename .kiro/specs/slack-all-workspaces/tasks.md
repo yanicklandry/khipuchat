@@ -123,7 +123,7 @@
   - Integration tests prove no gap after a partial read, no duplicates on re-read, depth limit honored, and that the injected historical wrapper is invoked for initialization and import but not for incremental reads
   - _Requirements: 1.5, 4.6, 5.5, 7.1, 7.2, 7.3, 7.4, 7.7, 9.3, 9.4_
 
-- [ ] 5. Cycle orchestration and adapter
+- [x] 5. Cycle orchestration and adapter
 - [x] 5.1 Implement the cycle gate, identity check, and health recording
   - Parse credentials and record misconfiguration without contacting Slack, logging it once while unchanged
   - Apply the cycle gate; run the identity check when due, store the identity, and record healthy, needs re-auth, or restricted health
@@ -147,7 +147,7 @@
   - _Requirements: 1.7, 1.8, 6.9, 6.10, 6.11, 7.6, 7.8, 9.5_
   - _Depends: 3.1_
 
-- [ ] 5.4 Connect the adapter to the event stream scope and the shared archive path
+- [x] 5.4 Connect the adapter to the event stream scope and the shared archive path
   - The default historical wrapper runs work inside `runIngest('backfill')`, returning the result and rethrowing failures; the one-shot entry opens the archive through the resolved DB path
   - The wrapper nests inside the daemon's outer scope from `runAdapterCycle`; Slack is an accepted message-events nesting caller and inner stats roll up into the outer scope (D11)
   - Through the real daemon wiring, an ok Slack cycle leads `runAdapterCycle` to record the account's last sync time (D1)
@@ -155,7 +155,7 @@
   - _Requirements: 4.6, 7.4, 7.8_
   - _Depends: cloud-deployment 1.1, message-events 1.3, message-events runAdapterCycle last-sync write (D1), message-events nesting invariant (D11)_
 
-- [ ] 6. Credential capture and status commands
+- [x] 6. Credential capture and status commands
 - [x] 6.1 (P) Write the login guide and terminal prompts
   - Risk notice covering unofficial access, terms of use, sign-out and unusual-access invalidation, datacenter IP risk, and Enterprise Grid rotation
   - Browser steps with the console snippet that copies every signed-in workspace and its token, and the steps to copy the session cookie
@@ -186,28 +186,28 @@
   - _Requirements: 2.12, 2.13_
   - _Boundary: DesktopCookie_
 
-- [ ] 6.5 Implement the login flow
+- [x] 6.5 Implement the login flow
   - Show the notice, try desktop import when requested and fall back to manual steps on any failure, otherwise print manual steps and read the pasted workspace list or single token and the cookie through secret input
   - Validate every candidate with the identity check, show the result table, exclude failures, confirm, match existing accounts by workspace ID or the account option, then apply the write plan
   - After a successful write, save identity and record healthy health with the new fingerprint; print mode records nothing
   - Tests with fake IO and a fake API cover a mixed valid and invalid paste, re-auth of an existing account, desktop fallback, print mode, and health set to healthy
   - _Requirements: 2.3, 2.4, 2.5, 2.7, 2.11, 2.12, 2.13, 2.14_
 
-- [ ] 6.6 Implement `khipu slack status` and the Slack command router
+- [x] 6.6 Implement `khipu slack status` and the Slack command router
   - Collect each configured account's workspace, backend, health (or not yet checked), last sync time, conversations per tier, and history import progress, and render without secrets (fingerprint only with verbose)
   - Route `login` with its options and `status`, with help and error results for unknown input
   - Tests render a status table for a healthy, a needs re-auth, and an unchecked account and parse every supported argument form
   - _Requirements: 11.1_
 
-- [ ] 7. Integration with shared surfaces
-- [ ] 7.1 Wire the Slack command into the CLI and show health in sync status
+- [x] 7. Integration with shared surfaces
+- [x] 7.1 Wire the Slack command into the CLI and show health in sync status
   - Add the `slack` operational command and usage lines to the khipu router
   - Extend the sync status output with each account's health state, showing not yet checked for Slack accounts without a record
   - Tests show `khipu slack status` resolves to the Slack command script and the sync status lines include health
   - _Requirements: 11.2, 11.3_
   - _Depends: 1.4, 6.6_
 
-- [ ] 7.2 Verify Slack secrets can be supplied as files
+- [x] 7.2 Verify Slack secrets can be supplied as files
   - Verification only: cloud-deployment owns the secret-file allowlist and already lists `SLACK_USER_TOKEN`, `SLACK_COOKIE`, and the per-account `SLACK_(TOKEN|COOKIE)_*` pattern (D2); this task does not edit `src/secret-files.ts`
   - Tests show `SLACK_USER_TOKEN_FILE`, `SLACK_COOKIE_FILE`, and `SLACK_TOKEN_ACME_FILE` resolve while an unrelated Slack name is ignored; a failure is reported to cloud-deployment rather than fixed here
   - _Requirements: 10.3_
@@ -218,19 +218,19 @@
   - A test asserts the generated token docs match the catalog output and that the Slack guide mentions each risk item
   - _Requirements: 10.4_
 
-- [ ] 8. Validation
-- [ ] 8.1 End-to-end daemon scenario against a fake Slack API
+- [x] 8. Validation
+- [x] 8.1 End-to-end daemon scenario against a fake Slack API
   - Two accounts (session and app) over several simulated cycles: history import spread over cycles while a watched channel keeps its 60 second cadence, thread replies arriving later, a restart resuming from stored positions, one account failing auth and recovering after new credentials while the other keeps syncing, and a misconfigured third account isolated
   - Passing test demonstrates watched messages stored within two cycles of being posted and no duplicates across the run
   - _Requirements: 1.1, 1.2, 1.7, 3.2, 3.5, 3.6, 5.2, 6.1, 7.1, 7.3, 9.5_
 
-- [ ] 8.2 Verify historical versus new message marking with the event stream
+- [x] 8.2 Verify historical versus new message marking with the event stream
   - With message-events present, a first sync and a newly discovered conversation produce historical events only, while new messages in an established conversation produce new-message events
   - Passing test asserts event origins per message
   - _Requirements: 4.6, 5.5, 7.4_
   - _Depends: 5.4_
 
-- [ ] 8.3 Boundary and secret hygiene checks
+- [x] 8.3 Boundary and secret hygiene checks
   - Static test that Slack modules and the account health store import no Beeper module, no event store or event bus module, and no notifier module; the two schema modules import only types; no Slack module calls the platform last-synced writer
   - A full fake cycle with captured logs, health rows, and status output contains neither the token nor the cookie
   - _Requirements: 3.12, 10.1, 10.5_
