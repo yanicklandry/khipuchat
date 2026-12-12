@@ -70,7 +70,7 @@
   - Observable completion: tests with a fixed clock show the eligibility rules for zero, one, and several consumers, a removed consumer no longer holding back deletion, and the configuration resolution for missing, valid, and invalid values.
   - _Requirements: 8.1, 8.2, 8.3, 8.4, 8.5_
 
-- [ ] 3. Integration: daemon, one-shot sync, and Telegram listener
+- [x] 3. Integration: daemon, one-shot sync, and Telegram listener
 - [x] 3.1 Wire origin scopes and wake-up signals into the watch daemon cycle
   - Requires 2.1, 2.3, and 2.4. Creates the daemon wiring module with the cycle runner and the cycle report.
   - The cycle runner looks up the platform account sync time itself, chooses live for the incremental path and backfill for the full path exactly as the cycle does today, runs the adapter call inside the origin scope, logs and signals when events were recorded, and rethrows an adapter failure after signalling.
@@ -106,14 +106,14 @@
   - _Boundary: Telegram listener wiring_
   - _Depends: 2.1_
 
-- [ ] 3.5 Record the daemon sync time when the cycle's adapter call resolves
+- [x] 3.5 Record the daemon sync time when the cycle's adapter call resolves
   - Requires 3.1; extends the cycle runner in the daemon wiring module. Absorbs roadmap candidate `watch-lastsync` (decision D1).
   - Capture the cycle start time in unix seconds before the adapter call; when the adapter call resolves write it as the platform account sync time; when it rejects leave the sync time unchanged. "Resolves" is the whole rule: an adapter that logs a problem but resolves (Slack's auth-failed cycle) still advances it. No other daemon code writes the sync time.
   - Observable completion: tests in `tests/watch-events.test.ts` on a fresh in-memory archive with a fake adapter that defines both paths show two consecutive daemon cycles: the first takes the full path and tags its events backfill, the second takes the incremental path and tags its events live, and the stored sync time equals the first cycle's start time from an injected clock; a cycle whose adapter call rejects leaves the sync time unchanged and the next cycle repeats the full path; a cycle whose adapter call resolves after logging a problem advances the sync time; the watch tests still pass.
   - _Requirements: 7.3, 7.6, 7.7, 9.6_
   - _Boundary: WatchEvents_
   - _Depends: 3.1_
-  - _Blocked: owner decision (2026-12-12). The adversarial review of PR #15 found that the Telegram, Signal and Facebook incremental syncs catch a failed chat, log it, and still resolve. Advancing the sync time on every resolved daemon cycle would then filter out that chat's missed messages on later cycles (an archive gap until a `--force` sync). Implemented on the follow-up branch `feat/message-events-d1`, waiting for the owner to choose: fix those adapters first (recommended), merge as approved, or change D1._
+  - _Implemented on `feat/message-events-d1` (2026-12-12); merges only after the owner's decision on the adapters that resolve after a failed chat (PR #15 review finding 1)._
 
 - [x] 3.6 (P) Build the shared wiring module and the daemon service registry, and wire them into the watch daemon
   - Requires 1.1 only; can run in parallel with 3.3 and 3.4. Creates the light shared wiring module exactly as in design.md (DaemonWiring): the shared wiring type, created empty (triage-agent and notifier each add their one optional field with its type-only import, as the design says), and the composition function, which returns an empty wiring in this spec. The module imports only types and composition functions, never a service runtime, the service registry, the daemon cycle module, the consumer module, or the archive.
@@ -143,5 +143,5 @@
   - _Requirements: 7.3, 9.4, 9.5_
 
 ## Implementation Notes
-- 2026-12-12: 3.5 held back from PR #15 (see its _Blocked_ note); `runAdapterCycle` does not write the sync time yet. Until it lands, `tests/message-events-e2e.test.ts` (4.1) seeds the sync time between the two cycles the way a one-shot `khipu sync` does, instead of relying on the daemon write.
+- 2026-12-12: 3.5 was held back from PR #15 and lands in the follow-up PR, with the e2e test (4.1) back to relying on the daemon write and the signal still sent when the sync time write fails (review finding 6).
 - Review fixes in PR #15: a closed inner origin scope now gives way to its open outer scope (3.7); a signal during a `--once` run stops services without draining (11.5); `stop` is idempotent per started service.
