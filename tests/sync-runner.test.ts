@@ -3,6 +3,7 @@ import { parseSyncArgs, runPlatformSync, runAllAccountsSync, parseAccountArg, ru
 import type { PlatformAdapter, AdapterFactory } from '../src/platforms/types'
 import type { AccountRegistry, AccountCredentials } from '../src/account-registry'
 import Database from 'better-sqlite3-multiple-ciphers'
+import { currentOrigin } from '../src/ingest-context'
 
 // ── parseSyncArgs ─────────────────────────────────────────────────────────────
 
@@ -274,6 +275,69 @@ describe('runPlatformSync', () => {
 
     const [, , ts] = vi.mocked(setPlatformLastSyncedAt).mock.calls[0]
     expect(ts).toBeLessThanOrEqual(adapterCallTime)
+  })
+})
+
+// ── runPlatformSync event origin (message-events Req 7.2) ────────────────────
+
+describe('runPlatformSync event origin', () => {
+  let db: Database.Database
+  let stdoutSpy: MockInstance
+
+  beforeEach(() => {
+    db = makeInMemoryDb()
+    stdoutSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
+  })
+
+  afterEach(() => {
+    stdoutSpy.mockRestore()
+    vi.restoreAllMocks()
+  })
+
+  /** An adapter that records the origin new messages would get during each call. */
+  function originAdapter(seen: string[], withIncremental = true): PlatformAdapter {
+    const adapter: PlatformAdapter = {
+      platform: 'telegram',
+      account: 'default',
+      runBackfill: vi.fn(async () => { await Promise.resolve(); seen.push(`backfill:${currentOrigin()}`) }),
+      startListener: vi.fn(),
+    }
+    if (withIncremental) adapter.syncIncremental = vi.fn(async () => { await Promise.resolve(); seen.push(`incremental:${currentOrigin()}`) })
+    return adapter
+  }
+
+  it('runs an incremental sync as live', async () => {
+    const { getPlatformLastSyncedAt } = await import('../src/db')
+    vi.mocked(getPlatformLastSyncedAt).mockReturnValue(Math.floor(Date.now() / 1000) - 3600)
+    const seen: string[] = []
+    await runPlatformSync(originAdapter(seen), db, [])
+    expect(seen).toEqual(['incremental:live'])
+  })
+
+  it('runs a first sync as backfill', async () => {
+    const { getPlatformLastSyncedAt } = await import('../src/db')
+    vi.mocked(getPlatformLastSyncedAt).mockReturnValue(null)
+    const seen: string[] = []
+    await runPlatformSync(originAdapter(seen), db, [])
+    expect(seen).toEqual(['backfill:backfill'])
+  })
+
+  it('runs a forced re-read as backfill even with a sync point', async () => {
+    const { getPlatformLastSyncedAt } = await import('../src/db')
+    vi.mocked(getPlatformLastSyncedAt).mockReturnValue(Math.floor(Date.now() / 1000) - 3600)
+    const seen: string[] = []
+    await runPlatformSync(originAdapter(seen), db, ['--force'])
+    expect(seen).toEqual(['backfill:backfill'])
+  })
+
+  it('rethrows the adapter error unchanged and leaves no origin behind', async () => {
+    const { getPlatformLastSyncedAt } = await import('../src/db')
+    vi.mocked(getPlatformLastSyncedAt).mockReturnValue(Math.floor(Date.now() / 1000) - 3600)
+    const boom = new Error('incremental boom')
+    const adapter = originAdapter([])
+    adapter.syncIncremental = vi.fn().mockRejectedValue(boom)
+    await expect(runPlatformSync(adapter, db, [])).rejects.toBe(boom)
+    expect(currentOrigin()).toBe('backfill')
   })
 })
 

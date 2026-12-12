@@ -2,7 +2,9 @@
 import { DbPathError, LAUNCH_ENV, resolveDbPath } from './db-path'
 import 'dotenv/config'
 import type Database from 'better-sqlite3-multiple-ciphers'
-import { initDb, getPlatformLastSyncedAt } from './db'
+import { initDb } from './db'
+import { runAdapterCycle } from './watch-events'
+import { runSinglePass, startDaemonServices, stopDaemonServices, type StartedService } from './daemon-services'
 import { rebuildEmbeddings } from './index-embeddings'
 import type { AdapterFactory, Platform, PlatformAdapter } from './platforms/types'
 import { loadRegistry } from './account-registry'
@@ -22,6 +24,13 @@ import { createZaloAdapter } from './platforms/zalo/sync'
 // ---- Constants ----
 
 export const DEFAULT_INTERVAL_MS = 300_000 // 5 minutes
+
+/**
+ * Longest wait for in-flight sync cycles on SIGINT/SIGTERM, before the daemon services
+ * get their one 25 s shutdown deadline: 15 + 25 = 40 s, below the 45 s container
+ * stop_grace_period (decision D17).
+ */
+export const CYCLE_DRAIN_TIMEOUT_MS = 15_000
 
 /** How often the idle timer fires when there is nothing to poll; it does nothing. */
 const IDLE_KEEPALIVE_MS = 3_600_000
@@ -64,12 +73,7 @@ export async function pollCycle(
   inFlight++
   try {
     const countBefore = database.prepare('SELECT COUNT(*) FROM messages m JOIN chats c ON m.chat_id = c.id WHERE c.platform = ? AND c.account = ?').pluck().get(adapter.platform, adapter.account) as number
-    const since = getPlatformLastSyncedAt(adapter.platform, adapter.account)
-    if (adapter.syncIncremental !== undefined && since !== null) {
-      await adapter.syncIncremental(database, new Date(since * 1000))
-    } else {
-      await adapter.runBackfill(database)
-    }
+    await runAdapterCycle(adapter, database)
     const countAfter = database.prepare('SELECT COUNT(*) FROM messages m JOIN chats c ON m.chat_id = c.id WHERE c.platform = ? AND c.account = ?').pluck().get(adapter.platform, adapter.account) as number
     const newMessages = countAfter - countBefore
     if (newMessages > 0) {
@@ -98,6 +102,8 @@ export async function pollCycle(
 let inFlight = 0
 let shutdownRequested = false
 const timers: NodeJS.Timeout[] = []
+let services: StartedService[] = []
+let servicesMode: 'watch' | 'once' = 'watch'
 
 // ---- Shutdown handler ----
 
@@ -107,11 +113,12 @@ async function shutdown(): Promise<void> {
   console.log('Watch daemon shutting down...')
   for (const timer of timers) clearInterval(timer)
 
-  const DRAIN_TIMEOUT_MS = 30_000
-  const deadline = Date.now() + DRAIN_TIMEOUT_MS
+  const deadline = Date.now() + CYCLE_DRAIN_TIMEOUT_MS
   while (inFlight > 0 && Date.now() < deadline) {
     await new Promise<void>(resolve => setTimeout(resolve, 100))
   }
+  // A --once run's services drain pending work, which a signal must not start: stop only.
+  await stopDaemonServices(services, { drain: servicesMode === 'watch' })
 
   console.log('Watch daemon stopped.')
   process.exit(0)
@@ -175,6 +182,8 @@ async function main(): Promise<void> {
   }
 
   const onceMode = process.argv.includes('--once')
+  servicesMode = onceMode ? 'once' : 'watch'
+  services = startDaemonServices({ db, env: process.env, mode: servicesMode })
 
   if (onceMode) {
     await Promise.all(adapters.map(async (adapter) => {
@@ -185,6 +194,8 @@ async function main(): Promise<void> {
         console.error(`[${adapter.platform}] once-pass error: ${msg}`)
       }
     }))
+    if (shutdownRequested) return
+    await runSinglePass(services)
     console.log('Watch daemon: single-pass complete.')
     process.exit(0)
   }
