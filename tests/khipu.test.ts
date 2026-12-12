@@ -640,6 +640,16 @@ describe('main: secret files', () => {
       expect(capture.spawns).toEqual([])
     })
   }
+
+  it('still runs khipu doctor with a broken secret file, which reports it itself', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const env = { DB_KEY_FILE: path.join(dir, 'moved-away') }
+    expect(await main(['doctor'], env, noEnvFiles)).toBe(0)
+    expect(error).not.toHaveBeenCalled()
+    expect(capture.spawns).toHaveLength(1)
+    expect(capture.spawns[0].args).toEqual([script('doctor.ts')])
+    expect(capture.spawns[0].env).toEqual(env)
+  })
 })
 
 // ── _FILE settings written in .env (cloud-deployment 6.2) ────────────────────

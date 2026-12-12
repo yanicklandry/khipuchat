@@ -2,7 +2,16 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { checkFreshness, formatAge, listConfiguredAccounts, openArchive, type FreshnessInput } from '../src/doctor/archive-checks'
+import Database from 'better-sqlite3-multiple-ciphers'
+import {
+  checkFreshness,
+  formatAge,
+  listConfiguredAccounts,
+  openArchive,
+  probeNativeModule,
+  wouldCreateWalFiles,
+  type FreshnessInput,
+} from '../src/doctor/archive-checks'
 import type { AccountStatus } from '../src/doctor/sync-log'
 
 const NOW = new Date('2026-12-12T12:00:00Z')
@@ -120,10 +129,66 @@ describe('listConfiguredAccounts and openArchive', () => {
   it('reports an unreadable archive without the key', () => {
     const dbPath = path.join(dir, 'khipuchat.db')
     fs.writeFileSync(dbPath, 'this is not a database, it is long enough to have a header'.repeat(20))
+    // As while the daemon has it open, so the doctor does try to read it.
+    fs.writeFileSync(`${dbPath}-wal`, '')
+    fs.writeFileSync(`${dbPath}-shm`, '')
     const result = openArchive(dbPath, 'super-secret-key')
     expect(result.kind).toBe('failed')
     const text = JSON.stringify(result)
     expect(text).toContain('not a database, or DB_KEY is missing or wrong')
     expect(text).not.toContain('super-secret-key')
+  })
+
+  it('lists no account for an invalid config, without quoting it', () => {
+    const configPath = path.join(dir, 'khipu.config.json')
+    fs.writeFileSync(configPath, '{"slack":[{"cookie":hunter2}]}')
+    expect(listConfiguredAccounts(configPath, {})).toEqual([])
+  })
+
+  function makeArchive(journalMode: 'wal' | 'delete'): string {
+    const dbPath = path.join(dir, `${journalMode}.db`)
+    const db = new Database(dbPath)
+    db.pragma(`journal_mode = ${journalMode}`)
+    db.exec('CREATE TABLE sync_state (platform TEXT, account TEXT, last_synced_at INTEGER)')
+    db.exec('CREATE TABLE chats (id INTEGER, platform TEXT, account TEXT)')
+    db.exec('CREATE TABLE messages (chat_id INTEGER, timestamp INTEGER)')
+    db.close()
+    return dbPath
+  }
+
+  it('does not open a closed WAL archive, which would create its -wal and -shm files', () => {
+    const dbPath = makeArchive('wal')
+    expect(fs.readdirSync(dir)).toEqual(['wal.db'])
+    expect(wouldCreateWalFiles(dbPath)).toBe(true)
+    const result = openArchive(dbPath, undefined)
+    expect(result).toMatchObject({ kind: 'failed', finding: { status: 'warn', message: expect.stringContaining('not checked') } })
+    expect(fs.readdirSync(dir)).toEqual(['wal.db'])
+  })
+
+  it('opens a WAL archive that a running daemon holds open', () => {
+    const dbPath = makeArchive('wal')
+    const daemon = new Database(dbPath)
+    try {
+      daemon.prepare('SELECT 1').get()
+      const result = openArchive(dbPath, undefined)
+      expect(result.kind).toBe('open')
+      if (result.kind === 'open') result.reader.close()
+    } finally {
+      daemon.close()
+    }
+  })
+
+  it('opens a rollback-journal archive without creating files', () => {
+    const dbPath = makeArchive('delete')
+    expect(wouldCreateWalFiles(dbPath)).toBe(false)
+    const result = openArchive(dbPath, undefined)
+    expect(result.kind).toBe('open')
+    if (result.kind === 'open') result.reader.close()
+    expect(fs.readdirSync(dir)).toEqual(['delete.db'])
+  })
+
+  it('loads the native module without touching a file', () => {
+    expect(() => probeNativeModule()).not.toThrow()
+    expect(fs.readdirSync(dir)).toEqual([])
   })
 })

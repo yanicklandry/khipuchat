@@ -179,11 +179,13 @@ To repair it, run `khipu setup-sync`. No manual file editing is needed: it stops
 - each platform account: last recorded sync and newest archived message, with a warning past the threshold (`--stale-hours <n>`, default 24);
 - the Sync log size, the Node version (Node 24 only, also for the agent's Node), missing credentials in `khipu.config.json` or `.env`, and the remote MCP agent if it is installed.
 
-Each line is `ok`, `info`, `warn` or `error`, with a `fix:` line when the remedy is known. The command exits 1 when any line is an error and 0 otherwise, so it can run from cron, for example every morning:
+Each line is `ok`, `info`, `warn` or `error`, with a `fix:` line when the remedy is known. The command exits 1 when any line is an error and 0 otherwise, so it can run from cron. Cron does not load nvm, so name the Node 24 binary in full, for example every morning:
 
 ```
-0 8 * * * cd /path/to/khipuchat && node bin/khipu doctor > /tmp/khipu-doctor.txt || osascript -e 'display notification "khipu doctor found errors" with title "khipuchat"'
+0 8 * * * cd /path/to/khipuchat && $HOME/.nvm/versions/node/v24.15.0/bin/node bin/khipu doctor > /tmp/khipu-doctor.txt || osascript -e 'display notification "khipu doctor found errors" with title "khipuchat"'
 ```
+
+It reads `khipu.config.json` and `.env` from the current folder when it has either, otherwise from the project folder. If the archive uses WAL and no process has it open (the sync agent is stopped), the freshness lines are skipped with a warning: reading it then would create its `-wal` and `-shm` files.
 
 On Linux (cloud deployment) the launchd checks are replaced by one info line.
 

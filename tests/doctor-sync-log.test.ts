@@ -56,6 +56,13 @@ describe('parseAccountStatuses', () => {
     expect([...parseAccountStatuses(log).keys()]).toEqual(['telegram/default'])
   })
 
+  it('reads account names with spaces', () => {
+    expect(parseAccountStatuses('[slack/work slack] error: invalid_auth\n').get('slack/work slack')).toEqual({
+      kind: 'error',
+      message: 'invalid_auth',
+    })
+  })
+
   it('ignores index errors and other lines', () => {
     const log = '[slack/default] index error: ollama down\n[imessage] skipped: requires macos\nrandom text\n'
     expect(parseAccountStatuses(log).size).toBe(0)
@@ -99,6 +106,23 @@ describe('sanitizeLogMessage', () => {
   it('masks Slack tokens, bearer tokens and long token-like strings', () => {
     const text = 'invalid_auth for xoxc-1234-5678-abcdef, header Bearer abc.def, key a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7'
     expect(sanitizeLogMessage(text)).toBe('invalid_auth for [redacted], header Bearer [redacted], key [redacted]')
+  })
+
+  it('masks dotted tokens, key assignments and base64 with slashes', () => {
+    // A made-up value in the shape of a Discord token (three dotted parts), built here so
+    // that secret scanners do not mistake the test for a leaked credential.
+    const discordShaped = ['MTA4NjQ2NTY0NjI4NjI0NTk3Mg', 'GxYz12', 'abcdefghijklmnopqrstuvwxyz1'].join('.')
+    expect(sanitizeLogMessage(`bad token ${discordShaped} here`)).toBe('bad token [redacted] here')
+    expect(sanitizeLogMessage('failed with key=ab/cdefghij, password: hunter2')).toBe('failed with key=[redacted], password: [redacted]')
+    expect(sanitizeLogMessage('blob q9Zx/7Kp+Lm2Nw8Rt4Ys6Vb1Uc3Hd5==')).toBe('blob [redacted]')
+  })
+
+  it('replaces control characters so an excerpt cannot forge report lines', () => {
+    expect(sanitizeLogMessage('a\n  ok    sync agent: fine\u001b[31m')).toBe('a   ok    sync agent: fine [31m')
+  })
+
+  it('keeps host names and ordinary words readable', () => {
+    expect(sanitizeLogMessage('getaddrinfo ENOTFOUND api.telegram.org')).toBe('getaddrinfo ENOTFOUND api.telegram.org')
   })
 
   it('keeps file paths readable', () => {

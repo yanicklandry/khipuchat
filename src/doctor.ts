@@ -24,12 +24,15 @@ import type { Finding } from './doctor/types'
 import { DEFAULT_STALE_HOURS, DOCTOR_USAGE } from './doctor/usage'
 import { hostRefusal } from './platform-capabilities'
 import { MCP_HTTP_AGENT_LABEL, resolveMcpHttpAgentPaths } from './remote-mcp/agent-paths'
+import { formatSecretFileError, resolveSecretFiles } from './secret-files'
 import { createLaunchctlClient, runCommand, type CommandRunner } from './sync-agent/launchctl'
 import { readProgramArguments } from './sync-agent/plist'
 import { SYNC_AGENT_LABEL, SYNC_AGENT_LIMITS, resolveSyncAgentPaths } from './sync-agent/settings'
 import type * as ArchiveChecksModule from './doctor/archive-checks'
 
 export type ArchiveChecks = Pick<typeof ArchiveChecksModule, 'checkFreshness' | 'listConfiguredAccounts' | 'openArchive'>
+
+const CONFIG_FILE = 'khipu.config.json'
 
 const HOUR_MS = 3_600_000
 
@@ -41,10 +44,15 @@ export interface DoctorDeps {
   /** The project this doctor belongs to. */
   readonly projectRoot: string
   readonly homeDir: string
-  /** Where khipu.config.json and .env are read, as for `khipu sync`. */
+  /**
+   * Where khipu.config.json and .env are read: the current folder when it has
+   * either (as for `khipu sync`), otherwise the project, so cron needs no cd.
+   */
   readonly cwd: string
-  /** The process environment plus the cwd .env (the process wins); a copy. */
+  /** The process environment plus that folder's .env (the process wins); a copy. */
   readonly env: NodeJS.ProcessEnv
+  /** The process environment alone: the archive path, like the daemon's, never comes from that .env. */
+  readonly launchEnv: NodeJS.ProcessEnv
   readonly now: () => Date
   /** Null when the file does not exist; throws for any other read failure. */
   readonly readFile: (file: string) => string | null
@@ -115,8 +123,19 @@ export async function runDoctor(argv: readonly string[], deps: DoctorDeps, outpu
     }
   }
 
+  // Secret files (<NAME>_FILE) count as set, as they do for the daemon.
+  let env = deps.env
+  await guard('secret files', () => {
+    const secrets = resolveSecretFiles(deps.env)
+    if (secrets.ok) {
+      env = secrets.env
+      return []
+    }
+    return [{ status: 'error', check: 'secret files', message: formatSecretFileError(secrets.error) }]
+  })
+
   const syncPaths = resolveSyncAgentPaths({ projectRoot: deps.projectRoot, homeDir: deps.homeDir, nodePath: deps.execPath })
-  const configPath = path.join(deps.cwd, 'khipu.config.json')
+  const configPath = path.join(deps.cwd, CONFIG_FILE)
   let layout: SyncAgentLayout | null = null
   let statuses: ReadonlyMap<string, AccountStatus> | null = null
 
@@ -137,7 +156,8 @@ export async function runDoctor(argv: readonly string[], deps: DoctorDeps, outpu
     })
     await guard('node', () => {
       const nodePath = layout?.nodePath
-      if (nodePath === undefined || !deps.exists(nodePath)) return []
+      // Only a Node binary is run, and only with --version.
+      if (nodePath === undefined || !path.basename(nodePath).startsWith('node') || !deps.exists(nodePath)) return []
       const result = deps.run(nodePath, ['--version'])
       return checkAgentNode(nodePath, result.status === 0 ? result.stdout : null)
     })
@@ -186,7 +206,7 @@ export async function runDoctor(argv: readonly string[], deps: DoctorDeps, outpu
     } catch (err) {
       configReadError = errorCode(err)
     }
-    return checkCredentials({ configText, configReadError, env: deps.env })
+    return checkCredentials({ configText, configReadError, env })
   })
   await guard('freshness', async () => {
     let archive: ArchiveChecks
@@ -202,17 +222,17 @@ export async function runDoctor(argv: readonly string[], deps: DoctorDeps, outpu
         },
       ]
     }
-    const dbPath = resolveDbPath({ env: deps.env, cwd: deps.cwd })
-    const opened = archive.openArchive(dbPath, resolveArchiveKey(deps.env))
+    const dbPath = resolveDbPath({ env: deps.launchEnv, cwd: deps.cwd })
+    const opened = archive.openArchive(dbPath, resolveArchiveKey(env))
     if (opened.kind === 'failed') return [opened.finding]
     try {
       const known = statuses as ReadonlyMap<string, AccountStatus> | null
       return archive.checkFreshness({
-        accounts: archive.listConfiguredAccounts(configPath, deps.env),
+        accounts: archive.listConfiguredAccounts(configPath, env),
         reader: opened.reader,
         now,
         staleMs,
-        hostRefusal: (platform) => hostRefusalOrMessage(platform, deps.env),
+        hostRefusal: (platform) => hostRefusalOrMessage(platform, env),
         logStatus: (subject) => known?.get(subject),
       })
     } finally {
@@ -287,7 +307,10 @@ export function readFileTail(file: string, maxBytes: number): string | null {
 }
 
 export function createDoctorDeps(): DoctorDeps {
-  const cwd = process.cwd()
+  const projectRoot = path.join(__dirname, '..')
+  const here = process.cwd()
+  const hasSettings = [CONFIG_FILE, '.env'].some((name) => fs.existsSync(path.join(here, name)))
+  const cwd = hasSettings ? here : projectRoot
   let dotEnv: Record<string, string> = {}
   try {
     dotEnv = dotenv.parse(readFileIfPresent(path.join(cwd, '.env')) ?? '')
@@ -299,10 +322,11 @@ export function createDoctorDeps(): DoctorDeps {
     nodeVersion: process.versions.node,
     execPath: process.execPath,
     uid: process.getuid?.() ?? 0,
-    projectRoot: path.join(__dirname, '..'),
+    projectRoot,
     homeDir: os.homedir(),
     cwd,
     env: { ...dotEnv, ...process.env },
+    launchEnv: { ...process.env },
     now: () => new Date(),
     readFile: readFileIfPresent,
     fileSize: (file) => {
@@ -315,7 +339,11 @@ export function createDoctorDeps(): DoctorDeps {
     readTail: readFileTail,
     exists: (file) => fs.existsSync(file),
     run: runCommand,
-    loadArchiveChecks: () => import('./doctor/archive-checks'),
+    loadArchiveChecks: async () => {
+      const archive = await import('./doctor/archive-checks')
+      archive.probeNativeModule()
+      return archive
+    },
   }
 }
 

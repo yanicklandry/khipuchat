@@ -12,7 +12,7 @@ export const MAX_EXCERPT_CHARS = 300
 const LOG_CHECK = 'sync log'
 const AGENT_CHECK = 'sync agent'
 const DAEMON_START = '[sync-agent] started daemon pid '
-const ACCOUNT_LINE = /^\[([a-z]+)\/([^\]\s]+)\] (?:error: (.*)|up to date|synced \d+ new messages)$/
+const ACCOUNT_LINE = /^\[([a-z]+)\/(.+?)\] (?:error: (.*)|up to date|synced \d+ new messages)$/
 const SUPERVISOR_LINE = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z) \[sync-agent\] (.*)$/
 
 export type AccountStatus = { readonly kind: 'ok' } | { readonly kind: 'error'; readonly message: string }
@@ -79,12 +79,26 @@ export function fixFor(platform: string, message: string, ctx: AccountErrorConte
   return null
 }
 
-/** Masks token-like text and cuts the line, so no credential is printed from the log. */
+/** A run of 20 or more token characters that does not continue a path or a word. */
+const TOKEN_CANDIDATE = /(?<![\w/.\\-])[A-Za-z0-9_+=%-][A-Za-z0-9_+=%./-]{19,}/g
+const SECRET_ASSIGNMENT = /\b(token|key|secret|password|passwd|pwd|cookie|auth|session)(\s*[=:]\s*)[^\s,;)]+/gi
+
+/**
+ * Masks token-like text, replaces control characters (so an excerpt cannot forge or
+ * garble report lines) and cuts the line, so no credential is printed from the log.
+ * A candidate is masked when it mixes letters and digits, or has no dot or slash
+ * (so file paths and host names stay readable).
+ */
 export function sanitizeLogMessage(text: string): string {
   const masked = text
+    .replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')
     .replace(/\bxox[a-z]-[A-Za-z0-9%-]+/g, '[redacted]')
     .replace(/\bBearer\s+[^\s,;]+/gi, 'Bearer [redacted]')
-    .replace(/[A-Za-z0-9_+=%-]{32,}/g, '[redacted]')
+    .replace(SECRET_ASSIGNMENT, (_match, name: string, separator: string) => `${name}${separator}[redacted]`)
+    .replace(TOKEN_CANDIDATE, (candidate) => {
+      const mixed = /\d/.test(candidate) && /[A-Za-z]/.test(candidate)
+      return mixed || !/[./]/.test(candidate) ? '[redacted]' : candidate
+    })
   return masked.length > MAX_EXCERPT_CHARS ? `${masked.slice(0, MAX_EXCERPT_CHARS)}...` : masked
 }
 

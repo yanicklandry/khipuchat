@@ -247,6 +247,14 @@ export async function runDoctor(argv: readonly string[], deps: DoctorDeps, out: 
 - **Router**: `resolveCommand(['doctor'])` runs `src/doctor.ts`; `doctor --help` prints usage.
 - **Read-only guard**: the fake `run` records every call; tests assert only `launchctl print`, `ps` and `node --version` were run.
 
+## Review decisions
+- A WAL archive with no `-wal` and `-shm` files (no process has it open) is not opened: SQLite would create both, even read-only. Freshness is reported as not checked (warn). Encrypted archives, whose header cannot be read, are treated like WAL ones.
+- The archive checks module loads the native addon on import (`probeNativeModule`, an in-memory database), because the driver otherwise loads it lazily on the first connection and an ABI mismatch would read as a query failure.
+- An invalid `khipu.config.json` gives no accounts: falling back to `loadRegistry` would throw a parse error quoting the file.
+- `<NAME>_FILE` secret files are resolved by the doctor; a broken one is a finding, and the router no longer stops `khipu doctor` for it.
+- The archive path comes from the process environment (and the project `.env`), never from the run folder's `.env`, like the daemon.
+- Settings come from the current folder when it has `khipu.config.json` or `.env`, otherwise from the project; zero configured accounts is a warning.
+
 ## Security Considerations
 - No values of credentials or `DB_KEY` reach the output; log excerpts are sanitized; variable names are printed only when they look like names.
 - The archive is opened read-only through `openArchiveReadOnly`, which creates nothing when it is absent.

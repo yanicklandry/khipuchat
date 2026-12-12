@@ -414,11 +414,12 @@ export function main(
 ): Promise<number> {
   // Before anything reads credentials, the account check below included.
   const secrets = resolveChildEnv(env, dotEnvSettings(readEnvFile))
-  if (!secrets.ok) {
+  // The doctor reports a broken secret file itself, among its other findings.
+  if (!secrets.ok && argv[0] !== 'doctor') {
     console.error(formatSecretFileError(secrets.error))
     return Promise.resolve(1)
   }
-  const childEnv = secrets.env
+  const childEnv = secrets.ok ? secrets.env : env
 
   const deps: ResolveDeps = {
     listAccounts: (platform) => loadRegistry(undefined, childEnv).listAccounts(platform as Platform),

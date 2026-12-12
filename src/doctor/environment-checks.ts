@@ -1,6 +1,7 @@
 // Findings about the host and the configuration: Node version, Sync log size and
 // credentials. Pure: the entry reads the files and runs `node --version`.
 import { LEGACY_ENV_VARS } from '../account-registry'
+import { PLATFORM_REQUIREMENTS } from '../platform-capabilities'
 import type { Finding } from './types'
 
 const REQUIRED_NODE_MAJOR = '24'
@@ -111,6 +112,16 @@ function checkConfigReferences(raw: Record<string, unknown>, env: NodeJS.Process
   const findings: Finding[] = []
   let accounts = 0
   for (const [platform, entries] of Object.entries(raw)) {
+    if (!Object.prototype.hasOwnProperty.call(PLATFORM_REQUIREMENTS, platform)) {
+      findings.push({
+        status: 'warn',
+        check: 'credentials',
+        subject: platform,
+        message: `"${platform}" in khipu.config.json is not a known platform, so its accounts never sync`,
+        fix: `use one of: ${Object.keys(PLATFORM_REQUIREMENTS).join(', ')}`,
+      })
+      continue
+    }
     if (!Array.isArray(entries)) continue
     for (const entry of entries) {
       if (typeof entry !== 'object' || entry === null) continue
@@ -134,6 +145,7 @@ function checkConfigReferences(raw: Record<string, unknown>, env: NodeJS.Process
     }
   }
   if (findings.length > 0) return findings
+  if (accounts === 0) return [noAccounts('khipu.config.json lists no account')]
   return [{ status: 'ok', check: 'credentials', message: `${accounts} account${accounts === 1 ? '' : 's'} in khipu.config.json, every variable set` }]
 }
 
@@ -156,5 +168,16 @@ function checkLegacyVariables(env: NodeJS.ProcessEnv): Finding[] {
     }
   }
   if (findings.length > 0) return findings
+  if (configured === 0) return [noAccounts('no khipu.config.json and no platform credentials in .env')]
   return [{ status: 'ok', check: 'credentials', message: `legacy .env setup (no accounts in khipu.config.json): ${configured} platform${configured === 1 ? '' : 's'} configured in .env` }]
+}
+
+/** Usually a doctor run from the wrong folder; nothing would sync but the local platforms. */
+function noAccounts(why: string): Finding {
+  return {
+    status: 'warn',
+    check: 'credentials',
+    message: `${why}: only the local platforms (iMessage, WhatsApp, Zalo) can sync`,
+    fix: 'run khipu doctor from the khipuchat project folder, or configure accounts (khipu setup-env)',
+  }
 }

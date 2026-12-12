@@ -86,6 +86,7 @@ function deps(overrides: Partial<DoctorDeps> = {}): DoctorDeps {
     homeDir: home,
     cwd: root,
     env: { TELEGRAM_API_ID: '1', SLACK_USER_TOKEN: 'xoxc-never-printed' },
+    launchEnv: {},
     now: () => NOW,
     readFile: (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null),
     fileSize: (file) => fs.statSync(file, { throwIfNoEntry: false })?.size ?? null,
@@ -264,6 +265,57 @@ describe('runDoctor', () => {
     expect(bad.err.join('\n')).toContain('Usage: khipu doctor')
     expect(bad.out).toEqual([])
     expect(calls).toEqual([])
+  })
+})
+
+describe('runDoctor: settings', () => {
+  it('reports a broken secret file and still runs every check', async () => {
+    installCurrentAgent()
+    writeLog(HEALTHY_LOG)
+    writeConfig()
+    const { out } = await doctor(deps({ env: { TELEGRAM_API_ID: '1', SLACK_USER_TOKEN_FILE: path.join(home, 'gone') } }))
+    expect(out.find((line) => line.includes('secret files'))).toMatch(/^ {2}error secret files: SLACK_USER_TOKEN_FILE/)
+    expect(out.some((line) => line.startsWith('  ok    sync agent'))).toBe(true)
+  })
+
+  it('counts a variable given through a secret file as set', async () => {
+    installCurrentAgent()
+    writeLog(HEALTHY_LOG)
+    writeConfig()
+    const tokenFile = path.join(home, 'slack-token')
+    fs.writeFileSync(tokenFile, 'xoxc-from-file\n')
+    const { out, text } = await doctor(deps({ env: { TELEGRAM_API_ID: '1', SLACK_USER_TOKEN_FILE: tokenFile } }))
+    expect(out.find((line) => line.includes(' credentials'))).toMatch(/^ {2}ok /)
+    expect(text).not.toContain('xoxc-from-file')
+  })
+
+  it('takes the archive path from the process environment, never from the .env', async () => {
+    installCurrentAgent()
+    writeConfig()
+    let opened = ''
+    const archive: ArchiveChecks = {
+      ...archiveChecks,
+      openArchive: (dbPath) => {
+        opened = dbPath
+        return { kind: 'open', reader: fresh }
+      },
+    }
+    await doctor(
+      deps({
+        env: { TELEGRAM_API_ID: '1', SLACK_USER_TOKEN: 't', KHIPU_DB_PATH: '/from/dotenv.db' },
+        launchEnv: { KHIPU_DB_PATH: '/from/launch.db' },
+        loadArchiveChecks: async () => archive,
+      }),
+    )
+    expect(opened).toBe('/from/launch.db')
+  })
+
+  it('does not quote an invalid config file in any finding', async () => {
+    installCurrentAgent()
+    fs.writeFileSync(path.join(root, 'khipu.config.json'), '{"slack":[{"name":"a","cookie":hunter2secretpw}]}')
+    const { out, text } = await doctor(deps())
+    expect(out).toContain('  error credentials: khipu.config.json is not valid JSON')
+    expect(text).not.toContain('hunter2')
   })
 })
 

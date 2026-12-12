@@ -99,6 +99,19 @@ describe('checkCredentials', () => {
     )
   })
 
+  it('warns about an unknown platform key', () => {
+    const findings = checkCredentials({ configText: JSON.stringify({ slak: [{ name: 'default' }] }), configReadError: null, env: {} })
+    expect(findings[0]).toMatchObject({ status: 'warn', subject: 'slak', message: expect.stringContaining('not a known platform') })
+  })
+
+  it('warns when nothing is configured, usually a run from the wrong folder', () => {
+    expect(checkCredentials({ configText: null, configReadError: null, env: {} })[0]).toMatchObject({
+      status: 'warn',
+      fix: expect.stringContaining('project folder'),
+    })
+    expect(checkCredentials({ configText: '{"slack":[]}', configReadError: null, env: {} })[0].status).toBe('warn')
+  })
+
   it('warns about a partial legacy .env setup', () => {
     const findings = checkCredentials({ configText: null, configReadError: null, env: { TELEGRAM_API_ID: '1' } })
     expect(findings).toEqual([

@@ -2,6 +2,7 @@
 // module lives here, and the doctor loads this module with a dynamic import, so
 // the other checks still run when that module cannot load (a Node ABI mismatch).
 import * as fs from 'node:fs'
+import Database from 'better-sqlite3-multiple-ciphers'
 import { loadRegistry } from '../account-registry'
 import { ArchiveReadError, openArchiveReadOnly, type ArchiveFreshnessReader } from '../db-readonly'
 import type { Platform } from '../platforms/types'
@@ -25,6 +26,9 @@ export interface ArchiveAccount {
 export function listConfiguredAccounts(configPath: string, env: NodeJS.ProcessEnv): ArchiveAccount[] {
   const raw = readConfigObject(configPath)
   const accounts: ArchiveAccount[] = []
+  // Invalid: the credentials check reports it. loadRegistry would parse it again and
+  // throw an error quoting the file, which may hold a secret.
+  if (raw === 'invalid') return accounts
   if (raw !== null && Object.keys(raw).length > 0) {
     for (const platform of PLATFORMS) {
       const entries = raw[platform]
@@ -43,14 +47,45 @@ export function listConfiguredAccounts(configPath: string, env: NodeJS.ProcessEn
   return accounts
 }
 
-/** The parsed config object; null when absent or unusable (the credentials check reports why). */
-function readConfigObject(configPath: string): Record<string, unknown> | null {
+/** The parsed config object; null when absent, 'invalid' when unreadable or not an object. */
+function readConfigObject(configPath: string): Record<string, unknown> | null | 'invalid' {
+  if (!fs.existsSync(configPath)) return null
   try {
     const parsed: unknown = JSON.parse(fs.readFileSync(configPath, 'utf8'))
-    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : 'invalid'
   } catch {
-    return null
+    return 'invalid'
   }
+}
+
+/**
+ * Loads the native SQLite addon now. The driver loads it lazily on the first
+ * connection, so without this an ABI mismatch would surface as a vague query failure.
+ * An in-memory database touches no file.
+ */
+export function probeNativeModule(): void {
+  new Database(':memory:').close()
+}
+
+const SQLITE_HEADER = 'SQLite format 3\0'
+
+/**
+ * True when opening the archive could create its -wal and -shm files: a WAL archive
+ * (or an encrypted one, whose header cannot be read) whose files are absent because no
+ * process has it open. Reading it then would leave new files beside the archive.
+ */
+export function wouldCreateWalFiles(dbPath: string): boolean {
+  if (fs.existsSync(`${dbPath}-wal`) && fs.existsSync(`${dbPath}-shm`)) return false
+  const header = Buffer.alloc(20)
+  const fd = fs.openSync(dbPath, 'r')
+  try {
+    fs.readSync(fd, header, 0, header.length, 0)
+  } finally {
+    fs.closeSync(fd)
+  }
+  const plain = header.toString('latin1', 0, 16) === SQLITE_HEADER
+  // Bytes 18 and 19 are 2 in WAL mode, 1 with a rollback journal.
+  return !plain || header[18] === 2 || header[19] === 2
 }
 
 export type OpenedArchive =
@@ -63,6 +98,18 @@ export function openArchive(dbPath: string, dbKey: string | undefined): OpenedAr
     return {
       kind: 'failed',
       finding: { status: 'error', check: CHECK, message: `no archive at ${dbPath}`, fix: 'check KHIPU_DB_PATH, or run a first sync' },
+    }
+  }
+  if (wouldCreateWalFiles(dbPath)) {
+    return {
+      kind: 'failed',
+      finding: {
+        status: 'warn',
+        check: CHECK,
+        message:
+          `not checked: no process has the archive open (no ${dbPath}-wal and -shm), ` +
+          'and reading it now would create those files',
+      },
     }
   }
   try {
