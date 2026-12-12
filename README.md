@@ -205,6 +205,59 @@ To add any new AI client (Claude Desktop, Claude Code, Muse.ai, others), follow 
 
 The MCP server runs over stdio by default. To let a cloud service (for example Muse.ai) query the archive, start the opt-in remote endpoint with `khipu mcp --http`: it serves the same tools over Streamable HTTP with per-client bearer tokens and optional tool allowlists. On macOS, `khipu setup-mcp-http` installs it as a launch agent that starts at login and restarts it after a crash (`--uninstall` removes it). See [docs/REMOTE-MCP.md](docs/REMOTE-MCP.md) for tokens, running at login, publishing through Tailscale Funnel or Cloudflare Tunnel, verification, and privacy.
 
+## LLM provider and cloud opt-in
+
+`khipu ask "<question>"` answers questions about the archive with a language model, using the same tools as the MCP server. The triage agent uses the same LLM layer. By default the model is a local Ollama server and **no message content leaves your machine**.
+
+Every setting is read from the environment (or `.env`) and is optional:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `KHIPU_LLM_PROVIDER` | `ollama` | `ollama` (local server) or `openai-compatible` (any Chat Completions endpoint, for example Muse Spark) |
+| `KHIPU_LLM_BASE_URL` | ollama: `OLLAMA_HOST`, else `http://127.0.0.1:11434`; openai-compatible: required | Endpoint. Muse Spark on the Meta Model API: `https://api.meta.ai/v1` |
+| `KHIPU_LLM_MODEL` | ollama: `OLLAMA_MODEL`, else `qwen2.5`; openai-compatible: required | Model. Muse Spark recommended model: `muse-spark-1.3` |
+| `KHIPU_LLM_API_KEY` | none | Sent as `Authorization: Bearer`; ignored by Ollama. Can also be supplied as `KHIPU_LLM_API_KEY_FILE=/path/to/file` (secret file loading, see `.env.example`) |
+| `KHIPU_LLM_ALLOW_CLOUD` | off | Exactly `1` allows sending content to a non-local endpoint; any other value keeps it off |
+| `KHIPU_LLM_LOCAL_HOSTS` | none | Comma-separated hostnames you control that count as local (see below) |
+| `KHIPU_LLM_TIMEOUT_MS` | `60000` | Timeout of one provider request |
+| `KHIPU_LLM_FALLBACK` | none | `ollama`: when the cloud provider is unreachable, times out, fails, rate-limits, rejects the key, or is not available in your region, answer once on the local Ollama (`OLLAMA_HOST` / `OLLAMA_MODEL`) |
+| `KHIPU_LLM_CALL_LOG` | standard error | File that receives the cloud call log, appended one JSON line per cloud call (created owner-only) |
+| `KHIPU_LLM_LOG_CONTENT` | off | `1` adds the request turns and the model answer to each call-log line. These lines then hold message content: treat the file as sensitive |
+
+Muse Spark example (`.env`):
+
+```
+KHIPU_LLM_PROVIDER=openai-compatible
+KHIPU_LLM_BASE_URL=https://api.meta.ai/v1
+KHIPU_LLM_MODEL=muse-spark-1.3
+KHIPU_LLM_API_KEY=...
+KHIPU_LLM_ALLOW_CLOUD=1
+KHIPU_LLM_FALLBACK=ollama
+```
+
+**What leaves the machine.** An endpoint is local when its host is `localhost`, a loopback address (`127.0.0.0/8`, `::1`), or listed in `KHIPU_LLM_LOCAL_HOSTS`; every other endpoint, including private network addresses, counts as cloud. A cloud endpoint is refused before any network request unless `KHIPU_LLM_ALLOW_CLOUD=1`. With the opt-in on, the message content that the caller selects (for `khipu ask`: your question and the archive tool results the model asks for; for triage: the messages its rules allow) is sent to the configured provider. Meta's Contributor-mode models (model ids ending in `-contributor`) permit Meta to train on that content: do not use them for private messages.
+
+**Availability.** Muse Spark availability depends on Meta's geographic use policy for where you are. A refusal shows up as a "permission or region denied" error; `KHIPU_LLM_FALLBACK=ollama` is the recommended mitigation, so that LLM features keep working on the local model.
+
+**Cloud call log.** Every request to a cloud endpoint writes one JSON line, for example:
+
+```
+{"ts":"2026-12-12T10:00:00.000Z","event":"llm_call","provider":"openai-compatible","endpointHost":"api.meta.ai","model":"muse-spark-1.3","operation":"structured","purpose":"triage","outcome":"ok","errorKind":null,"durationMs":812,"attempt":1,"promptTokens":420,"completionTokens":38}
+```
+
+It holds no message text, prompt, tool data, answer, or API key unless `KHIPU_LLM_LOG_CONTENT=1`. Calls to a local endpoint are not logged.
+
+**Remote Ollama.** A non-loopback `OLLAMA_HOST` (for example a GPU box on your network) is now a cloud endpoint: set `KHIPU_LLM_ALLOW_CLOUD=1`, or, if it is a private server you control, list its hostname in `KHIPU_LLM_LOCAL_HOSTS`.
+
+**`KHIPU_LLM_LOCAL_HOSTS`.** Hostnames only, compared exactly and case-insensitively: no wildcards, IP addresses, ports, schemes, or paths (`ollama` does not match `ollama.example.com`). In Docker compose, with an `ollama` service next to khipuchat:
+
+```
+OLLAMA_HOST=http://ollama:11434
+KHIPU_LLM_LOCAL_HOSTS=ollama
+```
+
+By listing a host you assert that it is a private destination under your control: content sent to it is neither gated by `KHIPU_LLM_ALLOW_CLOUD` nor recorded in the call log, and if the name ever resolved to someone else's server, content would leave unlogged. Each listed endpoint is announced on standard error when a client starts.
+
 ## CLI tools
 
 Run any MCP tool from the terminal with `npm run cli <tool> [args]`.
@@ -287,6 +340,8 @@ By default, KhipuChat reads credentials from environment variables. For multiple
 An account entry without its token is not skipped: for Slack, Discord, email, Facebook and Signal (Beeper backend), a missing `SLACK_USER_TOKEN`, `DISCORD_TOKEN`, `EMAIL_IMAP_*` or `BEEPER_ACCESS_TOKEN` field stops the whole sync daemon, not only that platform. List those fields for every such account.
 
 When `khipu.config.json` is absent or is an empty object (`{}`), the single-account env-var resolution is used as a fallback. A file whose platforms hold only empty lists, or only unknown keys, turns the fallback off too, so nothing is synced.
+
+Sync one account by hand with `khipu sync <platform>@<name>`, for example `khipu sync slack@personal`. On a server, see [the account registry](docs/DEPLOYMENT.md#several-accounts-the-account-registry) in the deployment guide.
 
 **Platform notes:**
 

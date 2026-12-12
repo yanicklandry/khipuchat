@@ -76,17 +76,24 @@ describe('detectHostCapabilities', () => {
   })
 })
 
+const NO_ENV_FILE = (): string | null => null
+
 describe('startupWarnings', () => {
   it('warns that the archive is unencrypted on a server without a database key', () => {
-    expect(startupWarnings({ KHIPU_DEPLOYMENT: 'server' })).toEqual([UNENCRYPTED])
+    expect(startupWarnings({ KHIPU_DEPLOYMENT: 'server' }, NO_ENV_FILE)).toEqual([UNENCRYPTED])
   })
 
   it('treats an empty database key as no key', () => {
-    expect(startupWarnings({ KHIPU_DEPLOYMENT: 'server', DB_KEY: '' })).toEqual([UNENCRYPTED])
+    expect(startupWarnings({ KHIPU_DEPLOYMENT: 'server', DB_KEY: '' }, NO_ENV_FILE)).toEqual([UNENCRYPTED])
   })
 
   it('is silent on a server with a database key', () => {
     expect(startupWarnings({ KHIPU_DEPLOYMENT: 'server', DB_KEY: 'k3y' })).toEqual([])
+  })
+
+  it('is silent on a server with a database key file, in the env or in the project .env', () => {
+    expect(startupWarnings({ KHIPU_DEPLOYMENT: 'server', DB_KEY_FILE: '/run/secrets/db_key' }, NO_ENV_FILE)).toEqual([])
+    expect(startupWarnings({ KHIPU_DEPLOYMENT: 'server' }, () => 'DB_KEY_FILE=/run/secrets/db_key\n')).toEqual([])
   })
 
   it('is silent in a local deployment without a database key', () => {

@@ -5,6 +5,7 @@ import type { Platform } from './platforms/types'
 import { openArchiveReadOnly, ArchiveReadError } from './db-readonly'
 import type { ArchiveFreshnessReader } from './db-readonly'
 import { resolveDbPathOrExit } from './db-path'
+import { resolveArchiveKey } from './archive-key'
 import { loadRegistry } from './account-registry'
 import type { AccountRegistry, RegistryError } from './account-registry'
 import { PLATFORMS } from './sync-all'
@@ -132,9 +133,16 @@ export function runSyncStatus({ cwd, dbPath, env, out, err }: SyncStatusOptions)
     return fail(describeConfigError(error))
   }
 
+  let dbKey: string | undefined
+  try {
+    dbKey = resolveArchiveKey(env)
+  } catch (error) {
+    return fail((error as Error).message)
+  }
+
   let lines: string[]
   try {
-    lines = readSyncStatus(registry, dbPath, env['DB_KEY'])
+    lines = readSyncStatus(registry, dbPath, dbKey)
   } catch (error) {
     if (!(error instanceof ArchiveReadError)) throw error
     return fail(`cannot read the archive at ${dbPath}: ${error.message}`)

@@ -231,7 +231,7 @@ If you replace the contents of a secret file later, run `docker compose up -d --
 
 ### Outside compose
 
-`_FILE` settings apply to `khipu` commands, which is what every compose service runs. Direct starts such as `npm run sync:telegram`, `npm run web`, or the macOS background sync agent do not read them (`src/ingress/server.ts` and `src/backup.ts` are the exceptions).
+`_FILE` settings apply to `khipu` commands, which is what every compose service runs. Direct starts such as `npm run sync:telegram`, `npm run web`, or the macOS background sync agent do not read them (`src/ingress/server.ts` and `src/backup.ts` are the exceptions). The database key is the other exception: every process that opens the archive takes `DB_KEY` or `DB_KEY_FILE` from its environment or, when neither is set there, from the `.env` of the project directory, so a direct start does not create an unencrypted archive by mistake. A key file it cannot read, or an empty one, stops it with the same message as `khipu`, before the archive file is created.
 
 - Every `khipu` command also takes a `_FILE` setting from the `.env` of the current directory and from the `.env` of the project directory. For each setting, the process environment wins, then the current directory, then the project directory. The conflict, unreadable-file, and empty-file errors apply to these settings too, and a `<NAME>` in one of these places conflicts with a `<NAME>_FILE` in another.
 - An empty line is also a setting: `<NAME>_FILE=` or `<NAME>=` with no value, in the process environment or in a `.env`, wins over the same key lower down in that order when `khipu` looks for secret files. One exception applies afterwards: `khipu mcp --http` also loads the project `.env` itself, so there an empty line in the current directory's `.env` does not hide the project's `MCP_TOKEN_<CLIENT>` or `MCP_TOKEN_<CLIENT>_FILE`. The plain value is then used, and the `_FILE` setting stops the start with `its token was not loaded`.
@@ -748,9 +748,9 @@ docker compose exec ollama ollama pull qwen2.5
 docker compose exec sync khipu ask "who did I talk to last week?"
 ```
 
-`khipu ask` uses `OLLAMA_HOST` and `OLLAMA_MODEL` (default `qwen2.5`). The model needs memory and disk space on top of what khipuchat uses.
+`khipu ask` uses `OLLAMA_HOST` and `OLLAMA_MODEL` (default `qwen2.5`) unless `KHIPU_LLM_BASE_URL` and `KHIPU_LLM_MODEL` are set. The model needs memory and disk space on top of what khipuchat uses.
 
-`KHIPU_LLM_LOCAL_HOSTS` belongs to the llm-provider feature, which is **not part of this version**: setting it has no effect yet. With that feature, an endpoint whose hostname is neither a loopback address nor listed there counts as a cloud provider, which is refused unless cloud use is allowed. Listing `ollama` makes the service count as local, so that local-only routing works while cloud providers stay disallowed. Do not set `KHIPU_LLM_ALLOW_CLOUD` for this. The list takes hostnames only (no scheme, port, or IP address), and by listing a name you assert that it is a private destination under your control.
+`KHIPU_LLM_LOCAL_HOSTS` belongs to the llm-provider feature (see the README section "LLM provider and cloud opt-in"). An endpoint whose hostname is neither a loopback address nor listed there counts as a cloud provider, which is refused unless cloud use is allowed. Listing `ollama` makes the service count as local, so that local-only routing works while cloud providers stay disallowed. Do not set `KHIPU_LLM_ALLOW_CLOUD` for this. The list takes hostnames only (no scheme, port, or IP address), and by listing a name you assert that it is a private destination under your control.
 
 ## Data files
 

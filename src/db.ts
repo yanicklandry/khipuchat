@@ -4,6 +4,7 @@ import type { Platform } from './platforms/types'
 import { loadVecExtension, createVecSchema } from './vec-db'
 import { runMigrations, applyFtsSchema } from './db-migrations'
 import { ensureArchiveDir } from './db-path'
+import { resolveArchiveKey } from './archive-key'
 import { applySchemaRegistry } from './schema-registry'
 import { insertMessageWithEvent } from './message-insert'
 import type { InsertResult } from './event-types'
@@ -99,6 +100,8 @@ const LOCK_WAIT_MS = 5000
 const OPEN_RETRY_PAUSE_MS = 25
 
 export function initDb(path: string): Database.Database {
+  // Before the file exists: a bad key setting must not leave an empty archive behind.
+  const dbKey = path === ':memory:' ? undefined : resolveArchiveKey()
   ensureArchiveDir(path)
   const startedEmpty = path !== ':memory:' && !fs.statSync(path, { throwIfNoEntry: false })?.size
   const deadline = Date.now() + LOCK_WAIT_MS
@@ -106,7 +109,7 @@ export function initDb(path: string): Database.Database {
     const database = new Database(path)
     _db = database
     try {
-      prepareArchive(database, path)
+      prepareArchive(database, path, dbKey)
       return database
     } catch (err) {
       if (Date.now() >= deadline || !isOpenCollision(err, startedEmpty)) throw err
@@ -116,8 +119,7 @@ export function initDb(path: string): Database.Database {
   }
 }
 
-function prepareArchive(database: Database.Database, path: string): void {
-  const dbKey = process.env['DB_KEY']
+function prepareArchive(database: Database.Database, path: string, dbKey: string | undefined): void {
   if (dbKey && path !== ':memory:') {
     try {
       database.pragma(`key="${dbKey.replace(/"/g, '')}"`)
