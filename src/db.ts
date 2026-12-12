@@ -5,8 +5,12 @@ import { loadVecExtension, createVecSchema } from './vec-db'
 import { runMigrations, applyFtsSchema } from './db-migrations'
 import { ensureArchiveDir } from './db-path'
 import { resolveArchiveKey } from './archive-key'
+import { applySchemaRegistry } from './schema-registry'
+import { insertMessageWithEvent } from './message-insert'
+import type { InsertResult } from './event-types'
 
 export type { Platform }
+export type { InsertResult, InsertOutcome } from './event-types'
 export type ChatType = 'user' | 'group' | 'channel' | 'private'
 export type MessageType = 'text' | 'voice' | 'video' | 'image' | 'sticker' | 'reaction' | 'notice' | 'other'
 
@@ -131,6 +135,7 @@ function prepareArchive(database: Database.Database, path: string, dbKey: string
   database.transaction(() => {
     createSchema(database)
     runMigrations(database)
+    applySchemaRegistry(database)
     createVecSchema(database)
   }).immediate()
   database.exec("INSERT INTO messages_fts(messages_fts) VALUES ('rebuild')")
@@ -243,35 +248,19 @@ export function renameChat(chatId: number, name: string): void {
   db().prepare('UPDATE chats SET name = ? WHERE id = ?').run(name, chatId)
 }
 
-export function insertMessage(msg: Message): void {
-  db().prepare(`
-    INSERT INTO messages
-      (external_id, chat_id, sender_id, sender_name, text, type, timestamp,
-       is_sender, reply_to_external_id, platform,
-       media_file_path, media_url, media_width, media_height, ocr_text)
-    VALUES
-      (@external_id, @chat_id, @sender_id, @sender_name, @text, @type, @timestamp,
-       @is_sender, @reply_to_external_id, @platform,
-       @media_file_path, @media_url, @media_width, @media_height, @ocr_text)
-    ON CONFLICT(external_id, chat_id) DO UPDATE SET
-      is_sender = CASE WHEN excluded.is_sender = 1 THEN 1 ELSE messages.is_sender END
-  `).run({
-    external_id: msg.external_id,
-    chat_id: msg.chat_id,
-    sender_id: msg.sender_id,
-    sender_name: msg.sender_name,
-    text: msg.text,
-    type: msg.type,
-    timestamp: msg.timestamp,
-    is_sender: msg.is_sender,
-    reply_to_external_id: msg.reply_to_external_id,
-    platform: msg.platform,
-    media_file_path: msg.media_file_path ?? null,
-    media_url: msg.media_url ?? null,
-    media_width: msg.media_width ?? null,
-    media_height: msg.media_height ?? null,
-    ocr_text: msg.ocr_text ?? null,
-  })
+/**
+ * Stores a message (same data and conflict rules as always) and reports whether it
+ * was inserted, updated, or unchanged. A new message gets exactly one durable event,
+ * written in the same transaction (message-events spec).
+ */
+export function insertMessage(msg: Message): InsertResult {
+  return insertMessageWithEvent(db(), msg)
+}
+
+/** A stored message by its archive id, or null. */
+export function getMessageById(id: number): MessageRow | null {
+  const row = db().prepare('SELECT * FROM messages WHERE id = ?').get(id) as MessageRow | undefined
+  return row ?? null
 }
 
 const ALLOWED_MEDIA_KEYS = new Set(['media_file_path', 'media_width', 'media_height', 'ocr_text'])
@@ -308,9 +297,48 @@ export function getMessages(chatId: number, limit: number, beforeTimestamp?: num
   `).all(chatId, limit) as MessageRow[]
 }
 
+type FtsPart = { readonly kind: 'term' | 'operator', readonly text: string }
+
+const FTS_OPERATORS = new Set(['AND', 'OR', 'NOT'])
+const SEARCHABLE = /[\p{L}\p{N}]/u
+/** A "..." phrase that opens and closes on word edges, with an optional prefix `*`; or a bare word. */
+const QUERY_PART = /(?<=^|\s)"([^"]*)"(\*?)(?=\s|$)|\S+/g
+
+const quoted = (text: string): string => `"${text.replace(/"/g, '""')}"`
+
+/**
+ * Turns user input into an FTS5 query that cannot be a syntax error. Every word becomes a
+ * quoted phrase (all required, in any order) and keeps a trailing `*` as a prefix search; a
+ * balanced "..." stays one phrase; an uppercase AND, OR or NOT is an operator only with a
+ * search term on both sides, and a plain word otherwise. Parts with no letter or digit are
+ * dropped. NUL counts as whitespace: FTS5 would stop reading the query there. Returns '' when
+ * nothing searchable is left.
+ */
+export function toFtsQuery(query: string): string {
+  const parts: FtsPart[] = []
+  for (const match of query.replace(/\0/g, ' ').matchAll(QUERY_PART)) {
+    const [whole, phrase, prefix] = match
+    if (phrase !== undefined) {
+      if (SEARCHABLE.test(phrase)) parts.push({ kind: 'term', text: `"${phrase}"${prefix}` })
+      continue
+    }
+    if (FTS_OPERATORS.has(whole)) { parts.push({ kind: 'operator', text: whole }); continue }
+    const text = whole.replace(/\*+$/, '')
+    if (SEARCHABLE.test(text)) parts.push({ kind: 'term', text: `${quoted(text)}${whole.endsWith('*') ? '*' : ''}` })
+  }
+  return parts.map((part, i) => {
+    if (part.kind === 'term') return part.text
+    const between = parts[i - 1]?.kind === 'term' && parts[i + 1]?.kind === 'term'
+    return between ? part.text : quoted(part.text)
+  }).join(' ')
+}
+
 export function searchMessages(query: string, filters?: DbSearchFilters): SearchResult[] {
+  const ftsQuery = toFtsQuery(query)
+  if (!ftsQuery) return []
+
   const { chatId, platform, account, since, until, type, limit = 100 } = filters ?? {}
-  const args: unknown[] = [query]
+  const args: unknown[] = [ftsQuery]
   let extra = ''
   if (chatId !== undefined) { extra += ' AND m.chat_id = ?'; args.push(chatId) }
   if (platform !== undefined) { extra += ' AND m.platform = ?'; args.push(platform) }

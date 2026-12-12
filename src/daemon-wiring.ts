@@ -1,0 +1,30 @@
+/**
+ * The light composition module for collaborators one in-daemon feature hands to
+ * others (decisions D12, D14, D17). Used by daemon-services.ts (builds ctx.shared
+ * once) and by the CLI entries `src/cli-entries/triage-cli.ts` and
+ * `src/cli-entries/notify-cli.ts`, the only sanctioned outside consumers.
+ *
+ * Import rule (Req 11.10): only `import type` and composition functions (later:
+ * action-runner's `composeActionSeams`). Never a service runtime, a start function,
+ * daemon-services.ts, watch-events.ts, event-bus.ts, or db.ts, so a CLI entry can
+ * load it without pulling in the daemon.
+ *
+ * Field ownership (decision D17): created empty here. triage-agent adds
+ * `readonly actionCatalog?: ActionCatalog` (with `import type { ActionCatalog } from
+ * './triage/action-catalog'`) and notifier adds `readonly approvalOffer?: ApprovalOffer`
+ * (with `import type { ApprovalOffer } from './notify/approval-offer'`). action-runner
+ * only fills the composeSharedWiring body, reading configuration from `env`, never
+ * from process.env.
+ */
+
+/** Collaborators one feature hands to others. Every field is optional: absent means "use your own empty default". */
+// eslint-disable-next-line @typescript-eslint/no-empty-interface, @typescript-eslint/no-empty-object-type
+export interface DaemonSharedWiring {
+  // actionCatalog?: added by triage-agent; read by triage-agent (daemon entry and CLI entry)
+  // approvalOffer?: added by notifier; read by notifier (daemon entry and CLI entry)
+}
+
+export function composeSharedWiring(env: NodeJS.ProcessEnv): DaemonSharedWiring {
+  void env
+  return {}
+}
