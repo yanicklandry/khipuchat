@@ -54,13 +54,19 @@ const db: Database.Database = openArchive()
 
 export { isConfigured } from './platform-capabilities'
 
-/** Returns the polling interval in ms for the given platform. */
-export function getIntervalMs(platform: Platform): number {
+/**
+ * Returns the polling interval in ms for the given platform: a valid
+ * WATCH_INTERVAL_<PLATFORM>_MS wins, then the adapter's own default, then 5 minutes.
+ */
+export function getIntervalMs(platform: Platform, adapterDefault?: number): number {
   const envKey = `WATCH_INTERVAL_${platform.toUpperCase()}_MS`
   const raw = process.env[envKey]
   if (raw !== undefined) {
     const parsed = parseInt(raw, 10)
     if (Number.isFinite(parsed) && parsed > 0) return parsed
+  }
+  if (adapterDefault !== undefined && Number.isFinite(adapterDefault) && adapterDefault > 0) {
+    return Math.floor(adapterDefault)
   }
   return DEFAULT_INTERVAL_MS
 }
@@ -201,7 +207,7 @@ async function main(): Promise<void> {
   }
 
   for (const adapter of adapters) {
-    const intervalMs = getIntervalMs(adapter.platform)
+    const intervalMs = getIntervalMs(adapter.platform, adapter.pollIntervalMs)
     console.log(`[${adapter.platform}/${adapter.account}] polling every ${intervalMs}ms`)
 
     void pollCycle(adapter, db)

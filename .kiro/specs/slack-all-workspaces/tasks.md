@@ -5,29 +5,29 @@
 > - cloud-deployment: `resolveDbPath` (task 1.1) and the secret-file allowlist in `src/secret-files.ts` that already lists `SLACK_USER_TOKEN`, `SLACK_COOKIE`, and `^SLACK_(TOKEN|COOKIE)_[A-Z0-9_]+$` (task 1.4, D2).
 > - Tasks 1.4 and 1.5 need the schema registry; 5.4, 7.2, and 8.2 need the other items. Every other task, including 4.3 and 5.1, uses an injected historical-scope wrapper and runs without them. Slack never writes the platform last-sync time (D1).
 
-- [ ] 1. Foundation: shared types, primitives, and persistence
-- [ ] 1.1 Define Slack wire types, timestamp helpers, and secret redaction
+- [x] 1. Foundation: shared types, primitives, and persistence
+- [x] 1.1 Define Slack wire types, timestamp helpers, and secret redaction
   - Declare the conversation, message (thread fields, bot fields), identity, failure union, result, and message batch types used by every Slack module
   - Provide timestamp comparison and max helpers that compare seconds then fraction without float loss, plus conversion to epoch seconds
   - Provide a redaction helper that masks exact secret values and any `xox?-` token pattern
   - Unit tests prove ordering of close timestamps and that redacted text contains neither a sample token nor a sample cookie
   - _Requirements: 10.1_
 
-- [ ] 1.2 Parse credentials, fingerprint them, and classify Slack error codes
+- [x] 1.2 Parse credentials, fingerprint them, and classify Slack error codes
   - Session backend for `xoxc-` tokens requiring a cookie, app backend for `xoxp-` tokens, misconfiguration results for missing token, missing cookie, and unsupported prefixes, with messages that never echo the secret
   - Cookie normalization (trim, strip `d=`, URL-encode only when not already encoded) and a short non-reversible fingerprint
   - Error code classification into auth, restricted, conversation, and other per the design table
   - Unit tests cover every prefix case, cookie forms, fingerprint stability, and every listed error code
   - _Requirements: 1.1, 1.2, 1.3, 1.4, 3.2, 3.3, 10.2_
 
-- [ ] 1.3 Resolve per-account Slack settings with defaults and warnings
+- [x] 1.3 Resolve per-account Slack settings with defaults and warnings
   - Account field wins over environment, environment wins over default, for watch and exclude lists, watch-DMs flag, tier intervals, windows, limits, budgets, history depth, degraded threshold, and optional workspace ID
   - Watch and exclude entries normalized (IDs kept, names lowercased without `#`)
   - Invalid or non-positive numbers fall back to the default and produce a warning naming the setting
   - Unit tests show precedence, normalization, and the warning text for an invalid interval
   - _Requirements: 1.6, 6.6, 6.7_
 
-- [ ] 1.4 Build the generic account health store
+- [x] 1.4 Build the generic account health store
   - Define the account health table in a DDL-only schema module (`src/account-health-schema.ts`, `applyAccountHealthSchema`) registered with one import and one entry in message-events' schema registry; no lazy schema creation on first use
   - Store the changed and checked times as unix seconds
   - Record reports in one transaction, bump the global sequence only when status or reason changes, always update the checked time
@@ -38,7 +38,7 @@
   - _Requirements: 3.1, 3.7, 3.8_
   - _Depends: message-events schema registry (D6)_
 
-- [ ] 1.5 Build the Slack state store
+- [x] 1.5 Build the Slack state store
   - Define the Slack account identity, per-conversation state, and thread tables in a DDL-only schema module (`src/platforms/slack/schema.ts`, `applySlackSchema`) registered with one import and one entry in message-events' schema registry; the state store itself holds no DDL and creates nothing lazily
   - Label millisecond columns (`verified_at`, `last_polled_at`) as epoch ms and the thread activity column as unix seconds in the schema
   - Provide identity save and lookup by workspace ID, conversation upsert, cursor advance that never moves backwards, polled marker, history import progress, membership marking, history import reset, thread upsert, and active thread listing ordered by recent activity with a limit
@@ -46,7 +46,7 @@
   - _Requirements: 1.6, 4.7, 5.2, 7.1, 7.2_
   - _Depends: message-events schema registry (D6)_
 
-- [ ] 1.6 Let adapters supply their default daemon interval
+- [x] 1.6 Let adapters supply their default daemon interval
   - Add the optional poll interval field to the platform adapter contract
   - The daemon interval selection uses the platform environment override first, then the adapter's value, then the existing default
   - Unit tests show the env override wins, the adapter value applies when env is unset, and other platforms keep the 5 minute default
