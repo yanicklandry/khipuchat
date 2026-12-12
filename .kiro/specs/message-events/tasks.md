@@ -4,14 +4,14 @@
 >
 > Note: `npm run typecheck` is broken repo-wide (pre-existing). "Compiles" below means `tsc --noEmit` reports no errors for the new or changed files (filtered output) and vitest loads them.
 
-- [ ] 1. Foundation: shared contracts, schema, and origin scope
-- [ ] 1.1 Declare the shared event stream contracts
+- [x] 1. Foundation: shared contracts, schema, and origin scope
+- [x] 1.1 Declare the shared event stream contracts
   - Declare, exactly as specified in design.md (EventTypes): the origin and insert outcome unions, the insert result, the event row shape, read options and batch, registration options, consumer status, the recorded-events signal, ingest stats and ingest outcome, the event bus error with its codes, and the consumer name pattern.
   - Strict TypeScript, no `any`; the only runtime code is the error class and the name pattern.
   - Observable completion: filtered `tsc --noEmit` output shows no errors in the new types module, and a test in `tests/event-bus.test.ts` confirms the name pattern accepts `triage-agent` and rejects an empty name, an uppercase name, a name starting with a digit, and a 65-character name.
   - _Requirements: 2.5, 4.3_
 
-- [ ] 1.2 Add the event stream tables to every archive on open through the shared schema registry
+- [x] 1.2 Add the event stream tables to every archive on open through the shared schema registry
   - Create the DDL-only event schema module: the events table (never-reused increasing ids, one event per message, cascade on message delete, origin restricted to live or backfill), the consumer positions table, and the creation-time index, exactly as in the design's physical data model; it imports nothing but the better-sqlite3 type.
   - Create the schema registry exactly as in design.md (SchemaRegistry): the ordered module list with the event schema as its first entry, and the apply function that applies each module in order and rethrows a failure with the module's name.
   - Make archive open call the registry exactly once, right after the existing migrations; archive open names no feature schema function directly.
@@ -20,7 +20,7 @@
   - Observable completion: the migration and registry tests pass and the existing database tests still pass.
   - _Requirements: 2.4, 2.6, 4.6, 9.1, 9.2, 9.3, 10.1, 10.2, 10.3, 10.4, 10.5_
 
-- [ ] 1.3 (P) Build the async-scoped origin context
+- [x] 1.3 (P) Build the async-scoped origin context
   - Requires 1.1 (uses its insert result, ingest stats, and ingest outcome types); can run in parallel with 1.2 only.
   - Provide the scope runner that runs an async function under a given origin, collects per-scope stats, closes the scope when the function settles, and resolves (never rejects) with success or the error plus stats.
   - Report the current origin as the open scope's origin, or backfill when there is no scope or the scope is closed; record insert results into the open scope and every still-open enclosing scope.
@@ -31,8 +31,8 @@
   - _Boundary: IngestContext_
   - _Depends: 1.1_
 
-- [ ] 2. Core: insert outcome, wake-up signal, consumer API, retention
-- [ ] 2.1 Report the insert outcome and append the event atomically
+- [x] 2. Core: insert outcome, wake-up signal, consumer API, retention
+- [x] 2.1 Report the insert outcome and append the event atomically
   - Create the event store (data statements only; table creation stays in the event schema module) with its append function, which takes platform and account from the chat row (falling back to the message platform and `default`) and records the message timestamp, origin, and recording time in unix seconds.
   - Replace the single upsert with the design's insert-or-skip, conditional sender upgrade, and lookup sequence inside one transaction, so stored data and conflict behavior are identical to today; on a new message append one event with the current origin, and record the result into the origin scope after the transaction.
   - Make the archive's public insert function return the result; do not expose any event-writing function to adapters.
@@ -41,19 +41,19 @@
   - _Requirements: 1.1, 1.2, 1.3, 1.4, 2.1, 2.2, 2.3, 2.5, 2.6, 2.7, 7.5, 9.6_
   - _Depends: 1.2, 1.3_
 
-- [ ] 2.2 Add the stored-message lookup by archive id
+- [x] 2.2 Add the stored-message lookup by archive id
   - Add the archive lookup that returns a stored message by its archive id, or nothing when absent.
   - Observable completion: tests in `tests/message-insert.test.ts` show the lookup returns the row stored by an insert and returns nothing for an unknown id.
   - _Requirements: 1.5_
 
-- [ ] 2.3 (P) Build the in-process wake-up signal
+- [x] 2.3 (P) Build the in-process wake-up signal
   - Provide subscribe (returning an unsubscribe), notify (synchronous fan-out with each listener isolated and failures logged), and wait-for-events with a timeout and an optional abort signal that resolves signalled, timeout, or aborted and always cleans up.
   - Observable completion: `tests/event-signal.test.ts` shows every subscribed listener receives one signal, a throwing listener does not stop the others, an unsubscribed listener receives nothing, and the wait resolves signalled, timeout (with fake timers), and aborted (including when already aborted).
   - _Requirements: 6.3, 6.4, 6.5, 6.6_
   - _Boundary: EventSignal_
   - _Depends: 1.1_
 
-- [ ] 2.4 Provide consumer registration, reading, acknowledging, and status
+- [x] 2.4 Provide consumer registration, reading, acknowledging, and status
   - Requires 2.1 (tests produce events through the real insert function) and 2.3 (re-exports the signal functions).
   - In the event store add the select-after, highest assigned id, cursor, and status functions; in the consumer module register a consumer idempotently with a start position after the newest assigned event (default) or at the beginning, reject invalid names and unknown consumers with the documented error codes, and remove a consumer.
   - Read events after the consumer's position in ascending order, bounding examined rows by the clamped limit, leaving out backfill unless asked, and returning the acknowledge position covering every examined row; reading never writes.
@@ -63,15 +63,15 @@
   - _Requirements: 2.4, 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.8, 5.9_
   - _Depends: 2.1, 2.3_
 
-- [ ] 2.5 Provide event retention
+- [x] 2.5 Provide event retention
   - Requires 2.4 (cursors and consumer removal); extends the same consumer module, event store, and test file. Owns `pruneEvents`, `resolveRetentionDays`, `DEFAULT_RETENTION_DAYS`, and the store's `deleteEligibleEvents`.
   - Delete events older than the retention period whose id is at or below every registered consumer's position, or every old event when no consumer is registered; never delete recent or not-yet-passed events.
   - Resolve the retention period from the operator's setting: default 7 days, whole days of at least 1, default plus a warning when the value is present but invalid.
   - Observable completion: tests with a fixed clock show the eligibility rules for zero, one, and several consumers, a removed consumer no longer holding back deletion, and the configuration resolution for missing, valid, and invalid values.
   - _Requirements: 8.1, 8.2, 8.3, 8.4, 8.5_
 
-- [ ] 3. Integration: daemon, one-shot sync, and Telegram listener
-- [ ] 3.1 Wire origin scopes and wake-up signals into the watch daemon cycle
+- [x] 3. Integration: daemon, one-shot sync, and Telegram listener
+- [x] 3.1 Wire origin scopes and wake-up signals into the watch daemon cycle
   - Requires 2.1, 2.3, and 2.4. Creates the daemon wiring module with the cycle runner and the cycle report.
   - The cycle runner looks up the platform account sync time itself, chooses live for the incremental path and backfill for the full path exactly as the cycle does today, runs the adapter call inside the origin scope, logs and signals when events were recorded, and rethrows an adapter failure after signalling.
   - Replace the cycle's inline sync time lookup and incremental-or-full branch with that runner, leaving the message-count logic, embedding trigger, and log lines untouched.
@@ -81,7 +81,7 @@
   - _Requirements: 3.1, 3.2, 6.1, 6.2, 6.6, 7.1, 7.3, 7.4_
   - _Depends: 2.1, 2.3, 2.4_
 
-- [ ] 3.2 Provide event retention as the first daemon service
+- [x] 3.2 Provide event retention as the first daemon service
   - Requires 3.1, 2.5, and 3.6; extends the daemon wiring module and the daemon service registry.
   - Add the retention runner (reads the operator setting from the given environment, logs the warning, prunes, logs the deleted count, catches and logs any error).
   - Add the event retention service exactly as in design.md (WatchEvents): it runs retention on start, runs it hourly in watch mode, clears its interval on stop, and never declines to start; its drain branches on the run mode: in watch mode (signal shutdown) it starts no new run and resolves immediately, in single-pass mode (drained first in forward order) it runs retention once and resolves. Register it as the first daemon service entry.
@@ -90,7 +90,7 @@
   - _Requirements: 8.4, 8.5, 8.6, 8.7, 11.2, 11.6, 11.9_
   - _Depends: 2.5, 3.1, 3.6_
 
-- [ ] 3.3 (P) Tag one-shot sync runs with their origin
+- [x] 3.3 (P) Tag one-shot sync runs with their origin
   - Run the chosen adapter call of a one-shot sync inside a live scope in incremental mode and a backfill scope in full or forced mode, rethrowing a failed run's error; sync state and forced rebuild behavior unchanged; no signal sent.
   - The existing sync runner tests use their own local database handle, not the archive singleton, so the new tests have the fake adapter capture the current origin during its call and assert on it.
   - Observable completion: tests in `tests/sync-runner.test.ts` show the adapter sees live in incremental mode and backfill on first sync and forced runs, and the existing sync runner tests pass.
@@ -98,7 +98,7 @@
   - _Boundary: SyncRunner wiring_
   - _Depends: 1.3_
 
-- [ ] 3.4 (P) Mark the standalone Telegram live listener's messages live
+- [x] 3.4 (P) Mark the standalone Telegram live listener's messages live
   - Run the body of the standalone listener's new-message handler inside a live scope, rethrowing any failure so error behavior is unchanged; the adapter object's no-op listener is untouched.
   - New `tests/telegram-listener.test.ts`: a fake client captures the registered handler; the image and embedding modules are mocked; the handler is invoked with a text message against an in-memory archive.
   - Observable completion: the test shows the message is stored with exactly one live event, and the existing Telegram tests pass.
@@ -106,7 +106,7 @@
   - _Boundary: Telegram listener wiring_
   - _Depends: 2.1_
 
-- [ ] 3.5 Record the daemon sync time when the cycle's adapter call resolves
+- [x] 3.5 Record the daemon sync time when the cycle's adapter call resolves
   - Requires 3.1; extends the cycle runner in the daemon wiring module. Absorbs roadmap candidate `watch-lastsync` (decision D1).
   - Capture the cycle start time in unix seconds before the adapter call; when the adapter call resolves write it as the platform account sync time; when it rejects leave the sync time unchanged. "Resolves" is the whole rule: an adapter that logs a problem but resolves (Slack's auth-failed cycle) still advances it. No other daemon code writes the sync time.
   - Observable completion: tests in `tests/watch-events.test.ts` on a fresh in-memory archive with a fake adapter that defines both paths show two consecutive daemon cycles: the first takes the full path and tags its events backfill, the second takes the incremental path and tags its events live, and the stored sync time equals the first cycle's start time from an injected clock; a cycle whose adapter call rejects leaves the sync time unchanged and the next cycle repeats the full path; a cycle whose adapter call resolves after logging a problem advances the sync time; the watch tests still pass.
@@ -114,7 +114,7 @@
   - _Boundary: WatchEvents_
   - _Depends: 3.1_
 
-- [ ] 3.6 (P) Build the shared wiring module and the daemon service registry, and wire them into the watch daemon
+- [x] 3.6 (P) Build the shared wiring module and the daemon service registry, and wire them into the watch daemon
   - Requires 1.1 only; can run in parallel with 3.3 and 3.4. Creates the light shared wiring module exactly as in design.md (DaemonWiring): the shared wiring type, created empty (triage-agent and notifier each add their one optional field with its type-only import, as the design says), and the composition function, which returns an empty wiring in this spec. The module imports only types and composition functions, never a service runtime, the service registry, the daemon cycle module, the consumer module, or the archive.
   - Creates the daemon service registry module exactly as in design.md (DaemonServices): run mode type, service handle with the documented watch versus once drain contract, service context with exactly archive handle, environment, run mode, and shared wiring (no logger, no top-level catalog or offer), the ordered service list (empty until 3.2 adds event retention), the one overall shutdown deadline constant of 25 seconds, the single-pass per-service bound constant of 120 seconds, start, signal-shutdown stop, and single pass. It imports the wiring module and re-exports the shared wiring type.
   - Start builds the shared wiring once, calls each service once in order with one shared context, skips and logs a service that declines, and logs and skips a service that fails to start.
@@ -127,15 +127,15 @@
   - _Boundary: DaemonServices, DaemonWiring_
   - _Depends: 1.1_
 
-- [ ] 4. Validation
-- [ ] 4.1 End-to-end consumer flow across cycles and restarts
+- [x] 4. Validation
+- [x] 4.1 End-to-end consumer flow across cycles and restarts
   - New `tests/message-events-e2e.test.ts` on a temp-file archive (so a restart can reopen the same archive).
   - Two fake adapters run concurrently through the daemon cycle runner: a first cycle without a sync point produces backfill events, the second cycle reaches the incremental path only through the sync time the first cycle recorded (no manual seeding) and produces live events, and the two adapters' origins never mix.
   - A registered consumer waiting for events is woken by the cycle signal, reads only the live events, and acknowledges. A second consumer reads without acknowledging; the test then simulates a restart by resetting modules and reopening the same archive file, and that consumer receives the same events again. Retention then deletes only events every consumer has passed.
   - Observable completion: the end-to-end test passes and demonstrates the consumer loop contract from design.md.
   - _Requirements: 2.1, 3.1, 3.2, 3.4, 5.2, 5.4, 5.7, 6.1, 6.6, 7.6, 8.1_
 
-- [ ] 4.2 Full regression and constraint check
+- [x] 4.2 Full regression and constraint check
   - Run the full test suite under Node 24, including the surface-parity, database, watch, sync runner, and every adapter test.
   - Confirm no dependency was added, source changes are limited to the design's file plan (new test files allowed), and every new source file stays under 200 lines.
   - Observable completion: the full suite passes with zero failures and the dependency list is unchanged.

@@ -9,6 +9,7 @@ import { initDb, getDb, upsertChat, insertMessage, getLastSyncedId, setLastSynce
 import { exitIfHostUnsupported } from '../../platform-capabilities'
 import { parseAccountArg, runSyncEntrypoint } from '../../sync-runner'
 import { isIndexed } from '../../vec-db'
+import { runIngest } from '../../ingest-context'
 import { embedNewMessages, embedNewChats } from '../../index-embeddings'
 import type { PlatformAdapter } from '../types'
 import type { AccountCredentials } from '../../account-registry'
@@ -208,19 +209,23 @@ export async function runBackfill(
 
 export function startListener(client: TelegramClient): void {
   client.addEventHandler(async (event: NewMessageEvent) => {
-    const msg = event.message as unknown as MsgLike
-    const chatId = getPeerChatId(msg.peerId)
-    if (chatId === null) return
-    const row = msgToRow(msg, chatId)
-    if (row) {
-      insertMessage(row)
-      if (row.type === 'image') {
-        await processImageMessages(client, chatId, [msg] as RawTelegramMessage[])
+    // A message the live listener receives is a live event (message-events Req 3.6).
+    const outcome = await runIngest('live', async () => {
+      const msg = event.message as unknown as MsgLike
+      const chatId = getPeerChatId(msg.peerId)
+      if (chatId === null) return
+      const row = msgToRow(msg, chatId)
+      if (row) {
+        insertMessage(row)
+        if (row.type === 'image') {
+          await processImageMessages(client, chatId, [msg] as RawTelegramMessage[])
+        }
+        if (isIndexed('messages')) await embedNewMessages([chatId])
+        if (isIndexed('chats')) await embedNewChats([chatId])
+        console.log(`New message in chat ${chatId}`)
       }
-      if (isIndexed('messages')) await embedNewMessages([chatId])
-      if (isIndexed('chats')) await embedNewChats([chatId])
-      console.log(`New message in chat ${chatId}`)
-    }
+    })
+    if (!outcome.ok) throw outcome.error
   }, new NewMessage({}))
 }
 

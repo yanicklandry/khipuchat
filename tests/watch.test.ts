@@ -17,6 +17,20 @@ vi.mock('../src/db', () => ({
     }),
   })),
   getPlatformLastSyncedAt: vi.fn().mockReturnValue(null),
+  setPlatformLastSyncedAt: vi.fn(),
+}))
+
+// message-events: the daemon signals consumers and hosts in-daemon services; both stubbed here.
+vi.mock('../src/event-bus', () => ({
+  notifyEventsRecorded: vi.fn(),
+  pruneEvents: vi.fn().mockReturnValue(0),
+  resolveRetentionDays: vi.fn().mockReturnValue({ days: 7, warning: null }),
+}))
+
+vi.mock('../src/daemon-services', () => ({
+  startDaemonServices: vi.fn().mockReturnValue([]),
+  stopDaemonServices: vi.fn().mockResolvedValue(undefined),
+  runSinglePass: vi.fn().mockResolvedValue(undefined),
 }))
 
 vi.mock('../src/index-embeddings', () => ({
@@ -650,5 +664,91 @@ describe('getIntervalMs', () => {
   it('returns DEFAULT_INTERVAL_MS when env var is set to a non-numeric string', () => {
     process.env[ENV_KEY] = 'not-a-number'
     expect(getIntervalMs('telegram')).toBe(DEFAULT_INTERVAL_MS)
+  })
+})
+
+describe('daemon services wiring (message-events)', () => {
+  let savedArgv: string[]
+  let listenersBefore: { SIGINT: NodeJS.SignalsListener[]; SIGTERM: NodeJS.SignalsListener[] }
+
+  beforeEach(() => {
+    vi.resetModules()
+    vi.useFakeTimers()
+    savedArgv = process.argv
+    listenersBefore = {
+      SIGINT: process.listeners('SIGINT') as NodeJS.SignalsListener[],
+      SIGTERM: process.listeners('SIGTERM') as NodeJS.SignalsListener[],
+    }
+  })
+
+  afterEach(() => {
+    for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+      for (const listener of process.listeners(signal)) {
+        if (!listenersBefore[signal].includes(listener as NodeJS.SignalsListener)) process.removeListener(signal, listener)
+      }
+    }
+    process.argv = savedArgv
+    vi.doUnmock('../src/deployment')
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  /** Boots the daemon with one discord account whose backfill runs `runBackfill`. */
+  async function boot(argv: string[], runBackfill: () => Promise<void>) {
+    process.argv = [...savedArgv.slice(0, 2), ...argv]
+    vi.doMock('../src/deployment', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('../src/deployment')>()),
+      detectHostCapabilities: () => SERVER_LINUX,
+    }))
+    const { loadRegistry } = await import('../src/account-registry')
+    vi.mocked(loadRegistry).mockReturnValue(registryWith({ discord: ['a'] }))
+    const discord = await import('../src/platforms/discord/sync')
+    vi.mocked(discord.createDiscordAdapter).mockImplementation((account: string): PlatformAdapter => ({
+      platform: 'discord', account, runBackfill: vi.fn(runBackfill), startListener: vi.fn(),
+    }))
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
+    const watch = await import('../src/watch')
+    const services = await import('../src/daemon-services')
+    await vi.advanceTimersByTimeAsync(0)
+    return { watch, services, exitSpy }
+  }
+
+  it('starts the daemon services once in watch mode with the archive and the environment', async () => {
+    const { services } = await boot([], async () => undefined)
+    expect(services.startDaemonServices).toHaveBeenCalledTimes(1)
+    const [base] = vi.mocked(services.startDaemonServices).mock.calls[0]
+    expect(base.mode).toBe('watch')
+    expect(base.env).toBe(process.env)
+    expect(base.db).toBeDefined()
+    expect(services.runSinglePass).not.toHaveBeenCalled()
+  })
+
+  it('runs the single pass after the --once cycles, then exits', async () => {
+    const { services, exitSpy } = await boot(['--once'], async () => undefined)
+    const discord = await import('../src/platforms/discord/sync')
+    const adapter = vi.mocked(discord.createDiscordAdapter).mock.results[0].value as PlatformAdapter
+    expect(vi.mocked(services.startDaemonServices).mock.calls[0][0].mode).toBe('once')
+    expect(services.runSinglePass).toHaveBeenCalledTimes(1)
+    const cycleAt = vi.mocked(adapter.runBackfill).mock.invocationCallOrder[0]
+    const passAt = vi.mocked(services.runSinglePass).mock.invocationCallOrder[0]
+    expect(passAt).toBeGreaterThan(cycleAt)
+    expect(exitSpy).toHaveBeenCalledWith(0)
+    expect(exitSpy.mock.invocationCallOrder[0]).toBeGreaterThan(passAt)
+  })
+
+  it('on SIGTERM waits at most 15 s for an in-flight cycle, then stops the services, then exits', async () => {
+    const { watch, services, exitSpy } = await boot([], () => new Promise<void>(() => undefined))
+    expect(watch.CYCLE_DRAIN_TIMEOUT_MS).toBe(15_000)
+    const added = process.listeners('SIGTERM').filter(l => !listenersBefore.SIGTERM.includes(l as NodeJS.SignalsListener))
+    expect(added).toHaveLength(1)
+    ;(added[0] as () => void)()
+    await vi.advanceTimersByTimeAsync(14_800)
+    expect(services.stopDaemonServices).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(400)
+    expect(services.stopDaemonServices).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(services.stopDaemonServices).mock.calls[0][0]).toBe(vi.mocked(services.startDaemonServices).mock.results[0].value)
+    expect(exitSpy).toHaveBeenCalledWith(0)
   })
 })

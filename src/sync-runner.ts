@@ -4,6 +4,7 @@ import type { AccountRegistry } from './account-registry'
 import { loadRegistry } from './account-registry'
 import { getPlatformLastSyncedAt, setPlatformLastSyncedAt, rebuildFtsIndex } from './db'
 import { rebuildEmbeddings } from './index-embeddings'
+import { runIngest } from './ingest-context'
 
 export interface SyncRunOptions {
   force: boolean
@@ -49,12 +50,16 @@ export async function runPlatformSync(
 
   process.stdout.write(mode + '\n')
 
-  if (mode === 'incremental') {
-    const since = getPlatformLastSyncedAt(adapter.platform, adapter.account)!
-    await adapter.syncIncremental!(db, new Date(since * 1000))
-  } else {
-    await adapter.runBackfill(db)
-  }
+  // Live events only for an incremental run; first syncs and --force re-reads are backfill.
+  const outcome = await runIngest(mode === 'incremental' ? 'live' : 'backfill', async () => {
+    if (mode === 'incremental') {
+      const since = getPlatformLastSyncedAt(adapter.platform, adapter.account)!
+      await adapter.syncIncremental!(db, new Date(since * 1000))
+    } else {
+      await adapter.runBackfill(db)
+    }
+  })
+  if (!outcome.ok) throw outcome.error
 
   setPlatformLastSyncedAt(adapter.platform, adapter.account, runStartedAt)
 
