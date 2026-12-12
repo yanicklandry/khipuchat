@@ -6,8 +6,9 @@ import Database from 'better-sqlite3-multiple-ciphers'
 import { currentOrigin } from '../src/ingest-context'
 
 // Hoisted by vitest above every import, as these always were when they sat in the
-// beforeEach blocks below (the last registration won: getPlatformLastSyncedAt returns null).
-// getPlatformLastSyncedAt/setPlatformLastSyncedAt then operate on the in-memory db per test.
+// beforeEach blocks below (the last registration won). Tests set getPlatformLastSyncedAt
+// themselves; the top-level beforeEach below resets it, because since vitest 3
+// restoreAllMocks no longer resets vi.fn() mocks between tests.
 vi.mock('../src/db', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/db')>()
   return {
@@ -21,6 +22,11 @@ vi.mock('../src/db', async (importOriginal) => {
 vi.mock('../src/index-embeddings', () => ({
   rebuildEmbeddings: vi.fn().mockResolvedValue(undefined),
 }))
+
+beforeEach(async () => {
+  const { getPlatformLastSyncedAt } = await import('../src/db')
+  vi.mocked(getPlatformLastSyncedAt).mockReset().mockReturnValue(null)
+})
 
 // ── parseSyncArgs ─────────────────────────────────────────────────────────────
 

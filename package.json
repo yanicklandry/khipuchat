@@ -67,7 +67,6 @@
     "better-sqlite3-multiple-ciphers@12.11.1": true
   },
   "overrides": {
-    "tar": "^8.0.2",
     "sharp": "^0.35.6"
   }
 }
