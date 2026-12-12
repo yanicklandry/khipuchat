@@ -3,6 +3,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
 import { loadRegistry } from '../src/account-registry'
+import { PLATFORMS } from '../src/sync-all'
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -270,5 +271,123 @@ describe('loadRegistry — validation errors', () => {
     expect(reg.listAccounts('slack')).toEqual(['Work', 'work'])
     expect(reg.credentialsFor('slack', 'Work').fields['userToken']).toBe('tok-Work')
     expect(reg.credentialsFor('slack', 'work').fields['userToken']).toBe('tok-work')
+  })
+})
+
+// ── README examples ──────────────────────────────────────────────────────────
+
+/** The ```json blocks of README.md that follow `marker`, up to the next `## ` heading. */
+function readmeJsonBlocks(marker: string): string[] {
+  const readme = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8')
+  const start = readme.indexOf(marker)
+  if (start < 0) throw new Error(`README marker not found: ${marker}`)
+  const rest = readme.slice(start + marker.length)
+  const end = rest.search(/^## /m)
+  const section = end < 0 ? rest : rest.slice(0, end)
+  return [...section.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1])
+}
+
+/** Every `$VAR` the config references, set to a dummy value. */
+function envFor(text: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {}
+  for (const m of text.matchAll(/"\$([A-Z0-9_]+)"/g)) env[m[1]] = `value-of-${m[1]}`
+  return env
+}
+
+/** The credential fields each platform's adapter reads (src/platforms/<platform>/sync.ts). */
+const ADAPTER_FIELDS: Record<string, readonly string[]> = {
+  telegram: ['TELEGRAM_API_ID', 'TELEGRAM_API_HASH', 'TELEGRAM_SESSION_STRING'],
+  slack: ['SLACK_USER_TOKEN', 'SLACK_COOKIE'],
+  discord: ['DISCORD_TOKEN'],
+  email: ['EMAIL_IMAP_HOST', 'EMAIL_IMAP_USER', 'EMAIL_IMAP_PASS'],
+  signal: ['BEEPER_ACCESS_TOKEN', 'SIGNAL_CLI_SOCKET'],
+  facebook: ['BEEPER_ACCESS_TOKEN'],
+  whatsapp: ['WHATSAPP_SESSION'],
+  zalo: ['ZALO_SESSION', 'ZALO_UID'],
+  imessage: [],
+}
+
+describe('loadRegistry: README khipu.config.json examples', () => {
+  const sections = ['## Multi-account configuration', '**QR logins.**']
+
+  for (const marker of sections) {
+    it(`every example under "${marker}" loads with named accounts and no literal secrets`, () => {
+      const blocks = readmeJsonBlocks(marker)
+      expect(blocks.length).toBeGreaterThan(0)
+      for (const block of blocks) {
+        const raw = JSON.parse(block) as Record<string, Array<Record<string, string>>>
+        const reg = loadRegistry(writeTmpConfig(raw), envFor(block))
+        for (const [platform, entries] of Object.entries(raw)) {
+          expect(PLATFORMS as readonly string[]).toContain(platform)
+          expect(Array.isArray(entries)).toBe(true)
+          expect(reg.listAccounts(platform as never)).toEqual(entries.map((e) => e.name))
+          for (const entry of entries) {
+            const creds = reg.credentialsFor(platform as never, entry.name)
+            for (const [field, value] of Object.entries(entry)) {
+              if (field === 'name') continue
+              expect(ADAPTER_FIELDS[platform]).toContain(field)
+              // Credentials are $VAR references resolved from the environment, never literals.
+              expect(value.startsWith('$')).toBe(true)
+              expect(creds.fields[field]).toBe(`value-of-${value.slice(1)}`)
+            }
+          }
+        }
+      }
+    })
+  }
+
+  it('the multi-account example leaves WhatsApp out of the daemon', () => {
+    const [block] = readmeJsonBlocks('## Multi-account configuration')
+    const reg = loadRegistry(writeTmpConfig(JSON.parse(block)), envFor(block))
+    expect(reg.listAccounts('whatsapp')).toEqual([])
+    expect(reg.listAccounts('zalo')).toEqual(['default'])
+    expect(reg.credentialsFor('zalo', 'default').fields).toEqual({})
+  })
+
+  it('a referenced variable that is unset fails with the documented message', () => {
+    const [block] = readmeJsonBlocks('## Multi-account configuration')
+    const env = envFor(block)
+    delete env['TELEGRAM_SESSION_STRING']
+    expect(() => loadRegistry(writeTmpConfig(JSON.parse(block)), env)).toThrow('Missing env var "TELEGRAM_SESSION_STRING"')
+  })
+})
+
+describe('loadRegistry: $VAR from the .env beside the config file', () => {
+  function configWithEnvFile(config: unknown, dotEnv: string): string {
+    const file = writeTmpConfig(config)
+    fs.writeFileSync(path.join(path.dirname(file), '.env'), dotEnv, 'utf8')
+    return file
+  }
+
+  const config = {
+    slack: [{ name: 'default', SLACK_USER_TOKEN: '$SLACK_USER_TOKEN' }],
+    zalo: [{ name: 'default' }],
+  }
+
+  it('resolves a variable the environment lacks from that .env (one-shot scripts do not load it)', () => {
+    const reg = loadRegistry(configWithEnvFile(config, 'SLACK_USER_TOKEN=from-dotenv\n'), {})
+    expect(reg.credentialsFor('slack', 'default').fields['SLACK_USER_TOKEN']).toBe('from-dotenv')
+    expect(reg.listAccounts('zalo')).toEqual(['default'])
+  })
+
+  it('prefers the environment over that .env, as dotenv does', () => {
+    const reg = loadRegistry(configWithEnvFile(config, 'SLACK_USER_TOKEN=from-dotenv\n'), { SLACK_USER_TOKEN: 'from-env' })
+    expect(reg.credentialsFor('slack', 'default').fields['SLACK_USER_TOKEN']).toBe('from-env')
+  })
+
+  it('still fails when neither defines the variable', () => {
+    expect(() => loadRegistry(configWithEnvFile(config, 'OTHER=1\n'), {})).toThrow('Missing env var "SLACK_USER_TOKEN"')
+  })
+
+  it('does not change the no-file fallback, which reads the environment alone', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'khipu-reg-'))
+    fs.writeFileSync(path.join(dir, '.env'), 'SLACK_USER_TOKEN=from-dotenv\n', 'utf8')
+    const reg = loadRegistry(path.join(dir, 'khipu.config.json'), {})
+    expect(reg.listAccounts('slack')).toEqual([])
+  })
+
+  it('does not load that .env into process.env', () => {
+    loadRegistry(configWithEnvFile(config, 'KHIPU_REGISTRY_TEST_ONLY=1\nSLACK_USER_TOKEN=x\n'), {})
+    expect(process.env['KHIPU_REGISTRY_TEST_ONLY']).toBeUndefined()
   })
 })
