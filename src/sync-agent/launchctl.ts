@@ -21,6 +21,10 @@ export type CommandRunner = (file: string, args: readonly string[]) => CommandRe
 
 export interface JobInfo {
   readonly pid: number | null
+  /** launchd's `runs` count; absent when not read. */
+  readonly runs?: number | null
+  /** launchd's `last exit code`; absent when not read. */
+  readonly lastExitCode?: number | null
 }
 
 export interface LaunchctlClient {
@@ -54,6 +58,18 @@ export function parsePrintPid(printOutput: string): number | null {
   return match ? Number(match[1]) : null
 }
 
+/** The job's own `runs` count (number of launches), or null. */
+export function parsePrintRuns(printOutput: string): number | null {
+  const match = /^\truns = (\d+)$/m.exec(printOutput)
+  return match ? Number(match[1]) : null
+}
+
+/** The job's own `last exit code`, or null (launchd prints "(never exited)" before the first exit). */
+export function parsePrintLastExitCode(printOutput: string): number | null {
+  const match = /^\tlast exit code = (-?\d+)/m.exec(printOutput)
+  return match ? Number(match[1]) : null
+}
+
 /** Reads `ps -o pid=,ppid=,command=` output. */
 export function findDaemonChild(psOutput: string, supervisorPid: number, daemonScript: string): number | null {
   for (const line of psOutput.split('\n')) {
@@ -78,7 +94,12 @@ export function createLaunchctlClient(input: {
     const result = run(LAUNCHCTL, ['print', target])
     if (result.status === SERVICE_NOT_FOUND_STATUS) return null
     // Any other failure does not prove the job is gone, so report it as loaded.
-    return { pid: result.status === 0 ? parsePrintPid(result.stdout) : null }
+    if (result.status !== 0) return { pid: null }
+    return {
+      pid: parsePrintPid(result.stdout),
+      runs: parsePrintRuns(result.stdout),
+      lastExitCode: parsePrintLastExitCode(result.stdout),
+    }
   }
 
   async function waitUntilGone(timeoutMs: number, sleep: (ms: number) => Promise<void>): Promise<boolean> {
