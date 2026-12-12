@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   createLaunchctlClient,
   findDaemonChild,
+  parsePrintLastExitCode,
   parsePrintPid,
+  parsePrintRuns,
   runCommand,
   type CommandResult,
   type CommandRunner,
@@ -130,16 +132,39 @@ describe('findDaemonChild', () => {
   })
 })
 
+describe('parsePrintRuns and parsePrintLastExitCode', () => {
+  it('read the crash-looping job of the recorded output', () => {
+    expect(parsePrintRuns(PRINT_WITHOUT_PID)).toBe(106235)
+    expect(parsePrintLastExitCode(PRINT_WITHOUT_PID)).toBe(1)
+  })
+
+  it('return null when launchd has not recorded them', () => {
+    const fresh = '\tstate = running\n\tlast exit code = (never exited)\n'
+    expect(parsePrintRuns(fresh)).toBeNull()
+    expect(parsePrintLastExitCode(fresh)).toBeNull()
+  })
+
+  it('ignore fields of nested blocks', () => {
+    const nested = '\tendpoints = {\n\t\truns = 9\n\t\tlast exit code = 3\n\t}\n'
+    expect(parsePrintRuns(nested)).toBeNull()
+    expect(parsePrintLastExitCode(nested)).toBeNull()
+  })
+})
+
 describe('createLaunchctlClient', () => {
   it('looks up the job in the user gui domain', () => {
     const run = fakeRunner(() => ok(PRINT_WITH_PID))
 
-    expect(clientWith(run).getJob()).toEqual({ pid: 4321 })
+    expect(clientWith(run).getJob()).toEqual({ pid: 4321, runs: 1, lastExitCode: 1 })
     expect(run.mock.calls).toEqual([['/bin/launchctl', ['print', `gui/501/${LABEL}`]]])
   })
 
   it('reports a loaded job without a process', () => {
-    expect(clientWith(fakeRunner(() => ok(PRINT_WITHOUT_PID))).getJob()).toEqual({ pid: null })
+    expect(clientWith(fakeRunner(() => ok(PRINT_WITHOUT_PID))).getJob()).toEqual({
+      pid: null,
+      runs: 106235,
+      lastExitCode: 1,
+    })
   })
 
   it('returns null when launchctl cannot find the job', () => {

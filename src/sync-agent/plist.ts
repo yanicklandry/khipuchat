@@ -15,7 +15,7 @@ done
 exec "$1" --import tsx "$3" "$4" "$5"`
 
 /** $0 of the guard shell, shown in its own error messages and in process listings. */
-const GUARD_NAME = 'khipuchat-sync'
+export const GUARD_NAME = 'khipuchat-sync'
 
 const SYSTEM_PATH_DIRS = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin']
 
