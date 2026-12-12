@@ -1,57 +1,114 @@
+# Unattended khipuchat server: `docker compose up -d`.
+# Settings and credentials come from `.env` next to this file (see .env.example).
+# The web UI needs WEB_USER and WEB_PASS, and the ingress needs INGRESS_TOKEN (32+ characters).
+# Every published port is bound to the host loopback interface only: reach it through your
+# own reverse proxy, tunnel, or SSH port forward.
+#
+# Optional remote MCP endpoint (needs MCP_TOKEN_<CLIENT>, 32+ characters):
+#   docker compose --profile remote-mcp up -d
+# MCP over stdio (no published port):
+#   docker compose run --rm -T sync khipu mcp
+
+# Settings fixed by the container layout. `environment` beats `env_file`, so a `.env`
+# copied from another machine cannot move the data or switch server gating off.
+# A service that adds variables must merge this map, not replace it.
+x-khipu-env: &khipu-env
+  KHIPU_DEPLOYMENT: server
+  KHIPU_DB_PATH: /app/data/khipuchat.db
+  MEDIA_DIR: /app/data/media
+  KHIPU_OCR_CACHE_DIR: /home/node/.cache/khipuchat/tesseract
+
+# Shared by every service.
+x-khipu: &khipu
+  image: khipuchat:local
+  build: .
+  env_file: .env
+  environment: *khipu-env
+  restart: unless-stopped
+  volumes:
+    # Archive, WAL files, media, and backups. Always mounted as a directory.
+    - khipu-data:/app/data
+    # Re-downloadable embedding models and OCR data, kept out of the data volume.
+    - model-cache:/home/node/.cache/khipuchat
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+  # Secret files instead of plain `.env` values (see also `secrets` at the end of this file):
+  # secrets:
+  #   - db_key
+  #   - ingress_token
+
 services:
+  sync:
+    <<: *khipu
+    command: ["khipu", "sync", "all"]
+    # Must exceed the daemon's worst-case shutdown (15 s cycle wait + 25 s service deadline).
+    stop_grace_period: 45s
+
   web:
-    build: .
-    command: khipu web
+    <<: *khipu
+    command: ["khipu", "web"]
+    environment:
+      <<: *khipu-env
+      WEB_HOST: 0.0.0.0
+      WEB_PORT: "3333"
     ports:
       - "127.0.0.1:3333:3333"
-    volumes:
-      - db-data:/app/khipuchat.db
-      - hf-cache:/app/.cache/huggingface
-      - media-data:/app/media
-    env_file: .env
 
-  sync:
-    build: .
-    command: sh -c "while true; do khipu sync all; sleep ${SYNC_INTERVAL:-3600}; done"
-    volumes:
-      - db-data:/app/khipuchat.db
-      - hf-cache:/app/.cache/huggingface
-      - media-data:/app/media
-    env_file: .env
+  ingress:
+    <<: *khipu
+    command: ["khipu", "ingress"]
+    environment:
+      <<: *khipu-env
+      INGRESS_HOST: 0.0.0.0
+      INGRESS_PORT: "3334"
+    ports:
+      - "127.0.0.1:3334:3334"
+    # Longer than the 10 s the ingress waits before closing open connections.
+    stop_grace_period: 15s
+    healthcheck:
+      # The slim image has no curl.
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3334/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  mcp-http:
+    <<: *khipu
+    profiles: ["remote-mcp"]
+    command: ["khipu", "mcp", "--http"]
+    environment:
+      <<: *khipu-env
+      # Reachable by the published port; the endpoint's non-loopback warning is expected here.
+      MCP_HTTP_HOST: 0.0.0.0
+      MCP_HTTP_PORT: "3335"
+    ports:
+      - "127.0.0.1:3335:3335"
+    # Longer than the 10 s the endpoint lets in-flight requests finish.
+    stop_grace_period: 15s
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3335/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
 
 volumes:
-  db-data:
-  hf-cache:
-  media-data:
+  khipu-data:
+  model-cache:
 
-# ── Claude Desktop (stdio MCP) ─────────────────────────────────────────────
-# docker run -i --rm -v khipuchat_db-data:/app/khipuchat.db <image> khipu mcp
-
-# ── Environment variable reference ────────────────────────────────────────────
-# Copy .env.example to .env and fill in the values you need.
+# Example: keep secrets in files rather than in `.env`. Uncomment this block and the
+# `secrets` list in `x-khipu`, add the matching lines to `x-khipu-env`:
+#   DB_KEY_FILE: /run/secrets/db_key
+#   INGRESS_TOKEN_FILE: /run/secrets/ingress_token
+# and remove (or leave empty) DB_KEY and INGRESS_TOKEN in `.env`: setting both is an error.
+# The files must be readable by uid 1000. Set DB_KEY before the first start.
 #
-# Telegram (required for Telegram sync):
-#   TELEGRAM_API_ID=
-#   TELEGRAM_API_HASH=
-#   TELEGRAM_SESSION=
-#
-# Discord (optional):
-#   DISCORD_TOKEN=
-#
-# Slack (optional):
-#   SLACK_USER_TOKEN=
-#
-# Email / IMAP (optional):
-#   EMAIL_IMAP_HOST=
-#   EMAIL_IMAP_USER=
-#   EMAIL_IMAP_PASS=
-#
-# WhatsApp (optional -- path for LocalAuth session data):
-#   WHATSAPP_SESSION=
-#
-# Security layers (all optional):
-#   DB_KEY=          # SQLCipher key for at-rest DB encryption
-#   WEB_USER=        # HTTP Basic Auth username for web UI
-#   WEB_PASS=        # HTTP Basic Auth password for web UI
-#   MCP_SECRET=      # Bearer token required for MCP tool calls
-#   SYNC_INTERVAL=   # Seconds between sync runs (default: 3600)
+# secrets:
+#   db_key:
+#     file: /etc/khipuchat/db_key
+#   ingress_token:
+#     file: /etc/khipuchat/ingress_token

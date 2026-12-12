@@ -2,5 +2,19 @@
   "slug": "image-support",
   "implCompletedAt": "2026-08-17T16:48:29.689Z",
   "files": [],
-  "acknowledgement": null
+  "acknowledgement": null,
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "d6c7c1539f7ec9af829245abf320fb6d7772587b4e67c137cbe22b6026142625"
+    },
+    {
+      "path": "design.md",
+      "sha256": "79e58eb5fcea965f741d359308577bf0d82024b7807925c96b8e724d7588c899"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "577e017ba0782224bb736614f0870f442ddbf2ef1eaa179ac9fe62e537c89836"
+    }
+  ]
 }

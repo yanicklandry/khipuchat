@@ -1,6 +1,6 @@
-import * as path from 'path'
 import { Ollama, type Message, type Tool } from 'ollama'
 import { initDb } from './db'
+import { DbPathError, resolveDbPath } from './db-path'
 import { TOOL_DEFINITIONS, dispatchTool } from './tool-registry'
 
 // ── Configuration ───────────────────────────────────────────────────────────────
@@ -138,7 +138,13 @@ export async function main(argv: readonly string[]): Promise<number> {
     return 0
   }
   const cfg = resolveOllamaConfig()
-  initDb(path.join(__dirname, '..', 'khipuchat.db'))
+  try {
+    initDb(resolveDbPath())
+  } catch (err) {
+    if (!(err instanceof DbPathError)) throw err
+    process.stderr.write(`${err.message}\n`)
+    return 1
+  }
   const client = new Ollama({ host: cfg.host })
   let answer: string
   try {

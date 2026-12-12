@@ -2,5 +2,19 @@
   "slug": "khipu-cli",
   "implCompletedAt": "2026-08-17T16:48:29.689Z",
   "files": [],
-  "acknowledgement": null
+  "acknowledgement": null,
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "be5fcf4a0bd8da28e0ff1bc03304b65e5996f065c0ff4d2f3f495128bf78cf19"
+    },
+    {
+      "path": "design.md",
+      "sha256": "4c201e3b379abbe9e3d1b2f85abff58fa348ed2c4be9cdc4ce2f468a6bda9a8c"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "11225809d232e6d7f5e743f63eec21075405253c967c59c51f5391513f795d9a"
+    }
+  ]
 }

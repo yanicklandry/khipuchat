@@ -1,7 +1,7 @@
 {
   "feature_name": "cloud-deployment",
   "created_at": "2026-11-12T00:00:00.000Z",
-  "updated_at": "2026-11-12T23:30:00Z",
+  "updated_at": "2026-12-12T00:00:00Z",
   "language": "en",
   "phase": "tasks-generated",
   "approvals": {
@@ -18,5 +18,10 @@
       "approved": true
     }
   },
-  "ready_for_implementation": true
+  "ready_for_implementation": true,
+  "implementation": {
+    "validation_decision": "GO",
+    "validated_at": "2026-12-12",
+    "notes": "Re-validation after e2213df and 39d2b89: 5.6 and 6.2 pass; 4.3 partial (deferred to message-events by the approved plan)."
+  }
 }

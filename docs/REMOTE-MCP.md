@@ -4,6 +4,8 @@ KhipuChat's MCP server normally runs over stdio: Claude Desktop (or another loca
 
 The remote MCP endpoint is an opt-in second mode. `khipu mcp --http` serves the same tools over MCP Streamable HTTP on its own port, so a cloud service (for example Muse.ai, or any hosted agent that supports remote MCP servers) can query your archive over the internet.
 
+For a step-by-step checklist to add a new client (Muse.ai, Claude, others), see [CONNECT-CLIENTS.md](CONNECT-CLIENTS.md).
+
 Use it when:
 
 - a cloud client needs read access to your archive and cannot spawn a local process, and
@@ -45,7 +47,7 @@ MCP_TOOLS_MUSE=search_messages,list_chats,get_chat_summary
 MCP_TOKEN_AGENT=<another 64-hex-character token>
 ```
 
-`MCP_TOOLS_<CLIENT>` is optional. When it is set, the client sees and can call only the listed tools (comma-separated). When it is absent, the client can use every tool. Available tool names:
+`MCP_TOOLS_<CLIENT>` is optional. When it is set, the client sees and can call only the listed tools (comma-separated). Empty entries, such as the one left by a trailing comma, are ignored. When the setting is absent, the client can use every tool. Available tool names:
 
 | Tool | Notes |
 |---|---|
@@ -65,27 +67,29 @@ Startup fails (exit status 1, with a message naming the setting) when:
 - no `MCP_TOKEN_<CLIENT>` is set,
 - a client name is invalid,
 - a token is shorter than 32 characters, or two clients share a token,
-- an `MCP_TOOLS_<CLIENT>` lists no tools, names an unknown tool, or has no matching `MCP_TOKEN_<CLIENT>`,
+- an `MCP_TOOLS_<CLIENT>` contains no tool name (empty, or only commas and spaces), names an unknown tool, or has no matching `MCP_TOKEN_<CLIENT>`,
 - `MCP_HTTP_PORT` is not an integer from 1 to 65535.
 
 The stdio setting `MCP_SECRET` is not used by the remote endpoint.
 
 ### Token files (`_FILE`)
 
-`MCP_TOKEN_<CLIENT>_FILE=/path/to/token` (reading the token from a file instead of the environment) works only once the cloud-deployment spec's secret-file loader exists, and only when the endpoint is started through the `khipu` CLI, which runs that loader. Until then, or when the endpoint is started any other way, the file is not read and startup fails naming the unresolved setting:
+Instead of putting a token in the environment, you can set `MCP_TOKEN_<CLIENT>_FILE=/path/to/token`. The `khipu` command reads the file (one trailing newline is removed) before it starts the endpoint. Set the token or its `_FILE` setting, never both. An empty or unreadable file stops `khipu` with a message naming the setting.
+
+`khipu` takes the `_FILE` setting from the process environment or from the `.env` of the current directory or of the project directory. Starting the endpoint another way (`npm run mcp -- --http`) does not resolve it, and startup fails:
 
 ```
 Remote MCP: MCP_TOKEN_MUSE_FILE is set but its token was not loaded; start through the khipu CLI so secret files are resolved.
 ```
 
-For now, put tokens directly in `.env`.
+In compose, `.env` becomes the process environment of the container, and the token file must be mounted into the `mcp-http` service and be readable by uid 1000. See [using secret files with compose](DEPLOYMENT.md#using-secret-files-with-compose).
 
 ## Settings
 
 | Setting | Default | Meaning |
 |---|---|---|
 | `MCP_TOKEN_<CLIENT>` | none (at least one required) | Bearer token for one client; 32 characters minimum, unique per client |
-| `MCP_TOKEN_<CLIENT>_FILE` | none | Path to a file holding the token; needs the cloud-deployment secret-file loader and a start through `khipu` |
+| `MCP_TOKEN_<CLIENT>_FILE` | none | Path to a file holding the token, resolved when started through `khipu` |
 | `MCP_TOOLS_<CLIENT>` | all tools | Comma-separated allowlist of tool names for that client |
 | `MCP_HTTP_HOST` | `127.0.0.1` | Address to listen on. Keep the loopback default when publishing through a tunnel |
 | `MCP_HTTP_PORT` | `3335` | Port to listen on (1 to 65535) |
@@ -126,6 +130,8 @@ tailscale funnel status
 ```
 
 `funnel status` shows the public URL and confirms it is marked as Funnel (public), not only Serve.
+
+If port 443 is already published for something else, use another Funnel port (Funnel accepts only 443, 8443 and 10000): `tailscale funnel --bg --https=8443 http://127.0.0.1:3335`. The URL is then `https://<machine>.<tailnet>.ts.net:8443`. Settings made with `--bg` are saved by Tailscale and restored whenever it runs, so they do not need to be added to the launch agent.
 
 Requirements:
 
@@ -223,11 +229,72 @@ For Muse.ai specifically, check in its connector settings that it accepts a cust
 
 If the client sends an `Origin` header (browser-based clients usually do), add that origin to `MCP_ALLOWED_ORIGINS` or its requests get 403.
 
+## Run at login (macOS)
+
+To keep the endpoint running without a terminal open, install it as a launch agent:
+
+```bash
+khipu setup-mcp-http
+```
+
+This installs `com.khipuchat.mcp-http` (`~/Library/LaunchAgents/com.khipuchat.mcp-http.plist`). It runs `khipu mcp --http` now and at each login, from the project directory that your `khipu` command belongs to, with the Node binary that ran the command (Node 24). If the endpoint exits with an error or is killed, launchd starts it again after at most 30 seconds. A clean stop (`launchctl bootout`, or logging out) is not restarted.
+
+The agent reads its settings only from the project `.env` (and the token files it names). Variables set in your shell profile do not reach it, so `MCP_TOKEN_<CLIENT>`, `MCP_TOOLS_<CLIENT>` and the other settings must be in `.env`.
+
+Before changing anything, the command checks that:
+
+- this is macOS with Node 24, and `bin/khipu` and the `tsx` package exist,
+- the `.env` settings are valid, with the same rules the endpoint applies at startup (at least one client, tokens of 32+ characters, known tool names, readable `_FILE` paths),
+- nothing else is already serving the endpoint's port, such as a `khipu mcp --http` you started by hand.
+
+If a check fails it lists the reasons, prints `Nothing was changed.` and exits 1. Otherwise it stops any previous agent, writes the definition, registers it, and waits up to 45 seconds for `/healthz` to answer. On success it prints the health URL, the client names, the process ID and the paths of the agent and its log:
+
+```
+Remote MCP endpoint is installed and running. It starts again at each login.
+  Health:  http://127.0.0.1:3335/healthz
+  Clients: muse
+  Process: 90514
+  ...
+```
+
+If the endpoint does not come up, it prints `Remote MCP agent setup failed at <stage>: <reason>` with the last log lines, and exits 1. The agent stays registered in that case: fix the cause, then run the command again.
+
+**Run it again** after changing any `MCP_` setting in `.env` (including adding, rotating or revoking a token), after upgrading Node, or after moving the project directory. The endpoint reads its settings only when it starts.
+
+**Check it.**
+
+```bash
+# "state = running" with a "pid =" line means the agent is up
+launchctl print gui/$(id -u)/com.khipuchat.mcp-http
+
+curl http://127.0.0.1:3335/healthz
+
+# Startup lines, audit lines and errors
+tail -f ~/Library/Logs/khipuchat-mcp-http.log
+```
+
+The log also holds the [audit lines](#audit-log). It is not rotated while the agent runs: when you run `khipu setup-mcp-http` and the log is over 10 MB, its newest lines are kept in `khipuchat-mcp-http.log.1` and the log starts empty.
+
+If `.env` becomes invalid after installing, the endpoint exits at each start and launchd retries every 30 seconds, writing the error to the log each time. Fix `.env` and run `khipu setup-mcp-http`.
+
+**Remove it.**
+
+```bash
+khipu setup-mcp-http --uninstall
+```
+
+This stops the endpoint and deletes the agent definition. Your `.env` and the log are left as they are.
+
+**Keep the tunnel up too.** The agent runs only the endpoint. The tunnel must also start at login, or the cloud client still cannot reach it:
+
+- Tailscale Funnel: `tailscale funnel --bg 3335` is remembered by Tailscale and comes back whenever Tailscale runs. Turn on "Launch at login" in the Tailscale app.
+- Cloudflare Tunnel: install `cloudflared` as a service for your named tunnel (`sudo cloudflared service install` with the tunnel configured in `~/.cloudflared/config.yml`, see Cloudflare's documentation). A quick tunnel (`--url`) is not suitable: its URL changes on every start.
+
 ## Uptime
 
-The endpoint is reachable only while the machine running `khipu mcp --http` is on, awake, and online, and while the tunnel is running. On a Mac that means the client gets errors whenever the Mac sleeps or is closed. Keep the Mac awake (for example with `caffeinate -s` while on power, or the Energy settings) if a client needs it during the day.
+The endpoint is reachable only while the machine running `khipu mcp --http` is on, awake, and online, and while the tunnel is running. On a Mac that means the client gets errors whenever the Mac sleeps or is closed. Keep the Mac awake (for example with `caffeinate -s` while on power, or the Energy settings) if a client needs it during the day. Installing the [launch agent](#run-at-login-macos) brings the endpoint back after a restart or login, but it cannot answer while the Mac sleeps.
 
-For always-on access, run the endpoint on a server through the cloud-deployment setup. Sources that only work on macOS (iMessage, WhatsApp, Zalo) still sync on the Mac; the server holds the archive that the remote endpoint reads.
+For always-on access, run the endpoint on a server with [Docker compose](#docker-compose). It then reads the server's own archive, which does not synchronize with the one on your Mac: platforms that run only on the Mac (iMessage, WhatsApp, Zalo, Facebook Messenger, Beeper-backed Signal) are not in it unless you move the Mac archive to the server (see [restoring or moving an archive](DEPLOYMENT.md#restoring-a-backup-or-moving-an-existing-archive)).
 
 ## Privacy and revocation
 
@@ -256,7 +323,7 @@ Every request writes one line to stderr, prefixed `[remote-mcp]`, with an ISO ti
 - `auth-failed` `reason` is one of `origin`, `missing`, `malformed`, `unknown-token`, `query-token`. `path` never includes the query string.
 - The log never contains tool arguments, tool results, message content, or tokens.
 
-Behind a tunnel, `addr` is the caller's address taken from the `X-Forwarded-For` header, which is trusted only when the connection comes from loopback (where Tailscale Funnel and cloudflared connect from). A direct connection shows its socket address.
+Behind a tunnel, `addr` is the caller's address taken from the `X-Forwarded-For` header, which is trusted only when the connection comes from loopback (where Tailscale Funnel and cloudflared connect from). A direct connection shows its socket address. In the compose service, connections reach the endpoint from the Docker network rather than from loopback, so `addr` shows a Docker network address, not the caller's.
 
 ## Troubleshooting
 
@@ -278,10 +345,19 @@ If the client cannot connect at all, check in order: `curl http://127.0.0.1:3335
 
 ## Docker compose
 
-Once the cloud-deployment spec is implemented, its compose stack provides an optional `mcp-http` service under the `remote-mcp` profile. It runs `khipu mcp --http`, publishes the port only on the host's loopback interface (`127.0.0.1:3335`), and is health-checked through `/healthz`:
+The repository's `docker-compose.yml` has an optional `mcp-http` service under the `remote-mcp` profile. It runs `khipu mcp --http`, publishes the port only on the host's loopback interface (`127.0.0.1:3335`), and is health-checked through `/healthz`. Set up the stack as in the [deployment guide](DEPLOYMENT.md#mcp-access), add your `MCP_TOKEN_<CLIENT>` settings to `.env`, then:
 
 ```bash
-docker compose --profile remote-mcp up -d mcp-http
+docker compose --profile remote-mcp up -d
+docker compose --profile remote-mcp logs mcp-http
 ```
 
-Publish it with Tailscale Funnel or Cloudflare Tunnel from the host exactly as above. The web UI's ingress server never exposes MCP; the remote endpoint is always its own process on its own port.
+Publish it with Tailscale Funnel or Cloudflare Tunnel from the host exactly as above.
+
+Differences from running it by hand:
+
+- Compose sets `MCP_HTTP_HOST=0.0.0.0` and `MCP_HTTP_PORT=3335` for the service; values in `.env` have no effect. The startup warning about a non-loopback address is therefore expected: it refers to the address inside the container, which the published port needs. On the host the port stays on `127.0.0.1`.
+- After changing a token or allowlist in `.env`, run `docker compose --profile remote-mcp up -d` again. `restart` does not apply the new values.
+- To take the endpoint offline, run `docker compose --profile remote-mcp stop mcp-http`.
+
+The ingress never exposes MCP. The remote endpoint is always its own process on its own port.

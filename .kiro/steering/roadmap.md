@@ -66,8 +66,11 @@ All Phase 1/2 specs above are implemented and validated. This phase adds new que
 
 ## Phase 4 (2026-11-12 discovery) — Specs
 Discovery + viability research recorded in each spec's brief.md/research.md.
-- [ ] zalo-full-history -- Recover full Zalo DM history (not just live-sync/recent-window) by reading the official Zalo PC desktop app's already-decrypted renderer store via the Chrome DevTools Protocol (CDP) — a pure local read of the user's own authenticated session, no new server-facing calls, lower risk than the existing live zca-js adapter. DM full-history APIs were confirmed removed server-side by Zalo; this is the only viable recovery mechanism found. **Unverified on macOS** (prior art `baok1210/ZaloBackup` is Windows-only) — first task/milestone is an explicit go/no-go spike confirming the renderer-store shape and CDP-attach flow against a real macOS Zalo PC install before the rest of the importer is built. Dependencies: zalo-sync. Next: `/kiro-spec-init zalo-full-history`.
+- [x] zalo-full-history -- Recover full Zalo DM history (not just live-sync/recent-window) by reading the official Zalo PC desktop app's already-decrypted renderer store via the Chrome DevTools Protocol (CDP) — a pure local read of the user's own authenticated session, no new server-facing calls, lower risk than the existing live zca-js adapter. DM full-history APIs were confirmed removed server-side by Zalo; this is the only viable recovery mechanism found. **Unverified on macOS** (prior art `baok1210/ZaloBackup` is Windows-only) — first task/milestone is an explicit go/no-go spike confirming the renderer-store shape and CDP-attach flow against a real macOS Zalo PC install before the rest of the importer is built. Dependencies: zalo-sync. Shipped (PR #8): the macOS spike was GO and the importer is implemented.
 - [x] facebook-direct -- Discovery concluded **not recommended**: no first-party "linked device" mechanism exists for Facebook Messenger (unlike Signal); every technical path (unofficial fca-unofficial-style session emulation, browser automation) is a ToS violation with real account-ban risk, and the main unofficial library was archived May 2026. Staying on the Beeper adapter for Facebook Messenger is the pragmatic choice. No requirements/design/tasks generated; not proceeding unless the risk tradeoff is explicitly revisited.
+
+## Remote MCP (2026-11-13)
+- [x] remote-mcp -- Shipped: `khipu mcp --http`, Streamable HTTP with one bearer token per client (decision D18). Open follow-ups: GitHub issues #10 (secret files, blocked on cloud-deployment) and #11 (remote-mcp-followups, implemented 2026-12-04, see Phase 6).
 
 ## Phase 5 (2026-11-12 discovery): Important-message alerting
 Scenario driving this phase: a new transaction lands in Slack `#08-expedition`, which means an ADV report must be generated. khipuchat, always running on a cloud server, sees the message within minutes, an intermediate LLM (Muse Spark, or a local Ollama model) triages it with knowledge of whether the user's phone and laptop are together and where, decides it is important, and pushes a notification to the right device (and, later, kicks off the action itself).
@@ -93,6 +96,8 @@ Scenario driving this phase: a new transaction lands in Slack `#08-expedition`, 
 - No new Beeper dependency.
 
 ### Phase 5 specs (dependency order)
+A checked box in Phase 5 and Phase 6 means the spec is written, not that the feature is implemented. Implementation state lives in each spec's `tasks.md`.
+
 Cross-spec decisions binding all Phase 5 specs: `.kiro/specs/phase5-cross-spec-decisions.md`.
 - [x] cloud-deployment -- (P1) Make khipuchat run unattended on a Linux server: fix Dockerfile (Node 24), DB volume path, compose sync loop; Linux-safe platform gating replacing hardcoded `LOCAL_ONLY_PLATFORMS`; authenticated HTTP ingress for later specs; secrets and backup guidance. Dependencies: none
 - [x] message-events -- (P1) Durable "new message" event stream: `insertMessage` distinguishes insert vs update, `pollCycle` records new rows into a `message_events` outbox with consumer cursors (at-least-once); consumers are pluggable. Dependencies: none (owns `src/schema-registry.ts`, `src/daemon-services.ts`, `src/daemon-wiring.ts`, the CLI-entry pattern (D14), and the daemon sync-time write formerly listed as watch-lastsync)
@@ -105,9 +110,23 @@ Cross-spec decisions binding all Phase 5 specs: `.kiro/specs/phase5-cross-spec-d
 
 ### Phase 5 direct implementation candidates (found during discovery scan)
 - [x] watch-lastsync -- absorbed by message-events (decision D1): `src/watch.ts` never calls `setPlatformLastSyncedAt`, so the daemon's `since` never advances; without it every daemon event is `backfill` and triage ignores it.
-- [ ] setup-sync-stale-path -- `src/setup-sync.ts` launchd plist points `SYNC_SCRIPT` at nonexistent `src/sync.ts`. Use presence-context's shared `src/launchd-plist.ts` helper once it exists (decision D9).
+- [x] setup-sync-stale-path -- promoted to a spec in Phase 6 (2026-12-04): the installed agent is crash-looping. `src/setup-sync.ts` launchd plist points `SYNC_SCRIPT` at nonexistent `src/sync.ts`. Implemented ahead of presence-context with its own builder (`src/sync-agent/plist.ts`), so decision D9 (one shared `src/launchd-plist.ts`) needs re-checking before presence-context is implemented.
 - [x] ci-node-24 -- absorbed by cloud-deployment task 7.4 (Node 24 + `[master, main]` triggers); do not open a separate PR.
 - [ ] beeper-base-url -- not needed for Phase 5; noted only: `http://localhost:23373` is hardcoded in 3 legacy Beeper clients, which are slated for replacement anyway.
+
+## Phase 6 (2026-12-04 status review): bug fixes and health
+
+Found during a status review on 2026-12-04: the background sync agent had been crash-looping, so the archive was about 3 weeks stale. These run before the Phase 5 specs in the tukuy queue because they are small and independent.
+
+### Specs (dependency order) - Phase 6
+- [x] setup-sync-stale-path -- (P1, bug) `khipu setup-sync` installs a launchd agent that runs the deleted `src/sync.ts`; run `src/watch.ts`, check the script exists, stop endless restarts, cap the log, reinstall on this Mac. Dependencies: none. Status 2026-12-04: code implemented; task 4.2 (reinstall on this Mac) is blocked, so the old broken agent is still installed. See the spec's `tasks.md`.
+- [x] sync-status-env-accounts -- (P2, bug) `khipu sync-status` does not load `.env`, so env-configured accounts (Telegram, Slack) are missing and iMessage shows "never" despite archived data. Dependencies: none. Status 2026-12-04: implemented and validated.
+- [x] khipu-doctor -- (P2) `khipu doctor` health check: daemon really running, staleness per platform and account, log size, Node 24 ABI, missing credentials; non-zero exit on failure. Dependencies: setup-sync-stale-path, sync-status-env-accounts
+- [x] zalo-uid-chat-names -- (P3, bug) resolve the 26 Zalo chats still named by bare uid through zca-js user info in zalo-sync. Dependencies: none. Status 2026-12-04: implemented and validated; names are applied by the next Zalo syncs.
+- [x] zalo-history-probe-window -- (P3, bug) `khipu import zalo-history` gives up too early on the first launch after a Zalo PC update; longer or adaptive probe and an accurate message. Dependencies: none. Status 2026-12-04: implemented; validation is MANUAL_VERIFY_REQUIRED (task 4, a run on a real Zalo PC, is still open).
+- [x] remote-mcp-followups -- (P3) GitHub issue #11: ignore empty allowlist entries, consolidate helpers duplicated between `src/remote-mcp/*` and `src/mcp.ts`. Dependencies: none. Status 2026-12-04: implemented, validation GO. Empty entries are now ignored; no helper was consolidated, because the shared logic already lives in `src/tool-registry.ts` and the remaining repeats would not shrink the code. Issue #11 is left for the owner to close.
+
+Not in tukuy: GitHub issue #9 (hyphen search crash) already has PR #12 open; review and merge it.
 
 ## Existing Spec Updates
 - [x] web-ui -- extended by web-ui-enhancements (chat layout + semantic search UI)

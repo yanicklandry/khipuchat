@@ -3,14 +3,15 @@
 // instead of writing garbled data (6.4). Names confirmed on macOS in task 1.3.
 // Never touches network (fBUP), decryption (z0WU), or session/key material (8.2).
 import type { CdpSession } from './cdp'
+import { waitFor, type WaitHooks } from './ready-wait'
+import { classifyProbe, PROBE, PROBE_MARK, STORE_WAIT, type ProbeAnswer } from './store-probe'
 import type { ImportError, PageCursor, Result, ZaloPcConversation, ZaloPcRow } from './types'
 
 const EVAL_TIMEOUT_MS = 60_000
-const READ_FNS = ['getUserId', 'getMe', 'getConversations', 'getMessageFromConversationByLimit'] as const
 
 /** Markers embedded in each expression (also lets tests route fake answers). */
 export const CALL = {
-  probe: '/*khipu:probe*/',
+  probe: PROBE_MARK,
   me: '/*khipu:me*/',
   conversations: '/*khipu:conversations*/',
   page: '/*khipu:page*/',
@@ -19,13 +20,6 @@ export const CALL = {
 const STORE = 'window.webpackJsonp.push([[Math.random()],{},[["XS0u"]]]).default'
 const call = (marker: string, body: string): string =>
   `${marker}(async () => { const store = ${STORE}; ${body} })()`
-
-const PROBE = `${CALL.probe}(() => {
-  const jsonp = typeof window.webpackJsonp === 'object' && window.webpackJsonp !== null;
-  let store = null; try { store = jsonp ? ${STORE} : null } catch (e) { store = null }
-  const missing = store ? ${JSON.stringify(READ_FNS)}.filter(f => typeof store[f] !== 'function') : [];
-  return JSON.stringify({ jsonp, store: !!store, missing });
-})()`
 
 // Check the uid first: getMe() is only known to work once a user is logged in (task 1.3).
 const ME = call(CALL.me, `const uid = String(store.getUserId() || '');
@@ -50,16 +44,18 @@ const pageExpr = (uid: string, cursor: PageCursor | null, limit: number): string
     sendDttm: r.sendDttm, serverTime: r.serverTime, msgType: r.msgType, message: r.message, dName: r.dName })));`)
 
 export interface StoreReader {
-  probeStore(): Promise<Result<true>>
+  /** Waits up to 180 s for the app-loaded store; the hooks interrupt the wait and report progress. */
+  probeStore(hooks?: WaitHooks): Promise<Result<true>>
   getMe(): Promise<Result<{ uid: string; name: string } | null>>
   listConversations(): Promise<Result<ZaloPcConversation[]>>
   getMessagePage(uid: string, cursor: PageCursor | null, limit: number): Promise<Result<ZaloPcRow[]>>
 }
 
 export interface StoreReaderOptions {
+  /** Pause for login polling and transient getMe retries. Default: real 2 s timer. */
   sleep?: (ms: number) => Promise<void>
-  /** Attempts (2s apart) while the renderer finishes loading after launch. */
-  readyTries?: number
+  /** Login polling attempts, 2 s apart. */
+  loginTries?: number
 }
 
 type Raw = Record<string, unknown>
@@ -96,7 +92,7 @@ function isConversation(c: Raw): boolean {
 
 export function createStoreReader(session: CdpSession, zaloVersion: string | null, opts: StoreReaderOptions = {}): StoreReader {
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
-  const tries = opts.readyTries ?? 30
+  const loginTries = opts.loginTries ?? 30
   const shape = (detail: string): { ok: false; error: ImportError } =>
     ({ ok: false, error: { kind: 'shape_unrecognised', step: 'shape', detail, zaloVersion } })
 
@@ -114,39 +110,36 @@ export function createStoreReader(session: CdpSession, zaloVersion: string | nul
   const run = async <T>(expression: string): Promise<Result<T>> => classify(await session.evaluate<T>(expression, EVAL_TIMEOUT_MS))
 
   /**
-   * Startup polling: a renderer exception or a CDP protocol error (context not
+   * Login polling: a renderer exception or a CDP protocol error (context not
    * ready yet) is retried. A timeout, undecodable result, or lost connection is
    * returned at once, so a hung renderer never stalls the import for minutes.
    */
   async function poll<T>(expression: string, attempt: number): Promise<Result<T> | 'retry'> {
     const raw = await session.evaluate<T>(expression, EVAL_TIMEOUT_MS)
     const transient = !raw.ok && raw.error.kind === 'attach_failed' && (raw.error.cause === 'protocol' || raw.error.cause === 'exception')
-    if (transient && attempt < tries - 1) { await sleep(2000); return 'retry' }
+    if (transient && attempt < loginTries - 1) { await sleep(2000); return 'retry' }
     return classify(raw)
   }
 
   return {
-    async probeStore() {
-      let last: { jsonp: boolean; store: boolean; missing: string[] } | null = null
-      for (let i = 0; i < tries; i++) {
-        const r = await poll<{ jsonp: boolean; store: boolean; missing: string[] }>(PROBE, i)
-        if (r === 'retry') continue
-        if (!r.ok) return r
-        last = r.value
-        if (last.store && last.missing.length > 0) return shape(`missing store functions: ${last.missing.join(', ')}`)
-        if (last.store) return { ok: true, value: true }
-        if (i < tries - 1) await sleep(2000)
-      }
-      return shape(last?.jsonp ? 'store module XS0u did not resolve' : 'window.webpackJsonp not found')
+    async probeStore(hooks?: WaitHooks) {
+      const end = await waitFor(
+        async () => classifyProbe(await session.evaluate<ProbeAnswer>(PROBE, EVAL_TIMEOUT_MS), zaloVersion), STORE_WAIT, hooks)
+      if (end.status === 'ready') return { ok: true, value: true }
+      if (end.status === 'failed') return { ok: false, error: end.error }
+      if (end.status === 'aborted') return { ok: false, error: { kind: 'interrupted', step: 'read', conversationsDone: 0 } }
+      const { note, error } = end.last
+      if (error?.kind === 'attach_failed' && error.cause === 'protocol') return { ok: false, error }
+      return { ok: false, error: { kind: 'store_not_ready', step: 'shape', zaloVersion, waitedMs: end.waitedMs, detail: note } }
     },
     async getMe() {
-      for (let i = 0; i < tries; i++) {
+      for (let i = 0; i < loginTries; i++) {
         const r = await poll<{ uid: unknown; name: unknown }>(ME, i)
         if (r === 'retry') continue
         if (!r.ok) return r
         if (typeof r.value.uid !== 'string' || typeof r.value.name !== 'string') return shape('getMe returned an unexpected shape')
         if (r.value.uid.length > 0) return { ok: true, value: { uid: r.value.uid, name: r.value.name } }
-        if (i < tries - 1) await sleep(2000)
+        if (i < loginTries - 1) await sleep(2000)
       }
       return { ok: true, value: null }
     },

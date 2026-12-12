@@ -1,9 +1,12 @@
+// Stays above ../../config (dotenv): LAUNCH_ENV must be captured before the run-directory .env is loaded.
+import { LAUNCH_ENV, resolveDbPathOrExit } from '../../db-path'
 import { TelegramClient } from 'telegram'
 import { StringSession } from 'telegram/sessions'
 import { NewMessage, NewMessageEvent } from 'telegram/events'
 import Database from 'better-sqlite3-multiple-ciphers'
 import { config, saveSessionString, assertLegacyConfig, type Config } from '../../config'
 import { initDb, getDb, upsertChat, insertMessage, getLastSyncedId, setLastSyncedAt, setPlatformLastSyncedAt, type Chat, type Message, type MessageType } from '../../db'
+import { exitIfHostUnsupported } from '../../platform-capabilities'
 import { parseAccountArg, runSyncEntrypoint } from '../../sync-runner'
 import { isIndexed } from '../../vec-db'
 import { embedNewMessages, embedNewChats } from '../../index-embeddings'
@@ -356,7 +359,8 @@ export async function runSync(
 }
 
 async function main(): Promise<void> {
-  const db = initDb('./khipuchat.db')
+  exitIfHostUnsupported('telegram')
+  const db = initDb(resolveDbPathOrExit({ env: LAUNCH_ENV }))
   const account = parseAccountArg(process.argv)
 
   // Named account: sync exactly that account (adapter connects with its own

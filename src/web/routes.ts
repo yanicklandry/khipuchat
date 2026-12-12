@@ -7,8 +7,9 @@ import { embedOne } from '../embeddings'
 
 const router = Router()
 
+// Guards every request, including the HTML page and unknown paths. Do not narrow
+// this by path: route matching ignores case, so a prefix check can be bypassed.
 router.use((req, res, next) => {
-  if (!req.path.startsWith('/api')) { next(); return }
   const webUser = process.env['WEB_USER']
   const webPass = process.env['WEB_PASS']
   if (!webUser || !webPass) { next(); return }

@@ -1,0 +1,20 @@
+{
+  "slug": "remote-mcp",
+  "implCompletedAt": "2026-12-04T06:23:42.704Z",
+  "files": [],
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "e5f22d51e1643b1aa18f4ae74a0496b4b38aeb4b76fae8853d47252a086f425f"
+    },
+    {
+      "path": "design.md",
+      "sha256": "58d3fb88e0192bd160d4ee55cceae96c4b72fd180664ae992c76ac1814729c2c"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "53fd8ad2d6ad5cb90caf487296409daa7c735556d26a211bcaeac6ec98c28c3d"
+    }
+  ],
+  "acknowledgement": null
+}

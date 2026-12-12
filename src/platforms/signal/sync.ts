@@ -9,6 +9,8 @@
 import Database from 'better-sqlite3-multiple-ciphers'
 import type { Chat, Message } from '../../db'
 import { initDb, upsertChat, insertMessage, getLastSyncedId } from '../../db'
+import { exitIfHostUnsupported } from '../../platform-capabilities'
+import { resolveDbPathOrExit } from '../../db-path'
 import { runSyncEntrypoint } from '../../sync-runner'
 import { isIndexed } from '../../vec-db'
 import { embedNewMessages, embedNewChats } from '../../index-embeddings'
@@ -168,7 +170,8 @@ export const signalAdapter: PlatformAdapter = createSignalAdapter('default', {
 })
 
 async function main(): Promise<void> {
-  const db = initDb('./khipuchat.db')
+  exitIfHostUnsupported('signal')
+  const db = initDb(resolveDbPathOrExit())
   // Dynamic import breaks the sync <-> backend module cycle (backend imports
   // createSignalAdapter from this module).
   const { resolveSignalFactory, selectedSignalBackend } = await import('./backend')

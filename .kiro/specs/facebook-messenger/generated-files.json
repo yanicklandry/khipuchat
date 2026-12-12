@@ -51,5 +51,71 @@
       "sha256": "9e04c02818835ec38a439a903a37ac9ae788b6c15a53f98306958df08a930f3e"
     }
   ],
-  "acknowledgement": null
+  "acknowledgement": {
+    "at": "2026-12-04T06:22:44.309Z",
+    "files": [
+      {
+        "path": "package.json",
+        "sha256": "ba3e138769811dfa0b53a882c04b10da6af0e9d3c39fe57b7c64c1c6bfbadf34"
+      },
+      {
+        "path": "src/account-registry.ts",
+        "sha256": "56b1a9174862564461df66a085d3a61fa5783345386df0de28149aca03c260fe"
+      },
+      {
+        "path": "src/platforms/types.ts",
+        "sha256": "ff3a056f01a2471c4344205837c9f56b8a7cfd092d8843b68688a1f94b931530"
+      },
+      {
+        "path": "src/sync-all.ts",
+        "sha256": "424790db05bd3edbce05645cb2a316d633fc5f2598e1b683f9f621b640e54146"
+      },
+      {
+        "path": "src/watch.ts",
+        "sha256": "a367716cbf7516f19d3b90fe3bc3d18f04679ec6649c602b115b7a15bb406468"
+      },
+      {
+        "path": "src/web/icons.ts",
+        "sha256": "c6c11501313af227943e329882ea8048aa2fdae4f34aba86f4e2db15ff464a38"
+      },
+      {
+        "path": "tests/sync-all.test.ts",
+        "sha256": "324a66337161570d49e1cf0d861996fed0b26d4a231cd74a22ef97499505f947"
+      },
+      {
+        "path": "src/platforms/facebook/client.ts",
+        "sha256": "a8165287fcc41615f7be39f0a64200102532f3bca7750a395c66c0910d77aab6"
+      },
+      {
+        "path": "src/platforms/facebook/image-sync.ts",
+        "sha256": "e5afec47b3fe506cf57648ff10cd549e7c56c02177b61bfeb0a297c424b45770"
+      },
+      {
+        "path": "src/platforms/facebook/sync.ts",
+        "sha256": "e380d9764ba5dec1ec52cb37a554bb90cf5456ae8169c7cdfd180c1d02e7f98d"
+      },
+      {
+        "path": "tests/facebook-image-sync.test.ts",
+        "sha256": "1325b520a9b0333f17c23efbbef5c7a65d723f68be8a9b97aefb8f7d0db6831b"
+      },
+      {
+        "path": "tests/facebook.test.ts",
+        "sha256": "9e04c02818835ec38a439a903a37ac9ae788b6c15a53f98306958df08a930f3e"
+      }
+    ],
+    "artifacts": [
+      {
+        "path": "requirements.md",
+        "sha256": "24f2979a3485842996cf09f404163cccf03c003fd837adce10821085ef2c498c"
+      },
+      {
+        "path": "design.md",
+        "sha256": "9485aab61b866ea9588a90b5fb31d84b171761362859fce5a72edde5f1dc2d3c"
+      },
+      {
+        "path": "tasks.md",
+        "sha256": "9ae1f8b783433d8e42be8682b839098bb97ff69ffb106c6457dda928dce41d23"
+      }
+    ]
+  }
 }

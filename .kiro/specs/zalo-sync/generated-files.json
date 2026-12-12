@@ -1,0 +1,20 @@
+{
+  "slug": "zalo-sync",
+  "implCompletedAt": "2026-12-04T06:23:42.707Z",
+  "files": [],
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "70aeb88c99d0866f35f867ea8dbca7b15aa96c87a01b525510f348a6a2d4ad58"
+    },
+    {
+      "path": "design.md",
+      "sha256": "4e79044e27e8a14c39ef0b334fb94eccde999015f3ee77ceedc1820114008fa9"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "6406d920f17aeb30385316eb9882f4cb92de5d195a4e8a3fc3d49b954f49ff04"
+    }
+  ],
+  "acknowledgement": null
+}

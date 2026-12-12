@@ -1,7 +1,13 @@
 import { spawn } from 'child_process'
+import * as fs from 'fs'
 import * as path from 'path'
+import * as dotenv from 'dotenv'
 import { PLATFORMS } from './sync-all'
 import { loadRegistry } from './account-registry'
+import { DeploymentConfigError } from './deployment'
+import { hostRefusal } from './platform-capabilities'
+import { formatSecretFileError, isSecretName, resolveSecretFiles } from './secret-files'
+import type { SecretFileResult } from './secret-files'
 import type { Platform } from './db'
 
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -17,6 +23,8 @@ export interface CommandResolution {
 export interface ResolveDeps {
   /** Configured account names for a platform; defaults to a loadRegistry-backed impl. */
   listAccounts(platform: string): readonly string[]
+  /** Why this host cannot run the platform, or null; reported instead of an unknown account. */
+  hostRefusal?(platform: Platform): string | null
 }
 
 // ── Constants ──────────────────────────────────────────────────────────────────
@@ -32,8 +40,11 @@ const OPERATIONAL_SCRIPTS: Record<string, string> = {
   'web':          'web/server.ts',
   'setup-claude': 'setup-claude.ts',
   'setup-sync':   'setup-sync.ts',
+  'setup-mcp-http': 'setup-mcp-http.ts',
   'setup-env':    'setup-env.ts',
   'index':        'index-embeddings.ts',
+  'ingress':      'ingress/server.ts',
+  'backup':       'backup.ts',
 }
 
 // Query subcommands forwarded wholesale to src/cli.ts
@@ -66,9 +77,12 @@ Operational commands:
   sync all [--once] [--force] Run the sync daemon
   sync <platform>[@account]  Sync a specific platform or account
   setup-claude               Run Claude Desktop setup
-  setup-sync                 Run sync setup
+  setup-sync                 Install the macOS background sync agent
+  setup-mcp-http [--uninstall] Run the remote MCP endpoint at login (macOS)
   setup-env                  Interactively fill .env (missing credentials)
   index                      Index embeddings
+  ingress                    Start the authenticated ingress server (port 3334)
+  backup [--out <path>]      Write a verified snapshot of the archive
   import zalo-history        Import DM history from the Zalo PC desktop app (macOS)
 
 Query commands:
@@ -88,6 +102,38 @@ Without flags, serve MCP over stdio for local clients (Claude Desktop, Claude Co
            Optional: MCP_TOOLS_<CLIENT>, MCP_HTTP_HOST, MCP_HTTP_PORT, MCP_ALLOWED_ORIGINS.
 
 See docs/REMOTE-MCP.md for publishing through Tailscale Funnel or Cloudflare Tunnel.`.trim(),
+
+  'setup-sync': `Usage: khipu setup-sync
+
+Install the macOS background sync agent, which runs the continuous sync daemon now and
+at each login. macOS only. Takes no options and requires Node 24.
+
+The agent runs from this project directory and logs to ~/Library/Logs/khipuchat-sync.log.
+Run this again to replace a broken agent, after a Node upgrade or after moving the project.`.trim(),
+
+  'setup-mcp-http': `Usage: khipu setup-mcp-http [--uninstall]
+
+Install a macOS launch agent that runs "khipu mcp --http" now and at each login, and
+restarts it if it exits with an error. macOS only. Requires Node 24.
+
+The agent runs from this project directory and reads only its .env (not your shell), so the
+MCP_TOKEN_<CLIENT> settings must be there. Logs go to ~/Library/Logs/khipuchat-mcp-http.log.
+Run this again after changing MCP_ settings, upgrading Node or moving the project.
+
+  --uninstall   Stop the agent and remove it
+
+See docs/REMOTE-MCP.md for publishing the endpoint through a tunnel.`.trim(),
+
+  ingress: `Usage: khipu ingress
+
+Start the HTTP ingress server (default 127.0.0.1:3334). Needs INGRESS_TOKEN (32+
+characters). Optional: INGRESS_HOST, INGRESS_PORT.`.trim(),
+
+  backup: `Usage: khipu backup [--out <path>]
+
+Write a verified snapshot of the archive, also while other services are using it.
+
+  --out <path>  File to write; must not exist (default: backups/ next to the archive)`.trim(),
 
   import: `Usage: khipu import <target> [options]
 
@@ -210,9 +256,11 @@ export function resolveCommand(argv: readonly string[], deps?: ResolveDeps): Com
 
       const configuredAccounts = deps?.listAccounts(platform) ?? []
       if (!configuredAccounts.includes(account)) {
+        // An unsupported host is why no account can work here, so it is the error to report.
+        const refusal = deps?.hostRefusal?.(platform as Platform)
         return {
           kind: 'error',
-          message: `Account "${account}" is not configured for platform "${platform}"`,
+          message: refusal ?? `Account "${account}" is not configured for platform "${platform}"`,
           exitCode: 1,
         }
       }
@@ -275,10 +323,15 @@ export function resolveCommand(argv: readonly string[], deps?: ResolveDeps): Com
 
 // ── Impure entry ──────────────────────────────────────────────────────────────
 
-export function spawnScript(script: string, args: readonly string[]): Promise<number> {
+export function spawnScript(
+  script: string,
+  args: readonly string[],
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<number> {
   return new Promise<number>((resolve) => {
     const child = spawn(process.execPath, [TSX_BIN, script, ...args], {
       stdio: 'inherit',
+      env,
     })
     // Forward stop signals so `docker stop` or a supervisor signalling only this process
     // still lets the child shut down gracefully. SIGINT is not forwarded: Ctrl-C already
@@ -303,9 +356,77 @@ export function spawnScript(script: string, args: readonly string[]): Promise<nu
   })
 }
 
-export function main(argv: readonly string[]): Promise<number> {
+/** Contents of a .env file, null when it is absent or unreadable. */
+export type ReadEnvFile = (file: string) => string | null
+
+function readEnvFileIfPresent(file: string): string | null {
+  try {
+    return fs.readFileSync(file, 'utf8')
+  } catch {
+    return null
+  }
+}
+
+/** What the .env of the project root and of the current directory define; the latter wins. */
+function dotEnvSettings(readEnvFile: ReadEnvFile): Record<string, string> {
+  const dirs = [PROJECT_ROOT, process.cwd()]
+  return Object.assign({}, ...dirs.map((dir) => dotenv.parse(readEnvFile(path.join(dir, '.env')) ?? '')))
+}
+
+const FILE_SUFFIX = /_FILE$/
+
+/**
+ * Resolves secret files named by the process env or by .env and returns the env for the child.
+ * From .env only secret settings take part, and only the resolved values reach the child; it
+ * loads everything else itself. A consumed <NAME>_FILE must not reach a child that resolves
+ * again, which would report a false conflict: it is removed, or left empty when .env defines
+ * it, so that the child's own dotenv load does not bring it back.
+ */
+function resolveChildEnv(env: NodeJS.ProcessEnv, fileSettings: Record<string, string>): SecretFileResult {
+  const view: NodeJS.ProcessEnv = { ...env }
+  for (const [key, value] of Object.entries(fileSettings)) {
+    if (view[key] === undefined && isSecretName(key.replace(FILE_SUFFIX, ''))) view[key] = value
+  }
+  const secrets = resolveSecretFiles(view)
+  if (!secrets.ok) return secrets
+
+  const childEnv: NodeJS.ProcessEnv = { ...env }
+  for (const [setting, file] of Object.entries(view)) {
+    const name = setting.replace(FILE_SUFFIX, '')
+    if (!file || name === setting || !isSecretName(name)) continue
+    childEnv[name] = secrets.env[name]
+    if (setting in fileSettings) childEnv[setting] = ''
+    else delete childEnv[setting]
+  }
+  return { ok: true, env: childEnv }
+}
+
+/** hostRefusal for the child's env; an unrecognized deployment setting is its own refusal. */
+function hostRefusalFor(platform: Platform, env: NodeJS.ProcessEnv): string | null {
+  try {
+    return hostRefusal(platform, { env })
+  } catch (err) {
+    if (!(err instanceof DeploymentConfigError)) throw err
+    return err.message
+  }
+}
+
+export function main(
+  argv: readonly string[],
+  env: NodeJS.ProcessEnv = process.env,
+  readEnvFile: ReadEnvFile = readEnvFileIfPresent,
+): Promise<number> {
+  // Before anything reads credentials, the account check below included.
+  const secrets = resolveChildEnv(env, dotEnvSettings(readEnvFile))
+  if (!secrets.ok) {
+    console.error(formatSecretFileError(secrets.error))
+    return Promise.resolve(1)
+  }
+  const childEnv = secrets.env
+
   const deps: ResolveDeps = {
-    listAccounts: (platform) => loadRegistry().listAccounts(platform as Platform),
+    listAccounts: (platform) => loadRegistry(undefined, childEnv).listAccounts(platform as Platform),
+    hostRefusal: (platform) => hostRefusalFor(platform, childEnv),
   }
   const resolution = resolveCommand(argv, deps)
 
@@ -320,7 +441,7 @@ export function main(argv: readonly string[]): Promise<number> {
   }
 
   const { script, args = [] } = resolution
-  return spawnScript(script!, args)
+  return spawnScript(script!, args, childEnv)
 }
 
 // ── CLI entrypoint ─────────────────────────────────────────────────────────────

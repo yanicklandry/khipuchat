@@ -2,5 +2,19 @@
   "slug": "web-ui-enhancements",
   "implCompletedAt": "2026-08-17T16:48:29.692Z",
   "files": [],
-  "acknowledgement": null
+  "acknowledgement": null,
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "7cd79490a68662eca78face6b59c85522490ef6e5f527709ba9f4f01d4cdb747"
+    },
+    {
+      "path": "design.md",
+      "sha256": "bedcaa4574db9d97168c15274170ece17e756adbcf4b55c6a11c744ed7912850"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "d8f17c84be9f41dc40f1562922452dbdb64641b8f61af0e9990114b5198ea380"
+    }
+  ]
 }

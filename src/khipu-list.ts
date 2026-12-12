@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import * as path from 'path'
 import { initDb } from './db'
+import { resolveDbPathOrExit } from './db-path'
 import { handleListChats, handleListArchiveMessages, listArchiveAccounts } from './query-handlers'
 import type { ChatResult, QueryFilters } from './query-handlers'
 import type { MessageResult } from './db'
@@ -84,7 +84,7 @@ export async function runList(args: string[], deps: ListDeps): Promise<void> {
 // ── Script entry ──────────────────────────────────────────────────────────────
 
 if (require.main === module) {
-  initDb(path.join(__dirname, '..', 'khipuchat.db'))
+  initDb(resolveDbPathOrExit())
 
   const args = process.argv.slice(2)
   runList(args, { handleListChats, handleListArchiveMessages, listArchiveAccounts }).catch(

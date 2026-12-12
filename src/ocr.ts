@@ -1,3 +1,4 @@
+import { mkdirSync } from 'node:fs'
 import { createWorker } from 'tesseract.js'
 
 type TesseractWorker = Awaited<ReturnType<typeof createWorker>>
@@ -6,7 +7,14 @@ let _worker: TesseractWorker | null = null
 
 async function getWorker(): Promise<TesseractWorker> {
   if (_worker === null) {
-    _worker = await createWorker('eng')
+    const cachePath = process.env.KHIPU_OCR_CACHE_DIR?.trim()
+    if (cachePath) {
+      // tesseract.js does not create the directory and ignores a failed cache write
+      mkdirSync(cachePath, { recursive: true })
+      _worker = await createWorker('eng', undefined, { cachePath })
+    } else {
+      _worker = await createWorker('eng')
+    }
   }
   return _worker
 }

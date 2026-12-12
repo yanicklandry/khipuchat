@@ -1,0 +1,20 @@
+{
+  "slug": "message-events",
+  "implCompletedAt": "2026-12-04T06:23:42.701Z",
+  "files": [],
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "454cb8362348d9c49d9cfb54063a11befac593e42a9674a41c1f7d11ab7b4d3b"
+    },
+    {
+      "path": "design.md",
+      "sha256": "b137824b1ecfab18ba2c4aabbf05467a78e9ea0d3802d954b8760e2591344231"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "fa92b65813c7bf26ec3d0b910161f5a542e7b52660e1b28cf99338834891dee2"
+    }
+  ],
+  "acknowledgement": null
+}

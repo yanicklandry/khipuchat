@@ -66,14 +66,6 @@ describe('Web auth (WEB_USER + WEB_PASS)', () => {
     expect(res.status).toBe(200)
   })
 
-  it('GET / (index) always returns 200 regardless of auth', async () => {
-    process.env['WEB_USER'] = 'admin'
-    process.env['WEB_PASS'] = 'pass'
-    const app = createApp()
-    const res = await request(app).get('/')
-    expect(res.status).toBe(200)
-  })
-
   it('GET /api/chats returns 401 when auth is configured and no credentials given', async () => {
     process.env['WEB_USER'] = 'admin'
     process.env['WEB_PASS'] = 'secret'
@@ -100,6 +92,48 @@ describe('Web auth (WEB_USER + WEB_PASS)', () => {
       .get('/api/chats')
       .auth('admin', 'wrong')
     expect(res.status).toBe(401)
+  })
+
+  // Express matches routes case-insensitively and ignores a trailing slash, so
+  // the guard must not depend on how the path is spelled.
+  const GUARDED_PATHS = [
+    '/',
+    '/?account=default',
+    '/api/chats',
+    '/api/chats/',
+    '/API/chats',
+    '/Api/search?q=a',
+    '/aPi/messages/1',
+    '/API/SEMANTIC-SEARCH',
+    '/favicon.ico',
+    '/no-such-page',
+  ]
+
+  it.each(GUARDED_PATHS)('GET %s is challenged without credentials when auth is configured', async (url) => {
+    process.env['WEB_USER'] = 'admin'
+    process.env['WEB_PASS'] = 'secret'
+    const res = await request(createApp()).get(url)
+    expect(res.status).toBe(401)
+    expect(res.headers['www-authenticate']).toMatch(/^Basic/)
+  })
+
+  it.each(['head', 'post', 'options'] as const)('%s / is challenged without credentials', async (method) => {
+    process.env['WEB_USER'] = 'admin'
+    process.env['WEB_PASS'] = 'secret'
+    const res = await request(createApp())[method]('/')
+    expect(res.status).toBe(401)
+  })
+
+  it.each(['/', '/API/chats', '/api/chats/'])('GET %s returns 200 with valid credentials', async (url) => {
+    process.env['WEB_USER'] = 'admin'
+    process.env['WEB_PASS'] = 'secret'
+    const res = await request(createApp()).get(url).auth('admin', 'secret')
+    expect(res.status).toBe(200)
+  })
+
+  it.each(['/', '/API/chats'])('GET %s stays open when no auth is configured', async (url) => {
+    const res = await request(createApp()).get(url)
+    expect(res.status).toBe(200)
   })
 })
 

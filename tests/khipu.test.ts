@@ -1,10 +1,39 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterAll, afterEach } from 'vitest'
+import * as fs from 'fs'
+import * as os from 'os'
 import * as path from 'path'
+import type { SpawnOptions } from 'child_process'
 
 // resolveCommand is a pure function — import it directly, no mocking needed.
-import { resolveCommand, spawnScript } from '../src/khipu'
+import { main, resolveCommand, spawnScript } from '../src/khipu'
+
+// The real installer changes this machine, so spawn never launches it from this file:
+// it records the attempt and reports success. Every other script is spawned for real.
+// While `capture.active` is set, nothing is launched at all: each spawn records its script
+// arguments and environment.
+const { installerSpawns, capture } = vi.hoisted(() => ({
+  installerSpawns: [] as string[][],
+  capture: { active: false, spawns: [] as { args: string[]; env?: NodeJS.ProcessEnv }[] },
+}))
+
+vi.mock('child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('child_process')>()
+  const { EventEmitter } = await import('events')
+  const spawn = (command: string, args: readonly string[], options: SpawnOptions) => {
+    if (capture.active) capture.spawns.push({ args: args.slice(1), env: options.env })
+    else if (args.some((arg) => arg.endsWith('setup-sync.ts'))) installerSpawns.push([...args])
+    else return actual.spawn(command, args, options)
+    const child = new EventEmitter()
+    process.nextTick(() => child.emit('close', 0))
+    return child
+  }
+  return { ...actual, spawn, default: { ...actual, spawn } }
+})
 
 const SRC = path.join(__dirname, '..', 'src')
+
+/** Keeps main() away from every real .env file. */
+const noEnvFiles = (): string | null => null
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -30,6 +59,7 @@ describe('resolveCommand — operational subcommands', () => {
     ['web',         'web/server.ts'],
     ['setup-claude','setup-claude.ts'],
     ['setup-sync',  'setup-sync.ts'],
+    ['setup-mcp-http', 'setup-mcp-http.ts'],
     ['setup-env',   'setup-env.ts'],
     ['index',       'index-embeddings.ts'],
   ]
@@ -399,5 +429,399 @@ describe('resolveCommand — import subcommand', () => {
 
   it('the root usage lists the import command', () => {
     expect(resolveCommand([]).message).toMatch(/import zalo-history/)
+  })
+})
+
+// ── setup-sync help (setup-sync-stale-path 3.3) ──────────────────────────────
+
+describe('khipu setup-sync help', () => {
+  // Proves the spawn guard is active before any test here can reach the router. The path
+  // does not exist, so nothing runs even without the guard; a failure here skips the block.
+  beforeAll(async () => {
+    await spawnScript('/nonexistent-khipu-guard/setup-sync.ts', [])
+    expect(installerSpawns).toHaveLength(1)
+  }, 15_000)
+
+  beforeEach(() => {
+    installerSpawns.length = 0
+  })
+
+  async function runMain(argv: readonly string[]) {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const exitCode = await main(argv, process.env, noEnvFiles)
+      return { exitCode, stdout: log.mock.calls.join('\n'), stderr: error.mock.calls.join('\n') }
+    } finally {
+      log.mockRestore()
+      error.mockRestore()
+    }
+  }
+
+  for (const flag of ['--help', '-h']) {
+    it(`'khipu setup-sync ${flag}' prints its usage and exits 0 without running the installer`, async () => {
+      const { exitCode, stdout } = await runMain(['setup-sync', flag])
+      expect(installerSpawns).toEqual([])
+      expect(exitCode).toBe(0)
+      expect(stdout).toMatch(/^Usage: khipu setup-sync\n/)
+      expect(stdout).toContain('macOS only')
+    })
+  }
+
+  it("'khipu help setup-sync' is rejected like any 'help <command>', without running the installer", async () => {
+    const { exitCode, stderr } = await runMain(['help', 'setup-sync'])
+    expect(installerSpawns).toEqual([])
+    expect(exitCode).toBe(1)
+    expect(stderr).toContain('Unknown command: "help"')
+  })
+
+  it('the root usage describes setup-sync as installing the macOS background sync agent', () => {
+    expect(resolveCommand([]).message).toContain('setup-sync                 Install the macOS background sync agent\n')
+  })
+})
+
+// ── ingress and backup subcommands (cloud-deployment 7) ──────────────────────
+
+describe('resolveCommand: ingress and backup', () => {
+  it("routes ['ingress'] to src/ingress/server.ts", () => {
+    expect(resolveCommand(['ingress'])).toEqual({ kind: 'run', script: script('ingress/server.ts'), args: [] })
+  })
+
+  it("routes ['backup', '--out', 'copy.db'] to src/backup.ts with its args", () => {
+    expect(resolveCommand(['backup', '--out', 'copy.db'])).toEqual({
+      kind: 'run', script: script('backup.ts'), args: ['--out', 'copy.db'],
+    })
+  })
+
+  it('the root usage has a line for each', () => {
+    const { message } = resolveCommand([])
+    expect(message).toMatch(/^  ingress +\S/m)
+    expect(message).toMatch(/^  backup \[--out <path>\] +\S/m)
+  })
+
+  for (const command of ['ingress', 'backup']) {
+    it(`'khipu ${command} --help' shows its usage instead of starting it`, () => {
+      expect(resolveCommand([command, '--help'])).toMatchObject({
+        kind: 'help', exitCode: 0, message: expect.stringContaining(`Usage: khipu ${command}`),
+      })
+    })
+  }
+})
+
+// ── secret files (cloud-deployment 7) ────────────────────────────────────────
+
+describe('main: secret files', () => {
+  let dir: string
+  let previousCwd: string
+
+  // Proves nothing can be launched before any test here reaches the router.
+  beforeAll(async () => {
+    capture.active = true
+    await spawnScript('/nonexistent-khipu-guard/guard.ts', [])
+    expect(capture.spawns).toHaveLength(1)
+    // An empty run directory, so the account check never reads the project's registry file.
+    previousCwd = process.cwd()
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'khipu-secrets-'))
+    process.chdir(dir)
+  }, 15_000)
+
+  afterAll(() => {
+    capture.active = false
+    if (previousCwd) process.chdir(previousCwd)
+    if (dir) fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  beforeEach(() => {
+    capture.spawns.length = 0
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  function secretFile(name: string, contents: string): string {
+    const file = path.join(dir, name)
+    fs.writeFileSync(file, contents)
+    return file
+  }
+
+  it('gives the child the file value and drops the consumed file setting only', async () => {
+    const env = {
+      DB_KEY_FILE: secretFile('db-key', 'from-file\n'),
+      SLACK_TOKEN_ACME_FILE: secretFile('slack', 'slack-value'),
+      UNRELATED_FILE: '/not/a/secret',
+      INGRESS_TOKEN_FILE: '',
+      PLAIN: 'kept',
+    }
+    const original = { ...env }
+
+    expect(await main(['web'], env, noEnvFiles)).toBe(0)
+
+    expect(capture.spawns).toHaveLength(1)
+    expect(capture.spawns[0].args).toEqual([script('web/server.ts')])
+    expect(capture.spawns[0].env).toEqual({
+      DB_KEY: 'from-file',
+      SLACK_TOKEN_ACME: 'slack-value',
+      UNRELATED_FILE: '/not/a/secret',
+      INGRESS_TOKEN_FILE: '',
+      PLAIN: 'kept',
+    })
+    expect(env).toEqual(original)
+  })
+
+  it('resolves the web credentials for khipu web', async () => {
+    const env = { WEB_USER_FILE: secretFile('user', 'admin\n'), WEB_PASS_FILE: secretFile('pass', 'hunter2\n') }
+    expect(await main(['web'], env, noEnvFiles)).toBe(0)
+    expect(capture.spawns[0].env).toEqual({ WEB_USER: 'admin', WEB_PASS: 'hunter2' })
+  })
+
+  it('resolves before the account check reads credentials', async () => {
+    const env = { DISCORD_TOKEN_FILE: secretFile('discord', 'discord-value') }
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    expect(await main(['sync', 'discord@default'], env, noEnvFiles)).toBe(0)
+
+    expect(capture.spawns[0].args).toEqual([script('platforms/discord/sync.ts'), '--account', 'default'])
+    expect(capture.spawns[0].env).toEqual({ DISCORD_TOKEN: 'discord-value' })
+  })
+
+  const failures: [string, () => NodeJS.ProcessEnv, RegExp][] = [
+    ['a value and file conflict',
+      () => ({ DB_KEY: 'plain-value', DB_KEY_FILE: secretFile('conflict', 'file-value') }),
+      /^DB_KEY and DB_KEY_FILE are both set/],
+    ['an unreadable file',
+      () => ({ DB_KEY_FILE: path.join(dir, 'missing') }),
+      /^DB_KEY_FILE: cannot read the file ".*missing"$/],
+    ['an empty file',
+      () => ({ DB_KEY_FILE: secretFile('empty', '\n') }),
+      /^DB_KEY_FILE: the file ".*empty" is empty$/],
+  ]
+
+  for (const [label, env, message] of failures) {
+    it(`exits 1 on ${label} without spawning anything`, async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+      for (const argv of [['web'], ['backup'], ['sync', 'discord@default']]) {
+        error.mockClear()
+        expect(await main(argv, env(), noEnvFiles)).toBe(1)
+        expect(error.mock.calls).toEqual([[expect.stringMatching(message)]])
+        expect(error.mock.calls.join()).not.toMatch(/plain-value|file-value/)
+      }
+      expect(capture.spawns).toEqual([])
+    })
+  }
+})
+
+// ── _FILE settings written in .env (cloud-deployment 6.2) ────────────────────
+
+describe('main: <NAME>_FILE settings written in .env', () => {
+  const PROJECT_ENV = path.join(__dirname, '..', '.env')
+  let dir: string
+  let previousCwd: string
+
+  // Proves nothing can be launched before any test here reaches the router.
+  beforeAll(async () => {
+    capture.active = true
+    capture.spawns.length = 0
+    await spawnScript('/nonexistent-khipu-guard/guard.ts', [])
+    expect(capture.spawns).toHaveLength(1)
+    previousCwd = process.cwd()
+    dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'khipu-dotenv-')))
+    process.chdir(dir)
+  }, 15_000)
+
+  afterAll(() => {
+    capture.active = false
+    if (previousCwd) process.chdir(previousCwd)
+    if (dir) fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  beforeEach(() => {
+    capture.spawns.length = 0
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  function secretFile(name: string, contents: string): string {
+    const file = path.join(dir, name)
+    fs.writeFileSync(file, contents)
+    return file
+  }
+
+  /** The two .env files the router may read; any other path is a test failure. */
+  function envFiles(files: { cwd?: string; project?: string }) {
+    return (file: string): string | null => {
+      if (file === path.join(dir, '.env')) return files.cwd ?? null
+      if (file === PROJECT_ENV) return files.project ?? null
+      throw new Error(`unexpected .env read: ${file}`)
+    }
+  }
+
+  async function childEnvFor(env: NodeJS.ProcessEnv, files: { cwd?: string; project?: string }) {
+    expect(await main(['web'], env, envFiles(files))).toBe(0)
+    expect(capture.spawns).toHaveLength(1)
+    return capture.spawns[0].env
+  }
+
+  for (const where of ['cwd', 'project'] as const) {
+    it(`resolves a value written only in the ${where} .env and blanks the setting for the child`, async () => {
+      const env = { PLAIN: 'kept' }
+      const text = `DB_KEY_FILE=${secretFile('only', 'from-dotenv\n')}\nUNRELATED=x\nDISCORD_TOKEN=plain-in-file\n`
+
+      expect(await childEnvFor(env, { [where]: text })).toEqual({ PLAIN: 'kept', DB_KEY: 'from-dotenv', DB_KEY_FILE: '' })
+      expect(env).toEqual({ PLAIN: 'kept' })
+      expect(process.env['UNRELATED']).toBeUndefined()
+    })
+  }
+
+  it('prefers the process env, then the cwd .env, then the project .env, per setting', async () => {
+    const env = { DB_KEY_FILE: secretFile('p-db', 'db-from-process') }
+    const childEnv = await childEnvFor(env, {
+      cwd: `DB_KEY_FILE=/nonexistent\nWEB_USER_FILE=${secretFile('c-user', 'user-from-cwd')}\n`,
+      project: [
+        'DB_KEY_FILE=/nonexistent',
+        'WEB_USER_FILE=/nonexistent',
+        `WEB_PASS_FILE=${secretFile('r-pass', 'pass-from-project')}`,
+      ].join('\n'),
+    })
+
+    expect(childEnv).toEqual({
+      DB_KEY: 'db-from-process', DB_KEY_FILE: '',
+      WEB_USER: 'user-from-cwd', WEB_USER_FILE: '',
+      WEB_PASS: 'pass-from-project', WEB_PASS_FILE: '',
+    })
+  })
+
+  it('deletes a consumed setting that no .env file defines', async () => {
+    const env = { DB_KEY_FILE: secretFile('db', 'value') }
+    expect(await childEnvFor(env, { cwd: 'OTHER=1\n' })).toStrictEqual({ DB_KEY: 'value' })
+  })
+
+  it('treats an empty process setting as not set, without falling back to .env', async () => {
+    const env = { DB_KEY_FILE: '' }
+    expect(await childEnvFor(env, { cwd: 'DB_KEY_FILE=/nonexistent\n' })).toEqual({ DB_KEY_FILE: '' })
+  })
+
+  it('lets an empty _FILE line in the cwd .env hide the project .env one', async () => {
+    const project = `DB_KEY_FILE=${secretFile('hidden', 'project-value')}\n`
+
+    expect(await childEnvFor({}, { cwd: 'DB_KEY_FILE=\n', project })).toStrictEqual({})
+  })
+
+  it('leaves the child env unchanged when no .env file setting applies', async () => {
+    const env = { PLAIN: 'kept', INGRESS_TOKEN_FILE: '' }
+    const text = 'DB_KEY=plain\nSLACK_USER_TOKEN=plain\nUNRELATED_FILE=/nonexistent\nWEB_PASS_FILE=\nKHIPU_DB_PATH=/x\n'
+
+    expect(await childEnvFor(env, { cwd: text, project: text })).toStrictEqual(env)
+  })
+
+  it('lets the account check see a credential supplied only through .env', async () => {
+    const cwd = `DISCORD_TOKEN_FILE=${secretFile('discord', 'discord-value')}\n`
+
+    expect(await main(['sync', 'discord@default'], {}, envFiles({ cwd }))).toBe(0)
+
+    expect(capture.spawns[0].env).toEqual({ DISCORD_TOKEN: 'discord-value', DISCORD_TOKEN_FILE: '' })
+  })
+
+  const failures: [string, () => [NodeJS.ProcessEnv, { cwd?: string; project?: string }], RegExp][] = [
+    ['a .env file setting and a process value',
+      () => [{ DB_KEY: 'plain-value' }, { cwd: `DB_KEY_FILE=${secretFile('c1', 'file-value')}\n` }],
+      /^DB_KEY and DB_KEY_FILE are both set/],
+    ['a process file setting and a .env value',
+      () => [{ DB_KEY_FILE: secretFile('c2', 'file-value') }, { project: 'DB_KEY=plain-value\n' }],
+      /^DB_KEY and DB_KEY_FILE are both set/],
+    ['both written across the two .env files',
+      () => [{}, { cwd: 'DB_KEY=plain-value\n', project: `DB_KEY_FILE=${secretFile('c3', 'file-value')}\n` }],
+      /^DB_KEY and DB_KEY_FILE are both set/],
+    ['an unreadable file named in .env',
+      () => [{}, { project: `DB_KEY_FILE=${path.join(dir, 'missing')}\n` }],
+      /^DB_KEY_FILE: cannot read the file ".*missing"$/],
+    ['an empty file named in .env',
+      () => [{}, { cwd: `DB_KEY_FILE=${secretFile('blank', '\n')}\n` }],
+      /^DB_KEY_FILE: the file ".*blank" is empty$/],
+  ]
+
+  for (const [label, setup, message] of failures) {
+    it(`exits 1 on ${label} without spawning anything`, async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const [env, files] = setup()
+
+      expect(await main(['web'], env, envFiles(files))).toBe(1)
+
+      expect(error.mock.calls).toEqual([[expect.stringMatching(message)]])
+      expect(error.mock.calls.join()).not.toMatch(/plain-value|file-value/)
+      expect(capture.spawns).toEqual([])
+    })
+  }
+})
+
+// ── host refusal before the account check (cloud-deployment 5.6) ─────────────
+
+describe('main: sync <platform>@<account> on an unsupported host', () => {
+  let dir: string
+  let previousCwd: string
+
+  // Proves nothing can be launched before any test here reaches the router.
+  beforeAll(async () => {
+    capture.active = true
+    capture.spawns.length = 0
+    await spawnScript('/nonexistent-khipu-guard/guard.ts', [])
+    expect(capture.spawns).toHaveLength(1)
+    // An empty run directory, so the account check never reads the project's registry file.
+    previousCwd = process.cwd()
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'khipu-host-'))
+    process.chdir(dir)
+  }, 15_000)
+
+  afterAll(() => {
+    capture.active = false
+    if (previousCwd) process.chdir(previousCwd)
+    if (dir) fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  beforeEach(() => {
+    capture.spawns.length = 0
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  async function run(target: string, env: NodeJS.ProcessEnv) {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const exitCode = await main(['sync', target], env, noEnvFiles)
+    expect(capture.spawns).toEqual([])
+    return { exitCode, errors: error.mock.calls }
+  }
+
+  for (const [platform, account] of [['signal', 'default'], ['facebook', 'default'], ['whatsapp', 'other']]) {
+    it(`'khipu sync ${platform}@${account}' names the platform and the unmet requirement`, async () => {
+      const { exitCode, errors } = await run(`${platform}@${account}`, { KHIPU_DEPLOYMENT: 'server' })
+      expect(exitCode).toBe(1)
+      expect(errors).toEqual([[
+        `khipu sync ${platform}: ${platform} requires local-session, which this host does not provide (deployment: server)`,
+      ]])
+    })
+  }
+
+  const unchanged: [string, string, NodeJS.ProcessEnv][] = [
+    ['a local host', 'signal@default', {}],
+    ['a server host with the signal-cli backend', 'signal@other', { KHIPU_DEPLOYMENT: 'server', SIGNAL_BACKEND: 'cli' }],
+  ]
+
+  for (const [label, target, env] of unchanged) {
+    it(`keeps the account error on ${label}`, async () => {
+      const { exitCode, errors } = await run(target, env)
+      expect(exitCode).toBe(1)
+      expect(errors).toEqual([[`Account "${target.split('@')[1]}" is not configured for platform "signal"`]])
+    })
+  }
+
+  it('prints one line for an unrecognized KHIPU_DEPLOYMENT', async () => {
+    const { exitCode, errors } = await run('signal@default', { KHIPU_DEPLOYMENT: 'cloud' })
+    expect(exitCode).toBe(1)
+    expect(errors).toEqual([['KHIPU_DEPLOYMENT "cloud" is not recognized; use "local" or "server"']])
   })
 })

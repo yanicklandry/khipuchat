@@ -2,5 +2,19 @@
   "slug": "signal-image-sync",
   "implCompletedAt": "2026-08-17T16:48:29.690Z",
   "files": [],
-  "acknowledgement": null
+  "acknowledgement": null,
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "234cb6577f8946ecdc90bc356648dcf25b714f0a692df6db4d2cd3ba2891e645"
+    },
+    {
+      "path": "design.md",
+      "sha256": "bdd94671f421638c95c991c4ec0ea00d1780e46a6d602f55d7e7d44dc17566e4"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "4928fee31f8ffaf557c00c044d84f2dfc16b58d669f5858ee68d5c9835067529"
+    }
+  ]
 }

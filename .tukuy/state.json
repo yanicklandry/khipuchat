@@ -1,5 +1,5 @@
 {
-  "specName": "facebook-messenger",
+  "specName": "cloud-deployment",
   "completedPhases": [
     "steering",
     "discovery",
@@ -8,11 +8,20 @@
     "validate-gap",
     "design",
     "validate-design",
-    "tasks",
-    "impl",
-    "validate-impl"
+    "tasks"
   ],
-  "done": true,
+  "done": false,
+  "run": {
+    "runId": "mx8llb29dyiy",
+    "pid": 19803,
+    "startedAt": "2026-12-04T06:23:42.780Z",
+    "heartbeatAt": "2026-12-04T15:09:26.217Z",
+    "exit": null,
+    "spec": "cloud-deployment",
+    "phase": "impl",
+    "phaseStartedAt": "2026-12-04T15:09:26.217Z",
+    "parked": true
+  },
   "completedQueueSpecs": [
     "platform-abstraction",
     "imessage-sync",
@@ -34,13 +43,34 @@
     "image-support",
     "telegram-image-sync",
     "setup-wizard",
-    "facebook-messenger"
+    "facebook-messenger",
+    "sync-status-env-accounts",
+    "zalo-uid-chat-names",
+    "zalo-history-probe-window",
+    "remote-mcp-followups"
   ],
-  "run": {
-    "runId": "unknown",
-    "pid": 27916,
-    "startedAt": "2026-08-17T18:17:33.841Z",
-    "heartbeatAt": "2026-08-17T18:17:33.841Z",
-    "exit": "clean"
+  "briefPath": ".kiro/brief.md",
+  "checkpoints": {
+    "setup-sync-stale-path": [
+      "steering",
+      "discovery",
+      "init",
+      "requirements",
+      "validate-gap",
+      "design",
+      "validate-design",
+      "tasks"
+    ],
+    "zalo-history-probe-window": [
+      "steering",
+      "discovery",
+      "init",
+      "requirements",
+      "validate-gap",
+      "design",
+      "validate-design",
+      "tasks",
+      "impl"
+    ]
   }
 }

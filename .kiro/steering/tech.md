@@ -25,11 +25,13 @@ Single Node.js process per role (MCP server, web server, sync scripts). All pers
 | `telegram` | Telegram MTProto client |
 | `whatsapp-web.js` | WhatsApp QR-code session client |
 | `imapflow` | IMAP email sync |
+| `zca-js` | Zalo personal QR-code session (live capture, recent-window backfill, profile lookup to name uid-named DMs; the lookup response shape is unverified against a live account) |
+| `ollama` | Local LLM client for `khipu ask` (`src/ask.ts`) |
 | `tesseract.js` | Local OCR for image messages (singleton worker, never throws to caller) |
 | `@beeper/desktop-api` | Signal sync via Beeper Desktop local API (`http://localhost:23373`); requires `BEEPER_ACCESS_TOKEN`. Default Signal backend; still used for Facebook Messenger (no viable Beeper-free alternative — see `.kiro/specs/facebook-direct/`) |
 | _(none)_ | Slack and Discord adapters call REST APIs directly via `globalThis.fetch`; no third-party SDK needed |
 | `signal-cli` (external, GPLv3) | Beeper-free Signal backend (`SIGNAL_BACKEND=cli`) — separate process driven over its JSON-RPC daemon socket, never vendored/linked. Install via `brew install signal-cli`. Daemon runs as a launchd user agent: `~/Library/LaunchAgents/com.khipuchat.signal-cli-daemon.plist` (socket at `~/.local/share/signal-cli/socket`, logs at `~/Library/Logs/signal-cli/daemon.log`). Link once with `SIGNAL_BACKEND=cli khipu sync signal --link` — scan the QR via Signal's **Link new device** screen specifically (a generic QR scanner will not work). See `.kiro/specs/signal-direct/`. |
-| Zalo PC (external, official desktop app) | One-shot DM history import (`khipu import zalo-history`, macOS only). Not vendored or linked: the importer quits Zalo PC, relaunches it hidden (`open -g -j`) with `--remote-debugging-port` on a random loopback port, reads its renderer message store over CDP with Node 24's built-in `WebSocket`/`fetch` (no extra package), then quits and reopens it normally (`open -g`). Depends on undocumented internals (webpack module `XS0u`), verified on Zalo PC 26.11.10. Account links in `./.zalo_uids.json`. See `.kiro/specs/zalo-full-history/`. |
+| Zalo PC (external, official desktop app) | One-shot DM history import (`khipu import zalo-history`, macOS only). Not vendored or linked: the importer quits Zalo PC, relaunches it hidden (`open -g -j`) with `--remote-debugging-port` on a random loopback port, reads its renderer message store over CDP with Node 24's built-in `WebSocket`/`fetch` (no extra package), then quits and reopens it normally (`open -g`). Depends on undocumented internals (webpack module `XS0u`), verified on Zalo PC 26.11.10. Waits up to 3 minutes for the store (first launch after an app update is slow) and never requires the module before the app has loaded it, which would leave it empty for the page session; this wait is not yet verified against a real Zalo PC. Account links in `./.zalo_uids.json`. See `.kiro/specs/zalo-full-history/`. |
 
 ## Development Standards
 
@@ -40,30 +42,32 @@ TypeScript strict mode. No `any`. DB row types are typed interfaces in `src/db.t
 No linter configured; rely on TypeScript strict mode. Target source files under 200 lines; several core files (db.ts, vec-db.ts, cli.ts, query-handlers.ts, khipu.ts, index-embeddings.ts) currently exceed this and are candidates for extraction when they grow further.
 
 ### Testing
-Vitest. Tests use `:memory:` SQLite database (real DB, not mocked). Test files live in `tests/`.
+Vitest. Tests use `:memory:` SQLite database (real DB, not mocked). Test files live in `tests/`. Run the suite with `npm test` under Node 24: a plain `npx vitest run` skips the single-fork setting and fails unrelated DB and spawn tests.
+
+Tests never touch the real launch agent or sync log: OS calls (command runner, paths, limits) are injected, and process behaviour is tested with real child processes from `tests/fixtures/`.
 
 Surface-parity tests (`surface-e2e.test.ts`, `query-parity.test.ts`) seed a shared `:memory:` DB and run the same queries through all three surfaces (MCP handlers, CLI helpers, web routes) to verify agent-native parity. These are the canonical integration tests for filter and search correctness.
 
 ## Deployment
 
 ### Docker
-Two-stage build (Alpine builder + runtime). The runtime image runs `npm link` so `khipu` is on PATH; the default `CMD` is `khipu mcp` (stdio MCP server).
+Two-stage build on `node:24-bookworm-slim` (Debian slim, glibc: onnxruntime-node and sqlite-vec ship no musl builds), for `linux/amd64` and `linux/arm64`. The runtime image runs as uid 1000 (`node`), sets the server deployment profile, has `khipu` on PATH, and its default `CMD` is `khipu mcp` (stdio MCP server).
 
-`docker-compose.yml` defines two services sharing named volumes:
-- `web` (`khipu web`, port `127.0.0.1:3333`)
-- `sync` (poll loop: `khipu sync all` every `$SYNC_INTERVAL` seconds, default 3600)
+`docker-compose.yml` defines four services sharing one `khipu-data` volume at `/app/data` (`KHIPU_DB_PATH=/app/data/khipuchat.db`, `MEDIA_DIR=/app/data/media`) and a `model-cache` volume for the embedding model:
+- `sync` (`khipu sync all`, the long-running daemon)
+- `web` (`khipu web`, published on `127.0.0.1:3333`)
+- `ingress` (`khipu ingress`, published on `127.0.0.1:3334`)
+- `mcp-http` (`khipu mcp --http`, opt-in profile `remote-mcp`, published on `127.0.0.1:3335`)
 
-Shared volumes: `db-data` (database), `hf-cache` (HuggingFace ONNX model), `media-data` (image attachments).
+Server setup, secrets (`<NAME>_FILE`), the database key, the account registry and backups are documented in `docs/DEPLOYMENT.md`.
 
 Claude Desktop can connect via stdio with:
 ```bash
-docker run -i --rm -v khipuchat_db-data:/app/khipuchat.db <image> khipu mcp
+docker compose run --rm -T sync khipu mcp
 ```
 
-Remote mode: `khipu mcp --http` runs the Streamable HTTP endpoint (remote-mcp) as its own process; in compose it is the opt-in `mcp-http` service under profile `remote-mcp`, published only on host loopback.
-
 ### CI/CD (GitHub Actions)
-- `ci.yml`: triggers on push/PR to `main`; runs `npm ci` + `npm test` on `ubuntu-latest`, Node 20 — **drift**: this is stale against the Node 24 engine pin (`package.json#engines`, `.nvmrc`, `engine-strict=true`); update to Node 24 to match local dev
+- `ci.yml`: triggers on push/PR to `master` and `main`; Node 24 (`npm ci`, `npm test`), then a `docker-image` job that builds the image, cross-builds for `linux/arm64`, loads the native modules inside the image and smoke-tests the ingress health check
 - `release.yml`: triggers on `v*` tags; multi-arch build (`linux/amd64,linux/arm64`) via QEMU + Buildx; pushes to `ghcr.io` using `GITHUB_TOKEN` only (no manual secrets); tags image with version + `latest`
 
 ## Common Commands
@@ -80,7 +84,14 @@ khipu sync                 # incremental by default; pass --force for full re-re
 # Sync a single platform
 khipu sync telegram
 khipu sync imessage
-# (same pattern: discord, slack, email, whatsapp)
+# (same pattern: discord, slack, email, whatsapp, signal, facebook, zalo)
+khipu sync <platform>@<account>   # one configured account
+
+# One-shot history import (macOS)
+khipu import zalo-history
+
+# Ask a local Ollama model
+khipu ask "<question>"
 
 # Rebuild embeddings index
 khipu index
@@ -93,7 +104,7 @@ khipu <cli-args>
 
 # Setup
 khipu setup-claude         # configure Claude Desktop MCP entry
-khipu setup-sync           # install macOS LaunchAgent for automatic background sync
+khipu setup-sync           # install (or repair) the macOS background sync agent
 khipu setup-env            # interactively fill missing .env credentials (thin wrapper over scripts/setup-env.sh)
 
 # Tests
@@ -105,12 +116,19 @@ npm test
 ## Key Technical Decisions
 
 - **Synchronous DB**: `better-sqlite3` keeps sync semantics simple; no async/await in DB layer
-- **No build step**: `tsx` runs TypeScript directly; `dist/` output is for Docker only
+- **One tool registry**: `src/tool-registry.ts` (`TOOL_DEFINITIONS` + `dispatchTool`) is shared by stdio MCP, remote MCP, and `khipu ask`, so a tool is defined once
+- **`.env` loading is per entry point**: there is no global loader. Some entry points import `dotenv` and others do not (`khipu web` and stdio `khipu mcp` do not), so a new entry point that needs credentials must load `.env` explicitly. The `khipu sync` status view reads `.env` from the run directory and only fills keys that are not already set
+- **Inspection commands do not write**: a command that only reports on the archive opens it through `src/db-readonly.ts`, not `initDb`, and its error text never includes secrets, file content or driver messages
+- **Background sync is supervised, not restarted by launchd**: launchd starts a shell guard, then a supervisor, which runs `src/watch.ts` as its only child and owns the restart limit and log rotation. This prevents endless crash loops and unbounded logs. The agent records absolute Node and project paths, so it is reinstalled after either changes.
+- **A platform failure must not stop the daemon**: errors inside an adapter's sync methods are thrown, not turned into `process.exit`; only the entry point exits. **Drift**: the Slack, Discord, email, Signal and Facebook adapters still call `process.exit(1)` on some failures (for example a missing credential), which stops the whole daemon.
+- **No build step**: `tsx` runs TypeScript directly; there is no `dist/` output, Docker runs `tsx` too
 - **Local embeddings**: No external API calls for semantic search; model downloaded once at runtime
 - **stdio MCP by default**: Claude Desktop spawns the MCP process; no HTTP server needed for local LLM access. Remote clients use the separate opt-in `khipu mcp --http` process (remote-mcp).
 - **Encryption optional**: `DB_KEY` env var enables SQLCipher; omitting it leaves plain SQLite
-- **Web basic-auth optional**: `WEB_USER` + `WEB_PASS` env vars enable HTTP Basic Auth on `/api/*` routes; omitting them leaves the web UI open (localhost-only by design)
+- **Web basic-auth optional**: `WEB_USER` + `WEB_PASS` env vars, when both set, enable HTTP Basic Auth on every route (the HTML page and unknown paths included); omitting them leaves the web UI open, and it then listens on loopback only (a non-loopback `WEB_HOST` requires both)
 - **MCP bearer token optional**: `MCP_SECRET` env var enables Bearer token auth on every MCP tool call (checked via `_meta.authorization`); omitting it leaves stdio MCP open (stdio is local by default; the remote `--http` mode ignores `MCP_SECRET` and always requires per-client `MCP_TOKEN_<CLIENT>` bearer tokens)
 - **Incremental sync**: `sync_state` table tracks last successful sync per (platform, account); `runPlatformSync` in `sync-runner.ts` chooses incremental vs full mode; `--force` triggers full re-read + FTS + embeddings rebuild. All adapters delegate to this shared runner.
 - **Media fields**: `messages` schema includes `media_file_path`, `media_url`, `media_width`, `media_height` columns (nullable) for image and media messages; added via migration using `columnExists` from `src/db-migrations.ts`.
 - **Multi-account**: `khipu.config.json` is the canonical account registry (optional). When absent, the system falls back to legacy single-account env-var resolution. The `account` column on messages/chats distinguishes accounts within a platform.
+
+_updated_at: 2026-12-12 (Docker and CI sections match the cloud-deployment image, compose services and CI; sync: Zalo and Ollama libraries, tool registry, .env loading, Docker/CI drift, planned compose service; sync agent supervision, adapter error rule, test conventions; read-only inspection commands; Zalo profile lookup; Zalo PC store wait)_

@@ -2,5 +2,19 @@
   "slug": "security-hardening",
   "implCompletedAt": "2026-08-17T16:48:29.690Z",
   "files": [],
-  "acknowledgement": null
+  "acknowledgement": null,
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "59d1a399210c8a1c7553ac101360b7ba44f41ca24a1dcd12ce3d664c28c7c63b"
+    },
+    {
+      "path": "design.md",
+      "sha256": "67418d74feded9326f1024c984e7f78177e7f955a4101e884f0a8626b7333b35"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "9dc7bf7bc7b97a17d63412a420d11a819efd62a9477ad49266983c7c455c4f77"
+    }
+  ]
 }

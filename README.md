@@ -6,25 +6,33 @@ Self-hosted multi-platform message archive + MCP server. Sync Telegram, iMessage
 
 ## Docker Quickstart
 
+The image runs on Node.js 24 and `docker-compose.yml` starts the sync daemon, the web UI, and the authenticated ingress. For a server deployment (platform support, secrets, TLS, backups, restore, upgrades), follow the [deployment guide](docs/DEPLOYMENT.md).
+
 ```bash
 git clone https://github.com/your-username/khipuchat.git
 cd khipuchat
 cp .env.example .env
-# Edit .env and add your API tokens (TELEGRAM_API_ID, TELEGRAM_API_HASH, etc.)
-docker compose up
+# Edit .env: set INGRESS_TOKEN (openssl rand -hex 32), WEB_USER and WEB_PASS,
+# and the credentials of the platforms you want to sync.
+# For an encrypted archive, set DB_KEY now: it cannot be added later.
+docker compose up -d
 ```
 
-The web UI will be available at http://127.0.0.1:3333.
+The web UI is at http://127.0.0.1:3333 and asks for `WEB_USER` and `WEB_PASS`. All published ports are bound to the loopback interface.
 
-To run a sync (backfill messages) inside the container:
+Data is kept in two named volumes: `khipu-data` (archive, media, and backups, mounted at `/app/data`) and `model-cache` (downloaded models, safe to delete). If you used an earlier compose file, see [migrating from the old volume layout](docs/DEPLOYMENT.md#migrating-from-the-old-volume-layout).
+
+The daemon syncs by itself. To run a one-off sync of a platform:
 
 ```bash
-docker compose run --rm sync khipu sync telegram
+docker compose run --rm sync khipu sync discord
 ```
+
+Telegram needs a [session created on your own machine](docs/DEPLOYMENT.md#telegram-session) first. iMessage, WhatsApp, Zalo, and Facebook Messenger do not run in a container.
 
 ## Prerequisites
 
-- Node.js 20+
+- Node.js 24 (for a local install; the Docker image includes it)
 - A Telegram account
 - [Telegram API credentials](https://my.telegram.org/apps) (API ID + API Hash)
 
@@ -85,25 +93,82 @@ Ask Claude:
 
 ### 4. Install the sync daemon (macOS)
 
+Before installing, check the QR login and Full Disk Access cautions below. Then, with Node 24 active (`node --version`):
+
 ```bash
 khipu setup-sync
 ```
 
-This writes a launchd plist to `~/Library/LaunchAgents/`, starts the daemon immediately, and configures it to start automatically at login. Run it again any time you upgrade Node - it regenerates the plist with the current binary path.
+This installs the launch agent `com.khipuchat.sync` (`~/Library/LaunchAgents/com.khipuchat.sync.plist`). It runs the continuous sync daemon (`src/watch.ts`) now and at each login, using the Node binary that ran the command. Wherever you run the command from, the agent works from the project directory that your `khipu` command belongs to, so it uses that directory's `.env`, `khipu.config.json` and `khipuchat.db`. Running the command again replaces the installed agent.
+
+The command first checks that it can work (macOS, Node 24, required files present, enough free space to archive an oversized log). If not, it lists the reasons, prints `Nothing was changed.` and exits 1.
+
+After registering the agent, it waits up to 60 seconds for the daemon to report that it is polling (or that it has no platform to poll), then checks 5 seconds later that the same process is still running. On success it prints `Background sync is installed and running.` with the Node path and version, the daemon script and process ID, the agent definition and the Sync log path. It also names the log archive and the broken agent it replaced, when there was one.
+
+Otherwise it prints `Background sync setup failed at <stage>: <reason>`, the log path and, when the daemon did not start properly, the last log lines, then exits 1. A failure at the `post-check` stage leaves the new agent registered, so it may still be running: read the log and check its status (below) before reinstalling.
+
+**Restart limit.** The daemon is restarted 10 seconds after it exits unexpectedly. A run that ends within 60 seconds counts as a startup failure, and a run of 60 seconds or more resets the count. After 5 startup failures in a row the agent stops trying until you run `khipu setup-sync` again or log in again, and writes this line to the log, after a timestamp:
+
+```
+[sync-agent] gave up after 5 consecutive startup failures (each run ended within 60 s). Fix the error shown above, then run: khipu setup-sync
+```
+
+**Log limit.** The Sync log is `~/Library/Logs/khipuchat-sync.log`. When it passes 10 MB, the newest lines are copied to `khipuchat-sync.log.1` (replacing the previous copy) and the log is emptied, so the two files stay around 20 MB in total. The size is checked every minute, so they can briefly exceed this. If `khipu setup-sync` finds a log larger than 20 MB, it first saves the whole file as `khipuchat-sync.log.<YYYYMMDD-HHMMSS>.gz` beside it and starts a fresh log. These archives are not counted in the limit and are never deleted automatically.
+
+**Check that it is running.**
 
 ```bash
-# Check it's running
-launchctl list | grep khipuchat
+# "state = running" with a "pid =" line means the agent is up
+launchctl print gui/$(id -u)/com.khipuchat.sync
 
-# Watch logs
+# Follow the log
 tail -f ~/Library/Logs/khipuchat-sync.log
 ```
 
+`state = not running` means the agent has stopped, for example after giving up. A `Could not find service` error means it is not loaded.
+
+A running agent does not mean that sync works. The process ID shown belongs to the agent's supervisor, which stays up while it restarts a failing daemon: look for repeated `[sync-agent] daemon exited` lines in the log. A platform whose sync fails logs a `[<platform>/<account>] error:` line, and the daemon carries on with the others.
+
+**QR logins.** Without `khipu.config.json`, iMessage, WhatsApp and Zalo are always started. Under the agent:
+
+- A WhatsApp account with no valid session starts a browser that waits for a QR scan. The QR code is only written to the Sync log.
+- A Zalo account with no saved session can open a QR image on screen on each poll cycle.
+
+Either log in once before installing, by running `khipu sync whatsapp` or `khipu sync zalo` from the project directory, or list only the accounts you want in `khipu.config.json`. That file is keyed by platform name and each entry needs a `name`. Platforms other than iMessage, WhatsApp and Zalo also need their credentials in the entry, under the same names as in `.env`; a value such as `"$SLACK_USER_TOKEN"` is read from `.env`. For example, this syncs iMessage and Slack only:
+
+```json
+{
+  "imessage": [{ "name": "default" }],
+  "slack": [{ "name": "default", "SLACK_USER_TOKEN": "$SLACK_USER_TOKEN" }]
+}
+```
+
+Once the file lists any account, platforms left out of it are not synced, even if their credentials are in `.env`.
+
+**Full Disk Access and credentials.** To sync iMessage, grant Full Disk Access (System Settings, Privacy & Security) to the Node binary named in the install report. Access granted to your terminal does not apply to the agent. Variables set only in a shell profile do not reach the agent either, so put credentials in `.env` or `khipu.config.json`.
+
 ## Daily workflow
 
-Nothing to do - the sync daemon runs in the background and starts at login. Claude Desktop handles the rest.
+On macOS with the sync agent installed, there is nothing to do: the sync daemon runs in the background and starts at login. Claude Desktop handles the rest.
 
-If you run `khipu setup-claude` or `khipu setup-sync` again (e.g. after a Node upgrade), restart Claude Desktop afterwards.
+If you run `khipu setup-claude` again (e.g. after a Node upgrade), restart Claude Desktop afterwards.
+
+### Background sync agent
+
+**Recognising the broken agent.** Earlier versions of `khipu setup-sync` installed an agent that runs `src/sync.ts`, a script that has since been removed. That agent restarts endlessly and syncs nothing. The signs are:
+
+- `ERR_MODULE_NOT_FOUND` for `src/sync.ts`, repeated in `~/Library/Logs/khipuchat-sync.log`
+- a very large log file
+- `launchctl list | grep khipuchat` showing no process ID (`-`) and exit status `1`
+
+To repair it, run `khipu setup-sync`. No manual file editing is needed: it stops the old agent, archives the log if it is larger than 20 MB, installs the new agent and prints `Found a broken sync agent (missing: <paths>); it was replaced.`
+
+**Reinstall after a Node upgrade or a project move.** The agent records the full paths of the Node binary and the project directory. Run `khipu setup-sync` again after upgrading Node (to another Node 24 release) or after moving the project directory. If `khipu` is then not found, run `npm link` in the project directory first.
+
+**Other problems.**
+
+- `[sync-agent] cannot start: <path> is missing` in the log: a file the agent needs is gone, and it does not retry. Restore the file if needed (`npm install` restores a missing `tsx` package; a removed Node binary needs nothing restored, because reinstalling records the current one), then run `khipu setup-sync`.
+- The `gave up` line in the log: fix the error logged before it, then run `khipu setup-sync`. The log may have been rotated just before that line was written, so look in `khipuchat-sync.log.1` if the error is not above it.
 
 ## Using with Claude
 
@@ -136,7 +201,9 @@ If you run `khipu setup-claude` or `khipu setup-sync` again (e.g. after a Node u
 
 ### Remote access for cloud clients
 
-The MCP server runs over stdio by default. To let a cloud service (for example Muse.ai) query the archive, start the opt-in remote endpoint with `khipu mcp --http`: it serves the same tools over Streamable HTTP with per-client bearer tokens and optional tool allowlists. See [docs/REMOTE-MCP.md](docs/REMOTE-MCP.md) for tokens, publishing through Tailscale Funnel or Cloudflare Tunnel, verification, and privacy.
+To add any new AI client (Claude Desktop, Claude Code, Muse.ai, others), follow the checklist in [docs/CONNECT-CLIENTS.md](docs/CONNECT-CLIENTS.md).
+
+The MCP server runs over stdio by default. To let a cloud service (for example Muse.ai) query the archive, start the opt-in remote endpoint with `khipu mcp --http`: it serves the same tools over Streamable HTTP with per-client bearer tokens and optional tool allowlists. On macOS, `khipu setup-mcp-http` installs it as a launch agent that starts at login and restarts it after a crash (`--uninstall` removes it). See [docs/REMOTE-MCP.md](docs/REMOTE-MCP.md) for tokens, running at login, publishing through Tailscale Funnel or Cloudflare Tunnel, verification, and privacy.
 
 ## CLI tools
 
@@ -180,31 +247,48 @@ khipu import zalo-history --app-path /path/to/Zalo.app
 **Bounded fidelity**
 The import recovers only history already synced to this Zalo PC install, not your full Zalo history. Images, stickers, files, and other media are recorded with their type and caption only; no media is downloaded. The importer relies on undocumented Zalo PC internals, so a Zalo PC update may break it. In that case it stops with "The importer needs updating" instead of writing garbled data.
 
+**Slow start after a Zalo PC update**
+The first run right after a Zalo PC update can take longer. The importer waits up to 3 minutes for Zalo PC's message store and prints a progress line while it waits. If the store is still not available after that, the import stops with a message that Zalo PC "may still be loading": nothing is imported, so re-run the command (re-running never adds a message twice). If re-runs keep failing the same way, the importer may need updating for your Zalo PC version.
+
 **Account linking**
-On the first run, the account is linked to the Zalo user logged in to Zalo PC, and the link is saved in `./.zalo_uids.json` (git-ignored). Later runs stop with "Nothing was imported" if Zalo PC is logged in as a different user, or if that Zalo user is already linked to another account. To pin the identity yourself, set `ZALO_UID` (in `.env`, or as a field on the zalo account in `khipu.config.json`); it takes precedence over the file. If the link file is reported corrupt, fix or delete it and re-run.
+On the first run, the account is linked to the Zalo user logged in to Zalo PC, and the link is saved in `./.zalo_uids.json` (git-ignored). Later runs stop with "Nothing was imported" if Zalo PC is logged in as a different user, or if that Zalo user is already linked to another account. To pin the identity yourself, set `ZALO_UID` (in `.env` when there is no `khipu.config.json`, otherwise as a field on the zalo account in it); it takes precedence over the file. If the link file is reported corrupt, fix or delete it and re-run.
 
 **Manual fallback: Export Data**
 For a single conversation that Zalo PC does not hold locally, Zalo PC's own Settings, Data, Export Data feature can save it to a file, one conversation at a time. KhipuChat does not read these exports; keep them as a personal backup.
 
 ## Multi-account configuration
 
-By default, KhipuChat reads credentials from environment variables. For multiple accounts on the same platform, create a `khipu.config.json` file in the project root:
+By default, KhipuChat reads credentials from environment variables. For multiple accounts on the same platform, or to choose which platforms the sync daemon runs, create a `khipu.config.json` file in the project root:
 
 ```json
 {
-  "accounts": {
-    "telegram": [
-      { "account": "personal", "TELEGRAM_API_ID": "...", "TELEGRAM_API_HASH": "...", "TELEGRAM_SESSION_STRING": "..." }
-    ],
-    "slack": [
-      { "account": "work", "userToken": "SLACK_USER_TOKEN_WORK" },
-      { "account": "personal", "userToken": "SLACK_USER_TOKEN_PERSONAL" }
-    ]
-  }
+  "telegram": [
+    {
+      "name": "default",
+      "TELEGRAM_API_ID": "$TELEGRAM_API_ID",
+      "TELEGRAM_API_HASH": "$TELEGRAM_API_HASH",
+      "TELEGRAM_SESSION_STRING": "$TELEGRAM_SESSION_STRING"
+    }
+  ],
+  "slack": [
+    { "name": "default", "SLACK_USER_TOKEN": "$SLACK_USER_TOKEN", "SLACK_COOKIE": "$SLACK_COOKIE" },
+    { "name": "personal", "SLACK_USER_TOKEN": "$SLACK_TOKEN_PERSONAL", "SLACK_COOKIE": "$SLACK_COOKIE_PERSONAL" }
+  ],
+  "zalo": [{ "name": "default" }]
 }
 ```
 
-When `khipu.config.json` is absent, the single-account env-var resolution is used as a fallback.
+- The top-level keys are platform names (`telegram`, `discord`, `slack`, `email`, `imessage`, `whatsapp`, `signal`, `facebook`, `zalo`), each with a list of accounts.
+- Each account needs a `name`, unique on its platform. Archived chats are stored per account name, and an install without this file uses `default`, so keep `default` for the account you already synced.
+- The other fields are the credentials, under the same names as in `.env` (see `.env.example`). A value starting with `$` is read from that variable in the environment, or else from the `.env` beside this file, which keeps secrets out of it. Name extra Slack accounts' variables `SLACK_TOKEN_<ACCOUNT>` and `SLACK_COOKIE_<ACCOUNT>`, as in `.env.example`. Every `$` value of the file is read whenever it is loaded, so one unset or empty variable makes `khipu sync` commands fail with `Missing env var "<NAME>"`, and the sync daemon does not start. The sync launch agent does not read `<NAME>_FILE` secret files: put the values it needs in `.env`.
+- iMessage, WhatsApp and Zalo need no credential field; `{ "name": "default" }` is enough. With this file, only its fields are used: if you set `WHATSAPP_SESSION`, `ZALO_SESSION` or `ZALO_UID` in `.env`, add them to the entry too (for example `"ZALO_SESSION": "$ZALO_SESSION"`), or the default session path is used and a QR login can start.
+- Once the file lists any account, the sync daemon only runs the platforms listed in it, even if other credentials are in `.env`. This is how to leave a platform out of background sync. Running `khipu sync <platform>` by hand for a platform left out uses a `default` account with no credential fields, so it works only for platforms that need none (iMessage, WhatsApp, Zalo, Signal with `SIGNAL_BACKEND=cli`) or that read `.env` themselves (Telegram).
+
+An account entry without its token is not skipped: for Slack, Discord, email, Facebook and Signal (Beeper backend), a missing `SLACK_USER_TOKEN`, `DISCORD_TOKEN`, `EMAIL_IMAP_*` or `BEEPER_ACCESS_TOKEN` field stops the whole sync daemon, not only that platform. List those fields for every such account.
+
+When `khipu.config.json` is absent or is an empty object (`{}`), the single-account env-var resolution is used as a fallback. A file whose platforms hold only empty lists, or only unknown keys, turns the fallback off too, so nothing is synced.
+
+Sync one account by hand with `khipu sync <platform>@<name>`, for example `khipu sync slack@personal`. On a server, see [the account registry](docs/DEPLOYMENT.md#several-accounts-the-account-registry) in the deployment guide.
 
 **Platform notes:**
 

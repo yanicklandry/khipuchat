@@ -2,5 +2,19 @@
   "slug": "sync-watcher",
   "implCompletedAt": "2026-08-17T16:48:29.692Z",
   "files": [],
-  "acknowledgement": null
+  "acknowledgement": null,
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "5cd5d036b97bedd6c048e0814fe18bb2b4a154babbcd408e56a992b7aa69eee6"
+    },
+    {
+      "path": "design.md",
+      "sha256": "ea36fd62d539ae180836090e5243baad5806ddae3a98e9be114ba467bf3a145f"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "322e5bf3fdf8e38139a0ad3c1c70de5981643ab1dafb55338912009c5cb5d52d"
+    }
+  ]
 }

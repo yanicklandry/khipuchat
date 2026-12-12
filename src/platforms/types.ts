@@ -3,6 +3,9 @@ import type { AccountCredentials } from '../account-registry'
 
 export type Platform = 'telegram' | 'imessage' | 'discord' | 'slack' | 'whatsapp' | 'email' | 'signal' | 'facebook' | 'zalo'
 
+/** What a platform needs from the host in order to run. */
+export type PlatformRequirement = 'macos' | 'local-session' | 'network'
+
 export interface PlatformAdapter {
   readonly platform: Platform
   readonly account: string

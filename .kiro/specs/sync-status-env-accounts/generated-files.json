@@ -1,0 +1,20 @@
+{
+  "slug": "sync-status-env-accounts",
+  "implCompletedAt": "2026-12-04T09:47:32.701Z",
+  "files": [],
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "5f3df15d7caa7c45ba1588814b0d91d234fac1f19dbf024841b7f364c1d919aa"
+    },
+    {
+      "path": "design.md",
+      "sha256": "b327e79c30f4d80ef4d4ad2e961a19076f62f011cff7f8e3bf9c0d91433606a4"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "a668b8322076fdf7baca33219422518535e05c1b0bfb912eae4ffd6ad2a6731d"
+    }
+  ],
+  "acknowledgement": null
+}

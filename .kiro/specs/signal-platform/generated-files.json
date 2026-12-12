@@ -2,5 +2,19 @@
   "slug": "signal-platform",
   "implCompletedAt": "2026-08-17T16:48:29.691Z",
   "files": [],
-  "acknowledgement": null
+  "acknowledgement": null,
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "43c80a57d0d5e0ca4445b3f767c05bba953544667df02eee038d1ae79b1295f3"
+    },
+    {
+      "path": "design.md",
+      "sha256": "1d53f195c79945b2cdf2ca6ad4824435c223d8f2c0a042f6effc4c4df6dfdb05"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "b994df270b1ca550da7302101f7abbfa300ea1ab6c91000c0e0f549aa2d17d74"
+    }
+  ]
 }

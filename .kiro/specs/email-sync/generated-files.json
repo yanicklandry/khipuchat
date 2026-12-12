@@ -2,5 +2,19 @@
   "slug": "email-sync",
   "implCompletedAt": "2026-08-17T16:48:29.687Z",
   "files": [],
-  "acknowledgement": null
+  "acknowledgement": null,
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "913431974173d9638013daa652e68ab80076a5318eb792cf93feea2c735c1223"
+    },
+    {
+      "path": "design.md",
+      "sha256": "a343cf69cde720db131f84bf346a705d702cd64a69037d618da92633c40baeb0"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "6f57554edba34f3bedee4927defc962b2bc0423521c4b4fe5141fd0f429374fc"
+    }
+  ]
 }

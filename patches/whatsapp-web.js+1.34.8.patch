@@ -1,0 +1,217 @@
+diff --git a/node_modules/whatsapp-web.js/src/Client.js b/node_modules/whatsapp-web.js/src/Client.js
+index 62de539..1ebd1a0 100644
+--- a/node_modules/whatsapp-web.js/src/Client.js
++++ b/node_modules/whatsapp-web.js/src/Client.js
+@@ -138,8 +138,8 @@ class Client extends EventEmitter {
+ 
+             const needAuthHandle = await this.pupPage.waitForFunction(
+                 () => {
+-                    const state =
+-                        window.require?.('WAWebSocketModel')?.Socket?.state;
++                    const state = window.require('WAWebBackendEventBus')
++                        .BackendEventBus.socketState;
+                     if (
+                         !state ||
+                         state === 'OPENING' ||
+@@ -246,22 +246,58 @@ class Client extends EventEmitter {
+                             ',' +
+                             platform;
+ 
++                        let lastQR = null;
++                        let paintedQRSeen = false;
++
++                        const emitQR = (code) => {
++                            if (!code || code === lastQR) return;
++                            lastQR = code;
++                            window.onQRChangedEvent(code);
++                        };
++
++                        const emitPaintedQR = () => {
++                            const holder = document.querySelector('[data-ref]');
++                            const code = holder?.getAttribute('data-ref');
++                            if (!code || !holder.querySelector('canvas')) {
++                                return false;
++                            }
++                            paintedQRSeen = true;
++                            emitQR(code);
++                            return true;
++                        };
++
+                         const onRefChange = (_, ref) => {
+                             if (ref == null) return;
+-                            window.onQRChangedEvent(getQR(ref));
++                            // Recent WhatsApp Web builds paint a prefixed QR code.
++                            // Keep the reconstructed value only as a fallback.
++                            if (!emitPaintedQR() && !paintedQRSeen) {
++                                emitQR(getQR(ref));
++                            }
+                         };
+ 
+-                        window.onQRChangedEvent(
+-                            getQR(window.require('WAWebConnModel').Conn.ref),
+-                        ); // initial qr
++                        if (!emitPaintedQR()) {
++                            const ref = window.require('WAWebConnModel').Conn.ref;
++                            if (ref) emitQR(getQR(ref));
++                        } // initial qr
+                         window
+                             .require('WAWebConnModel')
+                             .Conn.on('change:ref', onRefChange); // future QR changes
+ 
++                        const qrObserver = new MutationObserver(() => {
++                            emitPaintedQR();
++                        });
++                        qrObserver.observe(document.body, {
++                            subtree: true,
++                            childList: true,
++                            attributes: true,
++                            attributeFilter: ['data-ref'],
++                        });
++
+                         // Remove QR listener once authentication succeeds
+                         window
+-                            .require('WAWebSocketModel')
+-                            .Socket.on('change:hasSynced', () => {
++                            .require('WAWebBackendEventBus')
++                            .BackendEventBus.on('open_socket_stream', () => {
++                                qrObserver.disconnect();
+                                 window
+                                     .require('WAWebConnModel')
+                                     .Conn.off('change:ref', onRefChange);
+@@ -279,9 +315,16 @@ class Client extends EventEmitter {
+                         !pairWithPhoneNumber.phoneNumber
+                     ) {
+                         // refresh qr code
+-                        await this.pupPage.evaluate(() => {
+-                            window.require('WAWebCmd').Cmd.refreshQR();
+-                        });
++                        await this.pupPage
++                            .evaluate(() => {
++                                const bus = window.require('WAWebBackendEventBus')
++                                    .BackendEventBus;
++                                if (typeof bus?.triggerRefreshQR === 'function') {
++                                    return bus.triggerRefreshQR();
++                                }
++                                return window.require('WAWebCmd').Cmd.refreshQR();
++                            })
++                            .catch(() => {});
+                     }
+                 },
+             );
+@@ -388,24 +431,9 @@ class Client extends EventEmitter {
+                 },
+             );
+             await this.pupPage.evaluate(() => {
+-                const Socket = window.require('WAWebSocketModel').Socket;
+                 const Cmd = window.require('WAWebCmd').Cmd;
+ 
+-                const listeners = [
+-                    [
+-                        Socket,
+-                        'change:state',
+-                        (_AppState, state) => {
+-                            window.onAuthAppStateChangedEvent(state);
+-                        },
+-                    ],
+-                    [
+-                        Socket,
+-                        'change:hasSynced',
+-                        () => {
+-                            window.onAppStateHasSyncedEvent();
+-                        },
+-                    ],
++                let listeners = [
+                     [
+                         Cmd,
+                         'offline_progress_update_from_bridge',
+@@ -432,6 +460,45 @@ class Client extends EventEmitter {
+                         },
+                     ],
+                 ];
++                const loginRoute =
++                    window.location.pathname.startsWith('/login');
++                let Socket = null;
++                if (loginRoute) {
++                    Socket = window.require(
++                        'WAWebBackendEventBus',
++                    ).BackendEventBus;
++                    Socket.hasSynced = Socket.isMainStreamReadyMd;
++                    listeners.push([
++                        Socket,
++                        'set_socket_state',
++                        (state) => {
++                            window.onAuthAppStateChangedEvent(state);
++                        },
++                    ]);
++                    listeners.push([
++                        Socket,
++                        'open_socket_stream',
++                        () => {
++                            window.onAppStateHasSyncedEvent();
++                        },
++                    ]);
++                } else {
++                    Socket = window.require('WAWebSocketModel').Socket;
++                    listeners.push([
++                        Socket,
++                        'change:state',
++                        (_AppState, state) => {
++                            window.onAuthAppStateChangedEvent(state);
++                        },
++                    ]);
++                    listeners.push([
++                        Socket,
++                        'change:hasSynced',
++                        () => {
++                            window.onAppStateHasSyncedEvent();
++                        },
++                    ]);
++                }
+ 
+                 // Clean up old listeners to prevent accumulation on re-inject
+                 if (window._wwjsListeners) {
+@@ -602,8 +669,8 @@ class Client extends EventEmitter {
+                     clearInterval(window.codeInterval); // remove existing interval
+                 }
+                 window.codeInterval = setInterval(async () => {
+-                    const state =
+-                        window.require('WAWebSocketModel').Socket.state;
++                    const state = window.require('WAWebBackendEventBus')
++                        .BackendEventBus.socketState;
+                     if (state != 'UNPAIRED' && state != 'UNPAIRED_IDLE') {
+                         clearInterval(window.codeInterval);
+                         return;
+@@ -1350,7 +1417,9 @@ class Client extends EventEmitter {
+      */
+     async logout() {
+         await this.pupPage.evaluate(() => {
+-            return window.require('WAWebSocketModel').Socket.logout();
++            return window
++                .require('WAWebBackendEventBus')
++                .BackendEventBus.triggerLogout();
+         });
+         await this.pupBrowser.close();
+ 
+@@ -2036,7 +2105,10 @@ class Client extends EventEmitter {
+      */
+     async getState() {
+         return await this.pupPage.evaluate(() => {
+-            return window.require('WAWebSocketModel').Socket.state ?? null;
++            return (
++                window.require('WAWebBackendEventBus').BackendEventBus
++                    .socketState ?? null
++            );
+         });
+     }
+ 
+@@ -2264,7 +2336,9 @@ class Client extends EventEmitter {
+      */
+     async resetState() {
+         await this.pupPage.evaluate(() => {
+-            window.require('WAWebSocketModel').Socket.reconnect();
++            window
++                .require('WAWebBackendEventBus')
++                .BackendEventBus.triggerReconnectSocket();
+         });
+     }
+ 

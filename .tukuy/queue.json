@@ -1,7 +1,21 @@
 {
-  "backlog": [],
-  "ready": [],
-  "in-progress": [],
+  "backlog": [
+    "facebook-direct"
+  ],
+  "ready": [
+    "khipu-doctor",
+    "message-events",
+    "llm-provider",
+    "slack-all-workspaces",
+    "presence-context",
+    "triage-agent",
+    "notifier",
+    "action-runner"
+  ],
+  "in-progress": [
+    "zalo-history-probe-window",
+    "cloud-deployment"
+  ],
   "done": [
     "platform-abstraction",
     "imessage-sync",
@@ -23,8 +37,21 @@
     "image-support",
     "telegram-image-sync",
     "setup-wizard",
-    "facebook-messenger"
+    "facebook-messenger",
+    "sync-account-routing",
+    "ollama-mcp",
+    "signal-direct",
+    "zalo-sync",
+    "zalo-full-history",
+    "remote-mcp",
+    "sync-status-env-accounts",
+    "zalo-uid-chat-names",
+    "remote-mcp-followups"
   ],
-  "failed": [],
-  "retryCount": {}
+  "failed": [
+    "setup-sync-stale-path"
+  ],
+  "retryCount": {
+    "setup-sync-stale-path": 0
+  }
 }

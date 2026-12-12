@@ -1,6 +1,9 @@
+// Stays above dotenv: LAUNCH_ENV must be captured before the run-directory .env is loaded.
+import { LAUNCH_ENV, resolveDbPathOrExit } from '../../db-path'
 import 'dotenv/config'
 import Database from 'better-sqlite3-multiple-ciphers'
 import { initDb, upsertChat, insertMessage, type Chat, type Message } from '../../db'
+import { exitIfHostUnsupported } from '../../platform-capabilities'
 import { runSyncEntrypoint } from '../../sync-runner'
 import { isIndexed } from '../../vec-db'
 import { embedNewMessages, embedNewChats } from '../../index-embeddings'
@@ -124,7 +127,8 @@ export const slackAdapter: PlatformAdapter = createSlackAdapter('default', {
 })
 
 async function main(): Promise<void> {
-  const db = initDb('./khipuchat.db')
+  exitIfHostUnsupported('slack')
+  const db = initDb(resolveDbPathOrExit({ env: LAUNCH_ENV }))
   await runSyncEntrypoint('slack', createSlackAdapter, db, process.argv)
 }
 

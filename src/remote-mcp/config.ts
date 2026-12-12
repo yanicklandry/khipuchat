@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto'
-import { isIPv4 } from 'node:net'
 
 // Pure parser for the remote MCP endpoint settings. The env is injected and the
 // known tool names are passed in, so this module reads no global state.
@@ -129,7 +128,8 @@ function parseAllowlists(env: NodeJS.ProcessEnv, keys: readonly string[]): Map<s
   for (const setting of keys) {
     const value = env[setting]
     if (!setting.startsWith(TOOLS_PREFIX) || value === undefined) continue
-    result.set(setting.slice(TOOLS_PREFIX.length), { setting, tools: value.split(',').map((t) => t.trim()) })
+    const tools = value.split(',').map((t) => t.trim()).filter((t) => t !== '')
+    result.set(setting.slice(TOOLS_PREFIX.length), { setting, tools })
   }
   return result
 }
@@ -141,7 +141,7 @@ function validateAllowlists(
 ): RemoteMcpConfigError | undefined {
   const lists = [...allowlists.values()]
   for (const { setting, tools } of lists) {
-    if (tools.every((t) => t === '')) return { kind: 'empty-allowlist', setting }
+    if (tools.length === 0) return { kind: 'empty-allowlist', setting }
   }
   const known = new Set(knownTools)
   for (const { setting, tools } of lists) {
@@ -188,9 +188,4 @@ export function formatConfigError(error: RemoteMcpConfigError): string {
   }
 }
 
-export function isLoopbackHost(host: string): boolean {
-  const h = host.trim().toLowerCase().replace(/^\[(.*)\]$/, '$1')
-  if (h === 'localhost' || h === '::1') return true
-  const v4 = h.startsWith('::ffff:') ? h.slice('::ffff:'.length) : h
-  return isIPv4(v4) && v4.startsWith('127.')
-}
+export { isLoopbackHost } from '../loopback'

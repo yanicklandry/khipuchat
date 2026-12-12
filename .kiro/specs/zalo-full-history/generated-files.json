@@ -1,0 +1,20 @@
+{
+  "slug": "zalo-full-history",
+  "implCompletedAt": "2026-12-04T06:23:42.709Z",
+  "files": [],
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "3bcf4801902509edcf5c85f6b9be6fb87f88fe19f37cf8c8650d223e6d6f594c"
+    },
+    {
+      "path": "design.md",
+      "sha256": "6b38716bd11287638341f2a51527f4174e27b3a16dbfe34ab06d5a47b5e7c640"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "7874f6963fa8a9eacb53a420b9e6bb20163c07344013987cf854f36fe8ce0c79"
+    }
+  ],
+  "acknowledgement": null
+}

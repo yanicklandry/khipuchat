@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [master, main]
   pull_request:
-    branches: [main]
+    branches: [master, main]
 
 jobs:
   test:
@@ -13,7 +13,49 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
           cache: 'npm'
       - run: npm ci
       - run: npm test
+
+  docker-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the image
+        run: docker build -t khipuchat:ci .
+
+      # The release also publishes linux/arm64: build it under emulation, push nothing.
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Cross-build for linux/arm64
+        run: docker buildx build --platform linux/arm64 --output type=cacheonly .
+
+      # Requiring the SQLite driver alone does not load its binary: open a database
+      # and call into the vector extension.
+      - name: Load the native modules inside the image
+        run: >-
+          docker run --rm khipuchat:ci node -e
+          "const Database = require('better-sqlite3-multiple-ciphers');
+          const db = new Database(':memory:');
+          require('sqlite-vec').load(db);
+          db.prepare('select vec_version()').get();
+          require('onnxruntime-node');"
+
+      - name: Start the ingress and wait for health
+        run: |
+          docker run -d --name khipu-ingress -p 127.0.0.1:3334:3334 \
+            -e INGRESS_TOKEN=ci-smoke-test-token-not-a-secret-0000 \
+            -e KHIPU_DB_PATH=/app/data/ci.db \
+            khipuchat:ci khipu ingress
+          deadline=$((SECONDS + 30))
+          until [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://127.0.0.1:3334/healthz)" = "200" ]; do
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "GET /healthz did not return 200 within 30 seconds"
+              docker logs khipu-ingress
+              exit 1
+            fi
+            sleep 1
+          done
+          echo "GET /healthz returned 200"

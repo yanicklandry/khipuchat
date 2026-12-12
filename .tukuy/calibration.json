@@ -3958,5 +3958,405 @@
     "actualDurationMs": 116201,
     "idleDurationMs": 0,
     "estimatedTokens": 80000
+  },
+  {
+    "phase": "steering",
+    "timestamp": "2026-12-04T06:25:10.695Z",
+    "estimatedDurationMs": 87600.16,
+    "actualDurationMs": 87850,
+    "idleDurationMs": 0,
+    "estimatedTokens": 50000
+  },
+  {
+    "phase": "init",
+    "timestamp": "2026-12-04T06:25:35.566Z",
+    "estimatedDurationMs": 30294.591836734693,
+    "actualDurationMs": 17917,
+    "idleDurationMs": 0,
+    "estimatedTokens": 40000
+  },
+  {
+    "phase": "requirements",
+    "timestamp": "2026-12-04T06:26:46.931Z",
+    "estimatedDurationMs": 92127.85714285714,
+    "actualDurationMs": 71309,
+    "idleDurationMs": 0,
+    "estimatedTokens": 70000
+  },
+  {
+    "phase": "validate-gap",
+    "timestamp": "2026-12-04T06:29:01.246Z",
+    "estimatedDurationMs": 151048.1875,
+    "actualDurationMs": 126973,
+    "idleDurationMs": 0,
+    "estimatedTokens": 60000
+  },
+  {
+    "phase": "design",
+    "timestamp": "2026-12-04T06:36:28.853Z",
+    "estimatedDurationMs": 193612.3125,
+    "actualDurationMs": 447537,
+    "idleDurationMs": 0,
+    "estimatedTokens": 150000
+  },
+  {
+    "phase": "validate-design",
+    "timestamp": "2026-12-04T06:39:39.596Z",
+    "estimatedDurationMs": 142744.29166666666,
+    "actualDurationMs": 180092,
+    "idleDurationMs": 0,
+    "estimatedTokens": 70000
+  },
+  {
+    "phase": "tasks",
+    "timestamp": "2026-12-04T06:41:27.848Z",
+    "estimatedDurationMs": 169450.08333333334,
+    "actualDurationMs": 108177,
+    "idleDurationMs": 0,
+    "estimatedTokens": 60000
+  },
+  {
+    "phase": "steering",
+    "timestamp": "2026-12-04T09:02:21.188Z",
+    "estimatedDurationMs": 87605.05882352941,
+    "actualDurationMs": 44969,
+    "idleDurationMs": 0,
+    "estimatedTokens": 50000
+  },
+  {
+    "phase": "init",
+    "timestamp": "2026-12-04T09:02:46.805Z",
+    "estimatedDurationMs": 30047.04,
+    "actualDurationMs": 18758,
+    "idleDurationMs": 0,
+    "estimatedTokens": 40000
+  },
+  {
+    "phase": "requirements",
+    "timestamp": "2026-12-04T09:03:54.188Z",
+    "estimatedDurationMs": 91711.48,
+    "actualDurationMs": 67333,
+    "idleDurationMs": 0,
+    "estimatedTokens": 70000
+  },
+  {
+    "phase": "validate-gap",
+    "timestamp": "2026-12-04T09:06:01.641Z",
+    "estimatedDurationMs": 150556.85714285713,
+    "actualDurationMs": 104510,
+    "idleDurationMs": 0,
+    "estimatedTokens": 60000
+  },
+  {
+    "phase": "design",
+    "timestamp": "2026-12-04T09:10:35.334Z",
+    "estimatedDurationMs": 198794.44897959183,
+    "actualDurationMs": 273642,
+    "idleDurationMs": 0,
+    "estimatedTokens": 150000
+  },
+  {
+    "phase": "validate-design",
+    "timestamp": "2026-12-04T09:12:26.155Z",
+    "estimatedDurationMs": 143506.48979591837,
+    "actualDurationMs": 102037,
+    "idleDurationMs": 0,
+    "estimatedTokens": 70000
+  },
+  {
+    "phase": "tasks",
+    "timestamp": "2026-12-04T09:15:17.069Z",
+    "estimatedDurationMs": 168199.61224489796,
+    "actualDurationMs": 170858,
+    "idleDurationMs": 0,
+    "estimatedTokens": 60000
+  },
+  {
+    "phase": "impl",
+    "timestamp": "2026-12-04T09:47:32.688Z",
+    "estimatedDurationMs": 713317.4310344828,
+    "actualDurationMs": 1928617,
+    "idleDurationMs": 0,
+    "estimatedTokens": 300000
+  },
+  {
+    "phase": "validate-impl",
+    "timestamp": "2026-12-04T09:49:31.903Z",
+    "estimatedDurationMs": 124728.54166666667,
+    "actualDurationMs": 119162,
+    "idleDurationMs": 0,
+    "estimatedTokens": 80000
+  },
+  {
+    "phase": "steering",
+    "timestamp": "2026-12-04T09:50:01.196Z",
+    "estimatedDurationMs": 86785.13461538461,
+    "actualDurationMs": 29207,
+    "idleDurationMs": 0,
+    "estimatedTokens": 50000
+  },
+  {
+    "phase": "init",
+    "timestamp": "2026-12-04T09:52:31.700Z",
+    "estimatedDurationMs": 29825.686274509804,
+    "actualDurationMs": 143724,
+    "idleDurationMs": 0,
+    "estimatedTokens": 40000
+  },
+  {
+    "phase": "requirements",
+    "timestamp": "2026-12-04T09:53:24.758Z",
+    "estimatedDurationMs": 91233.4705882353,
+    "actualDurationMs": 53003,
+    "idleDurationMs": 0,
+    "estimatedTokens": 70000
+  },
+  {
+    "phase": "validate-gap",
+    "timestamp": "2026-12-04T09:55:02.622Z",
+    "estimatedDurationMs": 149635.92,
+    "actualDurationMs": 90746,
+    "idleDurationMs": 0,
+    "estimatedTokens": 60000
+  },
+  {
+    "phase": "design",
+    "timestamp": "2026-12-04T09:59:41.060Z",
+    "estimatedDurationMs": 200291.4,
+    "actualDurationMs": 278372,
+    "idleDurationMs": 0,
+    "estimatedTokens": 150000
+  },
+  {
+    "phase": "validate-design",
+    "timestamp": "2026-12-04T10:01:43.594Z",
+    "estimatedDurationMs": 142677.1,
+    "actualDurationMs": 111896,
+    "idleDurationMs": 0,
+    "estimatedTokens": 70000
+  },
+  {
+    "phase": "tasks",
+    "timestamp": "2026-12-04T10:03:41.981Z",
+    "estimatedDurationMs": 168252.78,
+    "actualDurationMs": 118333,
+    "idleDurationMs": 0,
+    "estimatedTokens": 60000
+  },
+  {
+    "phase": "impl",
+    "timestamp": "2026-12-04T13:43:18.623Z",
+    "estimatedDurationMs": 733915.7288135593,
+    "actualDurationMs": 6442570,
+    "idleDurationMs": 6726297,
+    "estimatedTokens": 300000
+  },
+  {
+    "phase": "validate-impl",
+    "timestamp": "2026-12-04T13:45:30.403Z",
+    "estimatedDurationMs": 124614.9387755102,
+    "actualDurationMs": 131733,
+    "idleDurationMs": 0,
+    "estimatedTokens": 80000
+  },
+  {
+    "phase": "steering",
+    "timestamp": "2026-12-04T13:46:01.859Z",
+    "estimatedDurationMs": 85698.75471698113,
+    "actualDurationMs": 31377,
+    "idleDurationMs": 0,
+    "estimatedTokens": 50000
+  },
+  {
+    "phase": "init",
+    "timestamp": "2026-12-04T13:46:26.862Z",
+    "estimatedDurationMs": 32016.03846153846,
+    "actualDurationMs": 18179,
+    "idleDurationMs": 0,
+    "estimatedTokens": 40000
+  },
+  {
+    "phase": "requirements",
+    "timestamp": "2026-12-04T13:47:20.044Z",
+    "estimatedDurationMs": 90498.26923076923,
+    "actualDurationMs": 53133,
+    "idleDurationMs": 0,
+    "estimatedTokens": 70000
+  },
+  {
+    "phase": "validate-gap",
+    "timestamp": "2026-12-04T13:50:00.111Z",
+    "estimatedDurationMs": 148481.21568627452,
+    "actualDurationMs": 152742,
+    "idleDurationMs": 0,
+    "estimatedTokens": 60000
+  },
+  {
+    "phase": "design",
+    "timestamp": "2026-12-04T13:58:12.276Z",
+    "estimatedDurationMs": 201822.39215686274,
+    "actualDurationMs": 492122,
+    "idleDurationMs": 0,
+    "estimatedTokens": 150000
+  },
+  {
+    "phase": "validate-design",
+    "timestamp": "2026-12-04T14:00:47.174Z",
+    "estimatedDurationMs": 142073.54901960783,
+    "actualDurationMs": 143858,
+    "idleDurationMs": 0,
+    "estimatedTokens": 70000
+  },
+  {
+    "phase": "tasks",
+    "timestamp": "2026-12-04T14:02:42.172Z",
+    "estimatedDurationMs": 167273.96078431373,
+    "actualDurationMs": 114941,
+    "idleDurationMs": 0,
+    "estimatedTokens": 60000
+  },
+  {
+    "phase": "impl",
+    "timestamp": "2026-12-04T14:24:02.105Z",
+    "estimatedDurationMs": 829059.9666666667,
+    "actualDurationMs": 1272510,
+    "idleDurationMs": 0,
+    "estimatedTokens": 300000
+  },
+  {
+    "phase": "steering",
+    "timestamp": "2026-12-04T14:29:52.164Z",
+    "estimatedDurationMs": 84692.79629629629,
+    "actualDurationMs": 28074,
+    "idleDurationMs": 0,
+    "estimatedTokens": 50000
+  },
+  {
+    "phase": "init",
+    "timestamp": "2026-12-04T14:32:28.459Z",
+    "estimatedDurationMs": 31754.962264150945,
+    "actualDurationMs": 149594,
+    "idleDurationMs": 0,
+    "estimatedTokens": 40000
+  },
+  {
+    "phase": "requirements",
+    "timestamp": "2026-12-04T14:33:11.673Z",
+    "estimatedDurationMs": 89793.2641509434,
+    "actualDurationMs": 43150,
+    "idleDurationMs": 0,
+    "estimatedTokens": 70000
+  },
+  {
+    "phase": "validate-gap",
+    "timestamp": "2026-12-04T14:34:29.402Z",
+    "estimatedDurationMs": 148563.15384615384,
+    "actualDurationMs": 71945,
+    "idleDurationMs": 0,
+    "estimatedTokens": 60000
+  },
+  {
+    "phase": "design",
+    "timestamp": "2026-12-04T14:37:04.346Z",
+    "estimatedDurationMs": 207405.07692307694,
+    "actualDurationMs": 154896,
+    "idleDurationMs": 0,
+    "estimatedTokens": 150000
+  },
+  {
+    "phase": "validate-design",
+    "timestamp": "2026-12-04T14:38:39.830Z",
+    "estimatedDurationMs": 142107.86538461538,
+    "actualDurationMs": 82279,
+    "idleDurationMs": 0,
+    "estimatedTokens": 70000
+  },
+  {
+    "phase": "tasks",
+    "timestamp": "2026-12-04T14:40:13.401Z",
+    "estimatedDurationMs": 166267.5576923077,
+    "actualDurationMs": 93519,
+    "idleDurationMs": 0,
+    "estimatedTokens": 60000
+  },
+  {
+    "phase": "impl",
+    "timestamp": "2026-12-04T14:48:17.984Z",
+    "estimatedDurationMs": 836329.6393442623,
+    "actualDurationMs": 477497,
+    "idleDurationMs": 0,
+    "estimatedTokens": 300000
+  },
+  {
+    "phase": "validate-impl",
+    "timestamp": "2026-12-04T14:50:06.064Z",
+    "estimatedDurationMs": 124757.3,
+    "actualDurationMs": 108031,
+    "idleDurationMs": 0,
+    "estimatedTokens": 80000
+  },
+  {
+    "phase": "steering",
+    "timestamp": "2026-12-04T14:50:28.987Z",
+    "estimatedDurationMs": 83663.36363636363,
+    "actualDurationMs": 22827,
+    "idleDurationMs": 0,
+    "estimatedTokens": 50000
+  },
+  {
+    "phase": "init",
+    "timestamp": "2026-12-04T14:50:58.917Z",
+    "estimatedDurationMs": 33937.166666666664,
+    "actualDurationMs": 22996,
+    "idleDurationMs": 0,
+    "estimatedTokens": 40000
+  },
+  {
+    "phase": "requirements",
+    "timestamp": "2026-12-04T14:52:41.158Z",
+    "estimatedDurationMs": 88929.5,
+    "actualDurationMs": 94908,
+    "idleDurationMs": 0,
+    "estimatedTokens": 70000
+  },
+  {
+    "phase": "validate-gap",
+    "timestamp": "2026-12-04T14:55:12.001Z",
+    "estimatedDurationMs": 147117.5283018868,
+    "actualDurationMs": 143038,
+    "idleDurationMs": 0,
+    "estimatedTokens": 60000
+  },
+  {
+    "phase": "design",
+    "timestamp": "2026-12-04T15:02:37.483Z",
+    "estimatedDurationMs": 206414.3396226415,
+    "actualDurationMs": 445429,
+    "idleDurationMs": 0,
+    "estimatedTokens": 150000
+  },
+  {
+    "phase": "validate-design",
+    "timestamp": "2026-12-04T15:05:24.447Z",
+    "estimatedDurationMs": 140979.01886792452,
+    "actualDurationMs": 155898,
+    "idleDurationMs": 0,
+    "estimatedTokens": 70000
+  },
+  {
+    "phase": "tasks",
+    "timestamp": "2026-12-04T15:09:18.242Z",
+    "estimatedDurationMs": 164894.94339622642,
+    "actualDurationMs": 233741,
+    "idleDurationMs": 0,
+    "estimatedTokens": 60000
+  },
+  {
+    "phase": "impl",
+    "timestamp": "2026-12-04T23:23:47.599Z",
+    "estimatedDurationMs": 830542.0161290322,
+    "actualDurationMs": 19930732,
+    "idleDurationMs": 9730649,
+    "estimatedTokens": 300000
   }
 ]

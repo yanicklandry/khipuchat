@@ -1,0 +1,20 @@
+{
+  "slug": "zalo-history-probe-window",
+  "implCompletedAt": "2026-12-04T14:24:02.117Z",
+  "files": [],
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "42d363ec6ec943e7d00ba4ebc84541098ca6cceac484fdf5c2efdaf025721757"
+    },
+    {
+      "path": "design.md",
+      "sha256": "d47b29609b86ca6e9d57525d32389525e27cd17e25f2d12d32ca8f25e1fe99d5"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "a4a2203acc7a79d86944bf14193d40357097488020ef9d628670833d9f214450"
+    }
+  ],
+  "acknowledgement": null
+}

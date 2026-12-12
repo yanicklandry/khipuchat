@@ -1,0 +1,20 @@
+{
+  "slug": "sync-account-routing",
+  "implCompletedAt": "2026-12-04T06:23:42.706Z",
+  "files": [],
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "42fb16d6fc15189592b9f1143c65d18398397914db01cd60354aab2164aec05e"
+    },
+    {
+      "path": "design.md",
+      "sha256": "bf979f3358a1524003ffc9743cadc60430dc17961ef5c3eb3c1eee9fd9fdb1b0"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "eaa1f930fdeb2f46dd9b066472be93bfc95a9c89fa065388d9100c291e871f8b"
+    }
+  ],
+  "acknowledgement": null
+}
