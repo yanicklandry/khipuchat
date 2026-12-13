@@ -4,6 +4,7 @@ import type { BeeperFacebookClient } from '../src/platforms/facebook/client'
 import { mapChat, mapMessage, runBackfillImpl, runIncrementalImpl } from '../src/platforms/facebook/sync'
 import type { BeeperChat, BeeperMessage } from '../src/platforms/facebook/client'
 import { initDb, getChats, getMessages, insertMessage, upsertChat, rebuildFtsIndex } from '../src/db'
+import { ChatSyncFailedError } from '../src/platforms/chat-sync-failures'
 import { loadRegistry } from '../src/account-registry'
 import {
   handleListChats,
@@ -514,7 +515,7 @@ describe('runIncrementalImpl', () => {
     expect(msgs.some(m => m.external_id === 'msg-new')).toBe(true)
   })
 
-  it('continues processing remaining chats when one chat throws (per-chat error isolation)', async () => {
+  it('continues processing remaining chats when one chat throws (per-chat error isolation), then rejects so the sync time is kept', async () => {
     const chat1 = makeFacebookChat({ id: 'chat-err', title: 'Error Chat' })
     const chat2 = makeFacebookChat({ id: 'chat-ok', title: 'OK Chat' })
     const msg = makeFacebookMessage({ id: 'msg-ok', chatID: 'chat-ok' })
@@ -531,13 +532,42 @@ describe('runIncrementalImpl', () => {
       listNewChatMessages: vi.fn(() => asyncGen([])),
     }
 
-    await expect(runIncrementalImpl(client, since, 'test-account')).resolves.toBeUndefined()
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const run = runIncrementalImpl(client, since, 'test-account')
+    await expect(run).rejects.toBeInstanceOf(ChatSyncFailedError)
+    await expect(run).rejects.toMatchObject({ platform: 'facebook', failedChats: ['chat-err'] })
 
     const chats = getChats()
     const okChat = chats.find(c => c.external_id === 'chat-ok')
     expect(okChat).toBeDefined()
     const msgs = getMessages(okChat!.id as unknown as number, 100)
     expect(msgs).toHaveLength(1)
+  })
+
+  it('rejects after the other chats when a returning chat fails, naming only the failed chat', async () => {
+    const failing = makeFacebookChat({ id: 'chat-returning-err', title: 'Returning Err' })
+    const ok = makeFacebookChat({ id: 'chat-returning-ok', title: 'Returning OK' })
+    for (const c of [failing, ok]) {
+      const id = upsertChat(mapChat(c, 'test-account'))
+      insertMessage(mapMessage(makeFacebookMessage({ id: `prior-${c.id}`, chatID: c.id }), id))
+    }
+    const newMsg = makeFacebookMessage({ id: 'msg-new-ok', chatID: 'chat-returning-ok', timestamp: '2024-06-16T10:00:00.000Z' })
+    const client: BeeperFacebookClient = {
+      facebookAccountIds: vi.fn().mockResolvedValue(['fb-acct-1']),
+      listChats: vi.fn(() => asyncGen([failing, ok])),
+      listChatMessages: vi.fn(() => asyncGen([])),
+      listNewChatMessages: vi.fn((chatId: string) => {
+        if (chatId === 'chat-returning-err') return (async function* () { throw new Error('timeout') })()
+        return asyncGen([newMsg])
+      }),
+    }
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+    const run = runIncrementalImpl(client, since, 'test-account')
+    await expect(run).rejects.toMatchObject({ name: 'ChatSyncFailedError', failedChats: ['chat-returning-err'] })
+
+    const okChat = getChats().find(c => c.external_id === 'chat-returning-ok')!
+    expect(getMessages(okChat.id as unknown as number, 100).some(m => m.external_id === 'msg-new-ok')).toBe(true)
   })
 
   it('completes with no rows and no error when there are no chats', async () => {

@@ -20,6 +20,7 @@ import type { BeeperChat, BeeperMessage, BeeperSignalClient } from './client'
 import { createBeeperSignalClient } from './client'
 import { processSignalImageMessages, createSignalAttachmentFetcher } from './image-sync'
 import type { AttachmentFetcher } from './image-sync'
+import { failIfChatsFailed } from '../chat-sync-failures'
 
 export function mapChat(c: BeeperChat, account: string): Chat {
   return {
@@ -94,6 +95,7 @@ export async function runIncrementalImpl(client: BeeperSignalClient, since: Date
   let totalMessages = 0
   let totalStored = 0
   let totalFailed = 0
+  const failedChats: string[] = []
 
   for await (const chat of client.listChats()) {
     const chatId = upsertChat(mapChat(chat, account))
@@ -121,6 +123,7 @@ export async function runIncrementalImpl(client: BeeperSignalClient, since: Date
       }
     } catch (err) {
       console.error(`[signal] Error fetching messages for chat ${chat.id}:`, err)
+      failedChats.push(chat.id)
     }
 
     if (fetcher) {
@@ -134,6 +137,7 @@ export async function runIncrementalImpl(client: BeeperSignalClient, since: Date
   }
 
   console.log(`[signal] Incremental sync complete: ${totalChats} chats, ${totalMessages} messages, images: ${totalStored} stored, ${totalFailed} failed`)
+  failIfChatsFailed('signal', failedChats)
 }
 
 export function createSignalAdapter(account: string, credentials: AccountCredentials): PlatformAdapter {

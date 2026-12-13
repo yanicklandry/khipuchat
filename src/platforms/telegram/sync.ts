@@ -10,6 +10,7 @@ import { exitIfHostUnsupported } from '../../platform-capabilities'
 import { parseAccountArg, runSyncEntrypoint } from '../../sync-runner'
 import { isIndexed } from '../../vec-db'
 import { runIngest } from '../../ingest-context'
+import { failIfChatsFailed } from '../chat-sync-failures'
 import { embedNewMessages, embedNewChats } from '../../index-embeddings'
 import type { PlatformAdapter } from '../types'
 import type { AccountCredentials } from '../../account-registry'
@@ -244,6 +245,7 @@ export async function syncIncrementalImpl(
   let totalSynced = 0
   let checked = 0
   let skipped = 0
+  const failedChats: string[] = []
 
   for (let i = 0; i < dialogs.length; i++) {
     const chat = entityToChat(dialogs[i].entity, account)
@@ -259,6 +261,7 @@ export async function syncIncrementalImpl(
     const chatId = upsertChat(chat)
     const lastId = getLastSyncedId(chatId)
     let synced = 0
+    let fetched = false
 
     try {
       const imageMsgs: MsgLike[] = []
@@ -296,18 +299,22 @@ export async function syncIncrementalImpl(
           offsetId = msgs[msgs.length - 1].id
         }
       }
+      fetched = true
       await processImageMessages(client, chatId, imageMsgs as RawTelegramMessage[])
       setLastSyncedAt(chatId, Math.floor(Date.now() / 1000))
       if (isIndexed('messages')) await embedNewMessages([chatId])
       if (isIndexed('chats')) await embedNewChats([chatId])
     } catch (err) {
       console.log(`\n  [${chat.name}] skipped: ${(err as Error).message}`)
+      // Messages not fetched or stored: retry from the old sync time (a later failure lost nothing).
+      if (!fetched) failedChats.push(chat.name)
     }
 
     totalSynced += synced
     if (checked + skipped < dialogs.length) await sleep(300)
   }
   console.log(`\nIncremental sync complete. ${totalSynced} new messages. (${checked} checked, ${skipped} skipped)`)
+  failIfChatsFailed('telegram', failedChats)
 }
 
 export function createTelegramAdapter(account: string, credentials: AccountCredentials): PlatformAdapter {
