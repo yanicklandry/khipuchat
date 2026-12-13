@@ -7,33 +7,40 @@ import type Database from 'better-sqlite3-multiple-ciphers'
 import type { PlatformAdapter } from './platforms/types'
 import type { IngestStats } from './event-types'
 import type { DaemonService, DaemonServiceContext, ServiceHandle } from './daemon-services'
-import { getPlatformLastSyncedAt } from './db'
+import { getPlatformLastSyncedAt, setPlatformLastSyncedAt } from './db'
 import { runIngest } from './ingest-context'
 import { notifyEventsRecorded, pruneEvents, resolveRetentionDays } from './event-bus'
 
 export const RETENTION_INTERVAL_MS = 3_600_000
 
+const defaultNowSeconds = (): number => Math.floor(Date.now() / 1000)
+
 /**
  * Runs one daemon sync cycle for an adapter: incremental (`live`) when the adapter
  * has syncIncremental and the account has a sync time, else full re-read
- * (`backfill`). Reports and signals recorded events, then rethrows a failure.
- *
- * The daemon does not record the account sync time yet (decision D1, task 3.5):
- * adapters that skip a failed chat and still resolve would then lose that chat's
- * missed messages, so the write waits for an owner decision (see PR #15).
+ * (`backfill`). When the adapter call resolves, records the cycle start time as the
+ * account's sync time (decision D1; the only daemon-side writer); when it rejects,
+ * leaves it unchanged. Reports and signals recorded events (even if the sync time
+ * write fails), then rethrows a failure.
  */
 export async function runAdapterCycle(
   adapter: PlatformAdapter,
   database: Database.Database,
+  options: { nowSeconds?: () => number } = {},
 ): Promise<IngestStats> {
   const since = getPlatformLastSyncedAt(adapter.platform, adapter.account)
+  const startedAt = (options.nowSeconds ?? defaultNowSeconds)()
   const syncIncremental = adapter.syncIncremental
   const useIncremental = syncIncremental !== undefined && since !== null
   const outcome = await runIngest(useIncremental ? 'live' : 'backfill', () =>
     useIncremental
       ? syncIncremental.call(adapter, database, new Date(since * 1000))
       : adapter.runBackfill(database))
-  reportCycleEvents(adapter, outcome.stats)
+  try {
+    if (outcome.ok) setPlatformLastSyncedAt(adapter.platform, adapter.account, startedAt)
+  } finally {
+    reportCycleEvents(adapter, outcome.stats)
+  }
   if (!outcome.ok) throw outcome.error
   return outcome.stats
 }
