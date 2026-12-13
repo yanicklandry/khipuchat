@@ -48,7 +48,7 @@ export function intakeVerdicts(deps: VerdictIntakeDeps): IntakeResult {
       const out = insert(deps.db, input)
       if (out.created) created.push({ id: out.id, record, stale: input.status === 'suppressed' })
     }
-  })()
+  }).immediate()
   ackVerdicts(NOTIFIER_CONSUMER, batch.ackId)
   for (const c of created) {
     deps.log(c.stale

@@ -13,7 +13,7 @@ import { deliverRow } from './deliver'
 import type { NotifyCliCtx } from './cli-shared'
 import { CHANNEL_LIMITS, effectiveLevel, render } from './redact'
 import { availableTargets, chooseRoute, presenceStateOf, readPresenceSafely } from './routing'
-import { getNotification, insertNotification } from './store'
+import { getNotification, insertNotification, transition } from './store'
 import type { NotificationRow } from './types'
 
 const URGENCY_VALUES: readonly string[] = ['low', 'normal', 'high', 'critical']
@@ -65,6 +65,8 @@ export async function runTest(ctx: NotifyCliCtx): Promise<number> {
   const content = buildTestContent(nowS())
   const ref = `test:${randomBytes(8).toString('hex')}`
   const { id } = insertNotification(db, { kind: 'test', source_ref: ref, decision_id: null, origin: null, urgency: urgency as Urgency, collapse_key: ref, content, approval: null, open_url: null, status: 'queued', status_reason: null, now: nowS() })
+  // Out of the daemon's due list: this command delivers it itself (the claim also guards it).
+  transition(db, id, { next_attempt_at: nowS() + 3600 }, nowS())
   const row = getNotification(db, id) as NotificationRow
   const channels = createChannelAdapters(config, createHttpPort(ctx.options.fetchImpl), ctx.out)
   const result = await deliverRow({ db, config, channels, presence: () => snapshot, offer: ctx.offer, nowS, random: randomBytes, log: () => {} }, row, forced === undefined ? {} : { forceTarget: forced })

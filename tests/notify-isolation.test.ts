@@ -139,6 +139,15 @@ describe('notifier tree rules (D14, D16, D17)', () => {
     expect(targets).toEqual(['src/daemon-wiring.ts', 'src/notify/cli.ts'])
   })
 
+  it('every notifier transaction is IMMEDIATE (the ingress writes from another process)', () => {
+    const files = NOTIFY_FILES.filter((f) => fs.readFileSync(path.join(ROOT, f), 'utf8').includes('.transaction('))
+    expect(files.length).toBeGreaterThan(0)
+    for (const f of files) {
+      const src = fs.readFileSync(path.join(ROOT, f), 'utf8')
+      expect(src.split('.transaction(').length - 1, f).toBe(src.split('.immediate()').length - 1)
+    }
+  })
+
   it('the schema module imports only types, and only channels/http.ts calls fetch', () => {
     expect(staticImports('src/notify/schema.ts').every((i) => i.typeOnly)).toBe(true)
     const NETWORK = /\bfetch\s*\(|globalThis\.fetch|new\s+WebSocket\b|(from|require\()\s*['"](node:)?(http|https|net|tls|dgram)['"]|\bundici\b/

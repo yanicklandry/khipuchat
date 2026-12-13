@@ -11,7 +11,7 @@ import type { CallbackAction, TelegramTarget } from './types'
 export const TELEGRAM_OFFSET_KEY = 'telegram_offset'
 export const TELEGRAM_POLL_TIMEOUT_S = 25
 export const BACKOFF_MS: readonly number[] = [5_000, 15_000, 60_000]
-export const CONFLICT_RETRY_MS = 300_000
+export const CONFLICT_RETRY_MS = 60_000
 export const EMPTY_POLL_MIN_MS = 1_000
 const DATA = /^n1\.([A-Za-z0-9_-]{16,64})\.([xd])$/
 
@@ -99,7 +99,7 @@ export async function runTelegramPoller(deps: TelegramPollerDeps, signal: AbortS
       continue
     }
     if (r.kind === 'conflict') {
-      if (!conflictLogged) deps.log('[notify] telegram getUpdates conflict: a webhook is set on this bot (deleteWebhook to use polling)')
+      if (!conflictLogged) deps.log('[notify] telegram getUpdates conflict: a webhook is set on this bot, or another process polls it (deleteWebhook, or stop the other poller)')
       conflictLogged = true
       await sleep(CONFLICT_RETRY_MS, signal)
       continue

@@ -10,7 +10,7 @@ import { runTick, type DispatcherDeps } from '../src/notify/dispatcher'
 import { runFollowups } from '../src/notify/followups'
 import { NOTIFIER_CONSUMER } from '../src/notify/intake-verdicts'
 import { queueNotification } from '../src/notify/requests'
-import { getNotification, insertNotification, listByStatus, transition, type NewNotification } from '../src/notify/store'
+import { claimForSend, getNotification, insertNotification, listByStatus, transition, type NewNotification } from '../src/notify/store'
 import { redeemCallback } from '../src/notify/callbacks'
 import { recordFeedback } from '../src/triage/feedback'
 import { initDb } from '../src/db'
@@ -251,5 +251,77 @@ describe('dispatcher tick (Req 1.3, 5.2, 5.4, 6.1 to 6.3, 11.4)', () => {
       db.close()
       fs.rmSync(dir, { recursive: true, force: true })
     }
+  })
+
+  describe('review fixes', () => {
+    const verdict = (over: Partial<NewNotification> = {}): number => insertNotification(db, {
+      kind: 'verdict', source_ref: `rv:${++n}`, decision_id: null, origin: null, urgency: 'normal', collapse_key: 'k',
+      content: { headline: 'h', summary: `s${n}`, platform: 'slack', sender: null, reason: null, suggested_action: null, excerpt: null, footer: null, items: [], total: null },
+      approval: null, open_url: null, status: 'pending', status_reason: null, now: clock.nowS(), ...over,
+    }).id
+
+    it('never dedupes or merges approval requests: each keeps its own Do it', async () => {
+      const f = fakeFetch(happyChannels)
+      const deps = { ...tickDeps(f), offer: { offer: () => true } }
+      const ids = [1, 2, 3, 4].map((i) => (queueNotification({
+        origin: 'action-runner', key: `run:${i}`, urgency: 'normal', title: 'Approve the report', body: '',
+        approval: { action_id: 'adv-report', params: { ticket: `T-${i}` }, decision_id: null },
+      }, db, clock.nowS()) as { notification_id: number }).notification_id)
+      await runTick(deps)
+      clock.advance(300)
+      await runTick(deps)
+      const rows = ids.map((id) => getNotification(db, id)!)
+      expect(rows.map((r) => [r.status, r.summary_id])).toEqual([['sent', null], ['sent', null], ['sent', null], ['sent', null]])
+      expect(listByStatus(db, 'merged', 10)).toEqual([])
+    })
+
+    it('a health problem after its resolved alert is not a duplicate', async () => {
+      const f = fakeFetch(happyChannels)
+      const deps = tickDeps(f)
+      const health = (summary: string): number => verdict({ kind: 'health', collapse_key: 'health:slack/work', content: { ...getContent(summary) } })
+      const getContent = (summary: string) => ({ headline: 'Slack work', summary, platform: 'slack' as const, sender: null, reason: null, suggested_action: null, excerpt: null, footer: null, items: [], total: null })
+      const first = health('needs sign-in again'); await runTick(deps)
+      clock.advance(60); const resolved = health('works again'); await runTick(deps)
+      clock.advance(60); const again = health('needs sign-in again'); await runTick(deps)
+      expect([first, resolved].map((id) => getNotification(db, id)!.status)).toEqual(['sent', 'sent'])
+      expect(getNotification(db, again)!.status).not.toBe('suppressed')
+      // a plain repeat right after is still a duplicate
+      const repeat = health('needs sign-in again'); await runTick(deps)
+      expect(getNotification(db, repeat)).toMatchObject({ status: 'suppressed', status_reason: 'duplicate' })
+    })
+
+    it('a summary of critical alerts still bypasses quiet hours', async () => {
+      const quietFile = fileConfig({ quiet_hours: { start: '22:00', end: '07:00', timezone: 'UTC' } })
+      clock.set(zoned('2027-01-15T23:00', 'UTC'))
+      const f = fakeFetch(happyChannels)
+      const deps = tickDeps(f, quietFile)
+      const ids = [1, 2, 3, 4].map(() => verdict({ urgency: 'critical' }))
+      await runTick(deps)
+      expect(ids.map((id) => getNotification(db, id)!.status)).toEqual(['sent', 'sent', 'deferred', 'deferred'])
+      clock.advance(300)
+      await runTick(deps)
+      const summary = getNotification(db, getNotification(db, ids[2]!)!.summary_id!)!
+      expect(summary).toMatchObject({ kind: 'summary', status: 'sent', status_reason: null })
+    })
+
+    it('a row that throws fails alone; the next row is still delivered', async () => {
+      const f = fakeFetch(happyChannels)
+      let calls = 0
+      const deps = { ...tickDeps(f), random: (b: number) => { if (calls++ === 0) throw new TypeError('boom'); return Buffer.alloc(b, calls) } }
+      const a = verdict({ collapse_key: 'x' }); const b = verdict({ collapse_key: 'y' })
+      await runTick(deps)
+      expect(getNotification(db, a)).toMatchObject({ status: 'failed', status_reason: 'internal_error' })
+      expect(getNotification(db, b)!.status).toBe('sent')
+      expect(lines).toContain(`[notify] failed #${a} internal error: TypeError`)
+    })
+
+    it('skips a row another dispatcher already claimed', async () => {
+      const f = fakeFetch(happyChannels)
+      const id = queued()
+      const stale = getNotification(db, id)!
+      expect(claimForSend(db, id, { target_id: 'phone', attempts: 1, target_attempts: 1 }, NOW_S)).toBe(true)
+      expect(await deliverRow(deliverDeps(f), stale)).toBe('skipped')
+      expect(f.requests).toHaveLength(0)
+    })
   })
 })

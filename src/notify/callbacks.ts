@@ -48,7 +48,7 @@ export function redeemCallback(deps: RedeemDeps, input: { readonly nonce: string
       })
     }
     return { ok: true, row }
-  })()
+  }).immediate()
   if (!result.ok) return result
   if (!('row' in result)) return result
   const row = result.row

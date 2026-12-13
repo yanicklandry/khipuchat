@@ -10,7 +10,8 @@ import { gateCounts } from './gate-counts'
 import { intakeVerdicts } from './intake-verdicts'
 import { quietState, resolveZone } from './quiet-hours'
 import { readPresenceSafely } from './routing'
-import { listByStatus, listDue, transition } from './store'
+import { listByStatus, listDue, resetInterruptedSends, transition } from './store'
+import type { NotificationRow } from './types'
 
 export const GATE_BATCH = 200
 export const DELIVER_BATCH = 10
@@ -46,15 +47,36 @@ function gatePending(deps: DispatcherDeps, db: Database.Database, snapshot: Pres
   return pending.length
 }
 
+const errName = (err: unknown): string => (err instanceof Error ? err.name : 'error')
+
+/** One step's failure is logged and does not stop the others (critical deliveries included). */
+function step<T>(deps: DispatcherDeps, name: string, fallback: T, fn: () => T): T {
+  try {
+    return fn()
+  } catch (err) {
+    deps.log(`[notify] ${name} error: ${errName(err)}`)
+    return fallback
+  }
+}
+
 export async function runTick(deps: DispatcherDeps): Promise<TickResult> {
   const { db } = deps
-  const intake = intakeVerdicts({ db, file: deps.config.file, nowS: deps.nowS, log: deps.log })
+  const intake = step(deps, 'intake', { examined: 0, inserted: 0, advanced: false }, () => intakeVerdicts({ db, file: deps.config.file, nowS: deps.nowS, log: deps.log }))
   const snapshot = readPresenceSafely(deps.readPresence)
   const now = deps.nowS()
-  const released = releaseBuckets(db, now, deps.log)
-  const gated = gatePending(deps, db, snapshot, now)
-  const due = listDue(db, deps.nowS(), DELIVER_BATCH)
+  for (const id of step(deps, 'requeue', [] as readonly number[], () => resetInterruptedSends(db, now))) deps.log(`[notify] resend after interrupted send #${id}`)
+  const released = step(deps, 'release', { released: 0, summaries: [] as readonly number[] }, () => releaseBuckets(db, now, deps.log))
+  const gated = step(deps, 'gate', 0, () => gatePending(deps, db, snapshot, now))
+  const due = step(deps, 'due', [] as readonly NotificationRow[], () => listDue(db, deps.nowS(), DELIVER_BATCH))
   const deliverDeps: DeliverDeps = { ...deps, presence: () => snapshot }
-  for (const row of due) await deliverRow(deliverDeps, row)
+  for (const row of due) {
+    try {
+      await deliverRow(deliverDeps, row)
+    } catch (err) {
+      // A row that throws must not block every later delivery: it fails, the rest go on.
+      deps.log(`[notify] failed #${row.id} internal error: ${errName(err)}`)
+      try { transition(db, row.id, { status: 'failed', status_reason: 'internal_error', next_attempt_at: null }, deps.nowS()) } catch { /* logged above */ }
+    }
+  }
   return { intake: intake.advanced ? Math.max(1, intake.examined) : 0, released: released.released, gated, delivered: due.length }
 }

@@ -3,7 +3,7 @@ import type Database from 'better-sqlite3-multiple-ciphers'
 import { applyNotifySchema } from '../src/notify/schema'
 import { SCHEMA_MODULES } from '../src/schema-registry'
 import {
-  dedupeHashOf, getNotification, insertNotification, listByStatus, listDue, listDueBuckets, pruneNotify,
+  claimForSend, dedupeHashOf, getNotification, insertNotification, listByStatus, listDue, listDueBuckets, pruneNotify,
   resetInterruptedSends, transition, type NewNotification,
 } from '../src/notify/store'
 import { gateCounts } from '../src/notify/gate-counts'
@@ -76,11 +76,21 @@ describe('notify store (Req 1.4, 6.5, 12.1, 12.4)', () => {
     expect(listByStatus(db, 'deferred', 10).map((r) => r.id)).toEqual([d1, d2])
   })
 
-  it('requeues interrupted sends at startup', () => {
+  it('requeues only stale interrupted sends, leaving another dispatcher\'s fresh send alone', () => {
     const { id } = insertNotification(db, base())
     transition(db, id, { status: 'sending', next_attempt_at: NOW_S + 99 }, NOW_S)
-    expect(resetInterruptedSends(db, NOW_S + 1)).toEqual([id])
+    expect(resetInterruptedSends(db, NOW_S + 60)).toEqual([])
+    expect(getNotification(db, id)!.status).toBe('sending')
+    expect(resetInterruptedSends(db, NOW_S + 120)).toEqual([id])
     expect(getNotification(db, id)).toMatchObject({ status: 'queued', next_attempt_at: null })
+  })
+
+  it('claims a queued row once', () => {
+    const { id } = insertNotification(db, base())
+    transition(db, id, { status: 'queued' }, NOW_S)
+    expect(claimForSend(db, id, { target_id: 'phone', attempts: 1, target_attempts: 1 }, NOW_S)).toBe(true)
+    expect(claimForSend(db, id, { target_id: 'phone', attempts: 1, target_attempts: 1 }, NOW_S)).toBe(false)
+    expect(getNotification(db, id)).toMatchObject({ status: 'sending', target_id: 'phone', attempts: 1 })
   })
 
   it('prunes finished rows and their callbacks, keeping active ones', () => {

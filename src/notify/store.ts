@@ -110,11 +110,23 @@ export function transition(db: Database.Database, id: number, patch: Patch, nowS
   db.prepare(`UPDATE notifications SET ${sets.length > 0 ? `${sets.join(', ')}, ` : ''}updated_at = ? WHERE id = ?`).run(...values)
 }
 
-/** sending => queued at startup; returns the ids requeued. */
+/** A send never takes this long (10 s HTTP timeout); an older 'sending' row was interrupted. */
+export const STALE_SEND_S = 120
+
+/** 'sending' rows untouched for STALE_SEND_S => queued (at startup and every tick); returns the ids.
+ *  A fresh 'sending' row belongs to a dispatcher that is still running, maybe in another process. */
 export function resetInterruptedSends(db: Database.Database, nowS: number): readonly number[] {
-  const ids = db.prepare(`SELECT id FROM notifications WHERE status = 'sending' ORDER BY id`).pluck().all() as number[]
-  db.prepare(`UPDATE notifications SET status = 'queued', next_attempt_at = NULL, updated_at = ? WHERE status = 'sending'`).run(nowS)
-  return ids
+  return db.transaction(() => {
+    const ids = db.prepare(`SELECT id FROM notifications WHERE status = 'sending' AND updated_at <= ? ORDER BY id`).pluck().all(nowS - STALE_SEND_S) as number[]
+    db.prepare(`UPDATE notifications SET status = 'queued', next_attempt_at = NULL, updated_at = ? WHERE status = 'sending' AND updated_at <= ?`).run(nowS, nowS - STALE_SEND_S)
+    return ids
+  }).immediate()
+}
+
+/** queued => sending for one attempt; false when another dispatcher claimed the row first. */
+export function claimForSend(db: Database.Database, id: number, patch: { readonly target_id: string; readonly attempts: number; readonly target_attempts: number }, nowS: number): boolean {
+  return db.prepare(`UPDATE notifications SET status = 'sending', target_id = ?, attempts = ?, target_attempts = ?, updated_at = ?
+    WHERE id = ? AND status = 'queued'`).run(patch.target_id, patch.attempts, patch.target_attempts, nowS, id).changes > 0
 }
 
 /** Deletes finished rows (callbacks cascade) and approvals older than the retention period. */
@@ -123,5 +135,5 @@ export function pruneNotify(db: Database.Database, retentionDays: number, nowS: 
   return db.transaction(() => ({
     notifications: db.prepare(`DELETE FROM notifications WHERE created_at < ? AND status NOT IN ('pending','deferred','queued','sending')`).run(cutoff).changes,
     approvals: db.prepare('DELETE FROM notify_approvals WHERE approved_at < ?').run(cutoff).changes,
-  }))()
+  })).immediate()
 }

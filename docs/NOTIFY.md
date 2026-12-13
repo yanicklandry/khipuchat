@@ -121,6 +121,8 @@ mistaken for messages you wrote, and a problem with the sync session does not st
 2. Open a chat with your bot and send it any message.
 3. Find the chat id: open
    `https://api.telegram.org/bot<token>/getUpdates` in a browser and read `message.chat.id`.
+   Do this before the notifier uses the bot (or with the sync daemon stopped): once it polls,
+   it consumes the updates, and Telegram refuses a second poller while the first one waits.
    A private chat id is a positive number; a group id is negative.
 4. Put the chat id in the target. In a private chat only you can press the buttons; for a group
    list the allowed user ids in `allowed_user_ids`.
@@ -287,8 +289,9 @@ and `ackApprovals(name, batch.ackId)`. Each alert yields at most one approval.
   (`public_base_url not set`, `INGRESS_SIGNING_KEY not set`, or too short).
 - **iOS ntfy alerts only when the app is open**: set `upstream-base-url` on your server.
 - **Critical alerts silent in Do Not Disturb**: allow Critical Alerts in the Pushover app.
-- **Telegram presses do nothing**: the log says a webhook is set; remove it with
-  `https://api.telegram.org/bot<token>/deleteWebhook`. A press from a user not in
+- **Telegram presses do nothing**: the log reports a conflict: a webhook is set on the bot
+  (remove it with `https://api.telegram.org/bot<token>/deleteWebhook`) or another process polls
+  it (a second daemon, or a browser tab on `getUpdates`). A press from a user not in
   `allowed_user_ids` is refused.
 - **Alerts held**: `khipu notify log --status deferred` shows held alerts and why (quiet hours,
   burst, hourly limit); they are released as one alert or a summary.

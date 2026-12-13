@@ -11,7 +11,7 @@ import type { ChannelSet } from './channels'
 import type { ResolvedNotifyConfig } from './config'
 import { CHANNEL_LIMITS, effectiveLevel, render } from './redact'
 import { availableTargets, chooseRoute, presenceStateOf, readPresenceSafely } from './routing'
-import { getNotification, transition } from './store'
+import { claimForSend, getNotification, transition } from './store'
 import type { ChannelMessage, NotificationRow, SendOutcome } from './types'
 
 export interface DeliverDeps {
@@ -19,7 +19,8 @@ export interface DeliverDeps {
   readonly presence: () => PresenceSnapshot | null; readonly offer: ApprovalOffer
   readonly nowS: () => number; readonly random: (bytes: number) => Buffer; readonly log: (line: string) => void
 }
-export type DeliverResult = 'sent' | 'retry' | 'failed'
+/** skipped: another dispatcher claimed the row first */
+export type DeliverResult = 'sent' | 'retry' | 'failed' | 'skipped'
 export const RETRY_DELAYS_S: readonly [15, 60] = [15, 60]
 export const MAX_TARGET_ATTEMPTS = 3
 
@@ -43,12 +44,14 @@ function prepare(deps: DeliverDeps, row: NotificationRow, forceTarget: string | 
   return getNotification(deps.db, row.id)
 }
 
-async function attempt(deps: DeliverDeps, row: NotificationRow, targetId: string): Promise<{ outcome: SendOutcome; callbackId: number | null }> {
+async function attempt(deps: DeliverDeps, row: NotificationRow, targetId: string): Promise<{ outcome: SendOutcome; callbackId: number | null } | null> {
   const { config } = deps
   const target = config.file.targets.find((t) => t.id === targetId)
   const adapter = target === undefined ? undefined : deps.channels.adapters.get(target.channel)
   if (target === undefined || adapter === undefined) return { outcome: { ok: false, kind: 'permanent', retryAfterS: null, detail: 'target unavailable' }, callbackId: null }
   const now = deps.nowS()
+  // Claim first: a second dispatcher (khipu sync --once next to the daemon) must not send it too.
+  if (!claimForSend(deps.db, row.id, { target_id: target.id, attempts: row.attempts + 1, target_attempts: row.target_attempts + 1 }, now)) return null
   const plan = planButtons(deps.db, {
     row, target, callbacks: config.callbacks, signingKey: config.secrets.signingKey, publicBaseUrl: config.file.public_base_url,
     offer: deps.offer, ttlS: config.file.callback_ttl_s, nowS: now, random: deps.random, log: deps.log,
@@ -56,7 +59,6 @@ async function attempt(deps: DeliverDeps, row: NotificationRow, targetId: string
   const level = effectiveLevel(target, config.file.redaction.default)
   const text = render({ content: row.content, urgency: row.urgency, level, patterns: config.file.redaction.patterns, limits: CHANNEL_LIMITS[target.channel], detailsLink: level === 'minimal' && plan.menuUrl !== null })
   const message: ChannelMessage = { ...text, urgency: row.urgency, openUrl: row.open_url, menuUrl: plan.menuUrl, buttons: plan.buttons, tag: `khipu-n${row.id}` }
-  transition(deps.db, row.id, { status: 'sending', target_id: target.id, attempts: row.attempts + 1, target_attempts: row.target_attempts + 1 }, now)
   let outcome: SendOutcome
   try {
     outcome = await adapter.send(target, message)
@@ -80,7 +82,9 @@ export async function deliverRow(deps: DeliverDeps, input: NotificationRow, opti
   let lastDetail = 'no_available_target'
   for (let pos = row.route_pos; pos < route.length; pos++) {
     const targetId = route[pos]
-    const { outcome, callbackId } = await attempt(deps, row, targetId)
+    const tried = await attempt(deps, row, targetId)
+    if (tried === null) return 'skipped'
+    const { outcome, callbackId } = tried
     const fresh = getNotification(deps.db, row.id) ?? row
     if (outcome.ok) {
       deps.log(`[notify] sent #${row.id} target=${targetId} channel=${fresh.channel ?? '-'} presence=${fresh.presence_state ?? 'unknown'} attempt=${fresh.attempts}`)

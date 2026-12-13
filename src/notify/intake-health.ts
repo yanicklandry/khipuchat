@@ -44,7 +44,7 @@ export function intakeHealth(deps: HealthIntakeDeps): number {
         setState(db, alertedKey(h), h.status, now)
       }
       setState(db, HEALTH_SEQ_KEY, String(all.reduce((m, h) => Math.max(m, h.seq), 0)), now)
-    })()
+    }).immediate()
     return all.length
   }
   const changes = listAccountHealth(db, { afterSeq: Number(stored) || 0 })
@@ -58,7 +58,7 @@ export function intakeHealth(deps: HealthIntakeDeps): number {
         deleteState(db, alertedKey(h))
       }
       setState(db, HEALTH_SEQ_KEY, String(h.seq), now)
-    })()
+    }).immediate()
   }
   return changes.length
 }
