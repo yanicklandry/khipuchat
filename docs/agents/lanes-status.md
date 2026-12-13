@@ -8,7 +8,7 @@ The control session keeps this page current (see `parallel-lanes.md` section 5).
 
 | Item | Lane | State | Waits for |
 |---|---|---|---|
-| message-events | C | PR #15 merged. Follow-up PR #17 (daemon sync time, D1) waits for the owner | owner decision on PR #17 |
+| message-events | C | PR #15 merged. Follow-up PR #17 (daemon sync time, D1): option (a) in progress | none |
 | khipu-doctor | E | done: PR #18, `node bin/khipu doctor` | none |
 | slack-all-workspaces | F | done: PR #21; live token check left for the owner (`khipu slack login`, see `docs/SLACK.md`) | none |
 | presence-context | G | done: PR #20, validation GO | none |
@@ -29,7 +29,7 @@ Outside the 7:
 ## What the owner needs to do
 
 Decisions lanes are waiting on:
-- [ ] PR #17: how to land the daemon sync-time write (D1). Options (a), (b) and (c) are in the PR description; the lane recommends (a).
+- [x] PR #17: how to land the daemon sync-time write (D1). Owner chose (a) on 2026-12-13: Telegram, Signal and Facebook syncs first report a failure when a chat fails, then #17 merges. Lane C is on it.
 
 Known gaps found by lanes (to fix in a later PR):
 - slack-all-workspaces: a thread reply posted after its parent was first read is never fetched (requirement 5.2 needs a design change).
