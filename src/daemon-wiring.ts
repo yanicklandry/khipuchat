@@ -18,6 +18,7 @@
  */
 import type { ActionCatalog } from './triage/action-catalog'
 import type { ApprovalOffer } from './notify/approval-offer'
+import { composeActionSeams } from './actions/seams'
 
 /** Collaborators one feature hands to others. Every field is optional: absent means "use your own empty default". */
 export interface DaemonSharedWiring {
@@ -27,7 +28,8 @@ export interface DaemonSharedWiring {
   readonly approvalOffer?: ApprovalOffer
 }
 
+/** Filled by action-runner (D12, D17): its catalog for triage and its Do it offer for the notifier, from `env` only. */
 export function composeSharedWiring(env: NodeJS.ProcessEnv): DaemonSharedWiring {
-  void env
-  return {}
+  const seams = composeActionSeams({ env })
+  return { actionCatalog: seams.catalog, approvalOffer: seams.offer }
 }
