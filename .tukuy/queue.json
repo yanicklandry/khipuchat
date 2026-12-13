@@ -45,11 +45,10 @@
     "message-events",
     "triage-agent",
     "notifier",
-    "action-runner"
-  ],
-  "failed": [
+    "action-runner",
     "setup-sync-stale-path"
   ],
+  "failed": [],
   "retryCount": {
     "setup-sync-stale-path": 0
   }
