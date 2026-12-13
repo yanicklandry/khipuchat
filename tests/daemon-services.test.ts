@@ -61,8 +61,7 @@ describe('startDaemonServices', () => {
     expect(new Set(contexts).size).toBe(1)
     expect(Object.keys(contexts[0]).sort()).toEqual(['db', 'env', 'mode', 'shared'])
     expect(contexts[0]).toMatchObject({ db, env, mode: 'watch' })
-    expect(contexts[0].shared).toEqual({})
-    expect(contexts[0].shared).toEqual(composeSharedWiring(env))
+    expect(Object.keys(contexts[0].shared).sort()).toEqual(['actionCatalog', 'approvalOffer'])
   })
 
   it('makes each started service stop only once, even when shutdown and a single pass overlap', async () => {
@@ -190,8 +189,11 @@ describe('runSinglePass', () => {
 })
 
 describe('daemon-wiring', () => {
-  it('composes an empty shared wiring in this spec', () => {
-    expect(composeSharedWiring({})).toEqual({})
+  it('composes the action-runner catalog and offer seams, empty when no actions file exists', () => {
+    const shared = composeSharedWiring({ KHIPU_ACTIONS_CONFIG: '/nonexistent/khipu.actions.json' })
+    expect(Object.keys(shared).sort()).toEqual(['actionCatalog', 'approvalOffer'])
+    expect(shared.actionCatalog?.listActions()).toEqual([])
+    expect(shared.approvalOffer?.offer({ id: 'x', params: {} }, 1)).toBe(false)
   })
 
   it('imports only types and composition functions, never a service runtime or the archive', () => {

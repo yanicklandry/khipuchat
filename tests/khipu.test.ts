@@ -538,6 +538,19 @@ describe('resolveCommand: doctor', () => {
   })
 })
 
+// ── action (action-runner 8.3) ───────────────────────────────────────────────
+
+describe('resolveCommand: action', () => {
+  it("routes ['action', 'list'] to src/actions/cli.ts with its args", () => {
+    expect(resolveCommand(['action', 'list'])).toEqual({ kind: 'run', script: script('actions/cli.ts'), args: ['list'] })
+  })
+
+  it('the root usage has a line for it, and --help shows its usage', () => {
+    expect(resolveCommand([]).message).toMatch(/^  action \[check\|list\|log\|show\|run\|approve\|cancel\]$/m)
+    expect(resolveCommand(['action', '--help'])).toMatchObject({ kind: 'help', exitCode: 0, message: expect.stringContaining('Usage: khipu action check') })
+  })
+})
+
 // ── secret files (cloud-deployment 7) ────────────────────────────────────────
 
 describe('main: secret files', () => {

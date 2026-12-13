@@ -157,7 +157,7 @@ describe('triage-agent daemon service (Req 1.1, 1.10, 1.11)', () => {
   }
 
   it('is registered after event retention and is named triage-agent', () => {
-    expect(DAEMON_SERVICES.map((s) => s.name)).toEqual(['event-retention', 'triage-agent', 'notifier'])
+    expect(DAEMON_SERVICES.map((s) => s.name)).toEqual(['event-retention', 'triage-agent', 'notifier', 'action-runner'])
     expect(TRIAGE_SERVICE.name).toBe('triage-agent')
   })
 

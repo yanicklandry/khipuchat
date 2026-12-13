@@ -1,0 +1,27 @@
+{
+  "$comment": "Example actions. Copy to khipu.actions.json next to the archive (or point KHIPU_ACTIONS_CONFIG at your copy). Only actions listed here can ever run, and only with parameters that pass their schema. See docs/ACTIONS.md.",
+  "version": 1,
+  "actions": [
+    {
+      "$comment": "WAITING FOR OQ-1: the real ADV report command, its inputs and where it runs are not known yet. The command and the transaction_id parameter are placeholders; keep this action disabled until they are replaced and `khipu action check` passes.",
+      "id": "adv-report",
+      "description": "Generate the ADV report for a new expedition transaction",
+      "command": "/app/data/actions/adv-report",
+      "args": ["--transaction", "${transaction_id}"],
+      "params": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["transaction_id"],
+        "properties": {
+          "transaction_id": { "type": "string", "pattern": "^[A-Za-z0-9-]{1,32}$", "description": "Transaction id from the expedition message" }
+        }
+      },
+      "policy": "ask-first",
+      "timeout_s": 300,
+      "runs_on": "server",
+      "max_runs_per_hour": 6,
+      "report": "all",
+      "enabled": false
+    }
+  ]
+}

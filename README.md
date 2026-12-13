@@ -285,6 +285,10 @@ The sync daemon can decide which new messages matter to you now: a rules file sa
 
 The sync daemon can alert you when triage marks a message important, or when an account needs attention: through ntfy, Pushover (critical alerts that break through Do Not Disturb) or a Telegram bot of your own, chosen by urgency and by whether your laptop and phone are together. Alerts can carry Open, Not important and Do it buttons. The notifier stays off until you create `khipu.notify.json`; try it with `khipu notify test --dry-run`. See [docs/NOTIFY.md](docs/NOTIFY.md) for each channel, the configuration file, callback links and the `KHIPU_NOTIFY*` settings.
 
+## Actions
+
+The sync daemon can run commands you allowlist when triage suggests them: for example, generate a report for a new transaction once you tap Do it on the alert. Only actions listed in `khipu.actions.json` can run, with parameters checked against their schema, without a shell, under a timeout, one at a time; each run is logged and its result is sent back as a notification. Actions ask first unless you opt one in to auto. The runner stays off until you create the file; start from [`khipu.actions.example.json`](khipu.actions.example.json) and check it with `khipu action check`. See [docs/ACTIONS.md](docs/ACTIONS.md) for the format, the `khipu action` commands, the security model and the `KHIPU_ACTIONS*` settings.
+
 ## CLI tools
 
 Run any MCP tool from the terminal with `npm run cli <tool> [args]`.
