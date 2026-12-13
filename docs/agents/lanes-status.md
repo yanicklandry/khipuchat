@@ -37,7 +37,7 @@ Known gaps found by lanes (to fix in a later PR):
 - Search: whether to offer raw FTS5 syntax as an explicit option (PR #12).
 
 Open owner questions from merged lanes:
-- [ ] triage-agent (PR #22): messages a `skip` rule drops can still be sent to the model as context for a later message in the same chat. Keep that, or drop them from context too?
+- [x] triage-agent (PR #22): messages a `skip` rule drops are still sent to the model as context for a later message in the same chat. Owner decision 2026-12-13: keep showing them (documented in `docs/TRIAGE.md`).
 - [ ] message-events (PR #23): a chat that fails on every run keeps its account's sync time from moving (`khipu doctor` warns). A follow-up to quarantine such chats was proposed.
 
 To turn on live triage on this Mac:

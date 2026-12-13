@@ -31,6 +31,9 @@ Triage never sends a message, never acts by itself, and stays off until you writ
    - `llm`: the model judges the message with the rule's hint, a few earlier messages of the
      chat, the replied-to message, your presence (together or apart, place, local time) and the
      list of available actions. Its answer must match a strict JSON schema.
+     The earlier messages include ones a `skip` rule kept quiet: `skip` only means "do not
+     alert on this message", not "hide it". This is intended (owner decision, 2026-12-13).
+     To keep messages away from a cloud model, use a `local-only` rule instead.
 4. When the model cannot answer (unavailable, timeout, invalid answer, hourly budget reached),
    the rule's `on_failure` decides: `notify` (the default for `high` and `critical` rules)
    stores an important fallback decision, `skip` stores a skipped one.
