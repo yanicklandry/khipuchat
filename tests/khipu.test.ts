@@ -865,3 +865,23 @@ describe('main: sync <platform>@<account> on an unsupported host', () => {
     expect(errors).toEqual([['KHIPU_DEPLOYMENT "cloud" is not recognized; use "local" or "server"']])
   })
 })
+
+// ── triage (triage-agent) ─────────────────────────────────────────────────────
+
+describe('resolveCommand: triage', () => {
+  it("routes ['triage', 'log', '--json'] to src/cli-entries/triage-cli.ts with its args", () => {
+    expect(resolveCommand(['triage', 'log', '--json'])).toEqual({
+      kind: 'run', script: script('cli-entries/triage-cli.ts'), args: ['log', '--json'],
+    })
+  })
+
+  it("'khipu triage --help' shows its usage", () => {
+    expect(resolveCommand(['triage', '--help'])).toMatchObject({
+      kind: 'help', exitCode: 0, message: expect.stringContaining('Usage: khipu triage test --rules'),
+    })
+  })
+
+  it('the root usage has a line for it', () => {
+    expect(resolveCommand([]).message).toMatch(/^  triage \[test\|replay\|log\|show\|status\|feedback\]$/m)
+  })
+})

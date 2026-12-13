@@ -1,0 +1,50 @@
+{
+  "$comment": "Example triage rules. Copy to khipu.triage.json (or point KHIPU_TRIAGE_CONFIG at your copy) and replace the placeholders with your own accounts, channels and names. Rules are tried in order; the first match decides. See docs/TRIAGE.md.",
+  "version": 1,
+  "default_policy": "skip",
+  "default_llm": "any",
+  "default_on_failure": "skip",
+  "default_urgency": "normal",
+  "identity": {
+    "names": ["your-display-name"],
+    "ids": ["U0YOURSLACKID"]
+  },
+  "rules": [
+    {
+      "id": "expedition-transactions",
+      "description": "A new transaction posted in the expedition channel",
+      "match": {
+        "platform": "slack",
+        "account": "work",
+        "chat": "#08-expedition",
+        "regex": "transaction (?<tx>T-\\d+)"
+      },
+      "policy": "llm",
+      "urgency": "high",
+      "hint": "A new transaction in this channel means an ADV report must be generated for it.",
+      "action": { "id": "adv-report", "params": { "transaction": "${tx}" } },
+      "on_failure": "notify"
+    },
+    {
+      "id": "lunch-noise",
+      "$comment": "Skipped without asking the model.",
+      "match": { "keywords": ["lunch", "coffee break"] },
+      "policy": "skip"
+    },
+    {
+      "id": "direct-messages",
+      "description": "Anything sent to me directly",
+      "match": { "dm_to_me": true },
+      "policy": "llm",
+      "urgency": "normal"
+    },
+    {
+      "id": "mentions",
+      "description": "Group messages that mention me by @name or by id",
+      "match": { "mention": true },
+      "policy": "llm",
+      "urgency": "normal",
+      "llm": "local-only"
+    }
+  ]
+}

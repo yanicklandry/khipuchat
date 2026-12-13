@@ -4,6 +4,7 @@ dist/
 .env
 # Per-machine account list; holds $VAR references, but keep it local
 /khipu.config.json
+/khipu.triage.json
 khipuchat.db
 *.db-shm
 *.db-wal

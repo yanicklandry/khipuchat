@@ -6,6 +6,7 @@ import { PLATFORMS } from './sync-all'
 import { loadRegistry } from './account-registry'
 import { ASK_USAGE } from './ask-usage'
 import { DOCTOR_USAGE } from './doctor/usage'
+import { TRIAGE_USAGE } from './triage/usage'
 import { DeploymentConfigError } from './deployment'
 import { hostRefusal } from './platform-capabilities'
 import { formatSecretFileError, isSecretName, resolveSecretFiles } from './secret-files'
@@ -50,6 +51,7 @@ const OPERATIONAL_SCRIPTS: Record<string, string> = {
   'slack':        'platforms/slack/cli.ts',
   'presence':     'presence/cli.ts',
   'doctor':       'doctor.ts',
+  'triage':       'cli-entries/triage-cli.ts',
 }
 
 // Query subcommands forwarded wholesale to src/cli.ts
@@ -94,6 +96,8 @@ Operational commands:
   import zalo-history        Import DM history from the Zalo PC desktop app (macOS)
   presence [status|report|install-agent|uninstall-agent|forget]
                              Phone and laptop location: together or apart, place, local time
+  triage [test|replay|log|show|status|feedback]
+                             Rule and model triage of new messages (see docs/TRIAGE.md)
 
 Query commands:
   ask "<question>" Ask an LLM (local Ollama by default) about your archive (use --help for options)
@@ -103,6 +107,8 @@ Query commands:
 `.trim()
 
 const SUBCOMMAND_USAGE: Record<string, string> = {
+  triage: TRIAGE_USAGE,
+
   mcp: `Usage: khipu mcp [--http]
 
 Without flags, serve MCP over stdio for local clients (Claude Desktop, Claude Code).
