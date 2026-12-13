@@ -23,7 +23,7 @@ function row(over: Partial<NewNotification> = {}): NotificationRow {
   const id = insertNotification(db, {
     kind: 'verdict', source_ref: `r:${++ref}`, decision_id: 1, origin: null, urgency: 'high', collapse_key: 'c',
     content: { headline: 'h', summary: 's', platform: 'slack', sender: null, reason: null, suggested_action: null, excerpt: null, footer: null, items: [], total: null },
-    approval: { action_id: 'adv-report', params: { t: 'T-1' } }, open_url: 'https://acme.slack.com/x', status: 'pending', status_reason: null, now: NOW_S, ...over,
+    approval: { action_id: 'adv-report', params: { t: 'T-1' }, decision_id: null }, open_url: 'https://acme.slack.com/x', status: 'pending', status_reason: null, now: NOW_S, ...over,
   }).id
   return getNotification(db, id)!
 }

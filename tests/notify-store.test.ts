@@ -12,7 +12,7 @@ import { deleteState, getState, setState } from '../src/notify/state'
 import type { CollapseConfig, NotificationContent } from '../src/notify/types'
 import { NOW_S, openArchive } from './fixtures/notify-fixtures'
 
-const content = (summary: string): NotificationContent => ({ headline: 'h', summary, reason: null, excerpt: null, sender: null, platform: 'slack', footer: null })
+const content = (summary: string): NotificationContent => ({ headline: 'h', summary, reason: null, excerpt: null, sender: null, platform: 'slack', footer: null, suggested_action: null, items: [], total: null })
 const base = (over: Partial<NewNotification> = {}): NewNotification => ({
   kind: 'verdict', source_ref: `verdict:${Math.random()}`, decision_id: 1, origin: null, urgency: 'normal', collapse_key: 'chat:1',
   content: content('Sam: new transaction'), approval: null, open_url: null, status: 'pending', status_reason: null, now: NOW_S, ...over,
@@ -52,7 +52,7 @@ describe('notify store (Req 1.4, 6.5, 12.1, 12.4)', () => {
 
   it('transitions map JSON and boolean columns, and bump updated_at', () => {
     const { id } = insertNotification(db, base())
-    transition(db, id, { status: 'queued', route: ['laptop', 'tg'], released: true, approval: { action_id: 'reply', params: { a: 1 } } }, NOW_S + 5)
+    transition(db, id, { status: 'queued', route: ['laptop', 'tg'], released: true, approval: { action_id: 'reply', params: { a: 1 }, decision_id: null } }, NOW_S + 5)
     const row = getNotification(db, id)!
     expect(row).toMatchObject({ status: 'queued', route: ['laptop', 'tg'], released: true, approval: { action_id: 'reply', params: { a: 1 } }, updated_at: NOW_S + 5 })
     transition(db, id, { status: 'merged', summary_id: 42 }, NOW_S + 6)

@@ -21,9 +21,9 @@ describe('notification requests (Req 2.5, 11.1 to 11.3)', () => {
       [{ open_url: 'http://example.test' }, 'invalid_open_url'],
       [{ open_url: 'https://user:pw@example.test' }, 'invalid_open_url'],
       [{ collapse_key: 'BAD KEY' }, 'invalid_collapse_key'],
-      [{ approval: { action_id: 'Bad', params: {} } }, 'invalid_approval'],
+      [{ approval: { action_id: 'Bad', params: {}, decision_id: null } }, 'invalid_approval'],
       [{ approval: { action_id: 'adv-report', params: [] } as never }, 'invalid_approval'],
-      [{ approval: { action_id: 'adv-report', params: { big: 'x'.repeat(4000) } } }, 'invalid_approval'],
+      [{ approval: { action_id: 'adv-report', params: { big: 'x'.repeat(4000) }, decision_id: null } }, 'invalid_approval'],
       [{ approval: { action_id: 'adv-report', params: {}, extra: 1 } as never }, 'invalid_approval'],
     ]
     for (const [over, code] of bad) {

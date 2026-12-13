@@ -13,7 +13,7 @@ function deferred(bucket: DeferBucket, over: Partial<NewNotification> = {}, rele
   const id = insertNotification(db, {
     kind: 'verdict', source_ref: `verdict:${++n}`, decision_id: n, origin: null, urgency: 'normal', collapse_key: 'chat:3',
     content: { headline: '#08-expedition (Slack work)', summary: `item ${n}`, platform: 'slack', sender: null, reason: null, suggested_action: null, excerpt: null, footer: null, items: [], total: null },
-    approval: { action_id: 'adv-report', params: {} }, open_url: 'https://acme.slack.com/x', status: 'pending', status_reason: null, now: NOW_S - 300, ...over,
+    approval: { action_id: 'adv-report', params: {}, decision_id: null }, open_url: 'https://acme.slack.com/x', status: 'pending', status_reason: null, now: NOW_S - 300, ...over,
   }).id
   transition(db, id, { status: 'deferred', bucket, release_at: releaseAt }, NOW_S - 300)
   return id

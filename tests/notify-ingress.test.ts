@@ -37,7 +37,7 @@ function sent(over: Partial<NewNotification> = {}, offer: ApprovalOffer = NO_APP
   const id = insertNotification(db, {
     kind: 'verdict', source_ref: `r:${++n}`, decision_id: null, origin: null, urgency: 'high', collapse_key: 'c',
     content: { headline: '#08-expedition (Slack work)', summary: 'new transaction T-123', platform: 'slack', sender: 'Sam', reason: 'Needs an ADV report', suggested_action: null, excerpt: 'raw message text', footer: null, items: [], total: null },
-    approval: { action_id: 'adv-report', params: {} }, open_url: 'https://acme.slack.com/archives/C08EXP/p1', status: 'sent', status_reason: null, now: NOW_S, ...over,
+    approval: { action_id: 'adv-report', params: {}, decision_id: null }, open_url: 'https://acme.slack.com/archives/C08EXP/p1', status: 'queued', status_reason: null, now: NOW_S, ...over,
   }).id
   const row = getNotification(db, id)!
   const plan = planButtons(db, { row, target: laptop, callbacks: { available: true, reason: null }, signingKey: SIGNING_KEY, publicBaseUrl: BASE_URL, offer, ttlS: 3600, nowS: NOW_S, random })
