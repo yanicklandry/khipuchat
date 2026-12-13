@@ -27,11 +27,12 @@ export interface Completion {
 }
 
 export const TAIL_MAX = 2000
-const PARAMS_MAX = 4000
+/** Validated params are at most about 5.5k JSON characters (10 values of 256, escaped); untrusted input can be larger. */
+const PARAMS_MAX = 16_000
 const tail = (s: string | null): string | null => (s === null ? null : s.slice(-TAIL_MAX))
 const clip = (s: string | null | undefined, n: number): string | null => (s === null || s === undefined ? null : s.slice(0, n))
 
-/** Stored params: JSON up to 4000 characters, else a marker (untrusted input can be large). */
+/** Stored params: JSON up to PARAMS_MAX characters, else a marker (untrusted input can be large). */
 export function paramsJson(params: unknown): string {
   let text: string | undefined
   try { text = JSON.stringify(params) } catch { text = undefined }

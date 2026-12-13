@@ -135,19 +135,32 @@ describe('worker (Req 4.11, 6.3, 12.1, 12.2)', () => {
 })
 
 describe('sweeper (Req 4.8, 8.3, 8.5, 12.6, 12.7)', () => {
-  const sweeper = (over: { isAlive?: (pid: number) => boolean } = {}) => createSweeper({ db, registry, nowS: clock.nowS, log: lg, executor: `daemon:${process.pid}`, ...over })
+  const OWN = `daemon:host-a:${process.pid}:beef`
+  const sweeper = (over: { isAlive?: (pid: number) => boolean } = {}) => createSweeper({ db, registry, nowS: clock.nowS, log: lg, executor: OWN, ...over })
 
-  it('interrupts this daemon\'s earlier running rows and dead daemons\' rows, never re-executing them', () => {
-    const mine = svc.createFromCli('example-report', { transaction_id: 'T-1' }, 'queue').id
-    const other = svc.createFromCli('example-report', { transaction_id: 'T-2' }, 'queue').id
-    const alive = svc.createFromCli('example-report', { transaction_id: 'T-3' }, 'queue').id
-    db.prepare("UPDATE action_runs SET status = 'running', executor = ? WHERE id = ?").run(`daemon:${process.pid}`, mine)
-    db.prepare("UPDATE action_runs SET status = 'running', executor = 'daemon:999999' WHERE id = ?").run(other)
-    db.prepare("UPDATE action_runs SET status = 'running', executor = 'daemon:424242' WHERE id = ?").run(alive)
+  it('interrupts this daemon\'s earlier running rows and dead daemons\' rows on this host, never re-executing them', () => {
+    const ids = ['T-1', 'T-2', 'T-3', 'T-4', 'T-5'].map((t) => svc.createFromCli('example-report', { transaction_id: t }, 'queue').id)
+    const set = (id: number, executor: string): void => { db.prepare("UPDATE action_runs SET status = 'running', executor = ? WHERE id = ?").run(executor, id) }
+    const [previousLife, dead, alive, otherContainer, current] = ids
+    set(previousLife, `daemon:host-a:${process.pid}:0001`)
+    set(dead, 'daemon:host-a:999999:0002')
+    set(alive, 'daemon:host-a:424242:0003')
+    // Another container on the same volume: same pid as ours, but its pids mean nothing here (review finding 1).
+    set(otherContainer, `daemon:host-b:${process.pid}:0004`)
+    set(current, OWN)
     expect(sweeper({ isAlive: (pid) => pid === 424242 }).interruptOwnRunning()).toBe(2)
-    expect(getRun(db, mine)).toMatchObject({ status: 'interrupted', status_reason: 'daemon_restart', report_state: 'pending' })
-    expect(getRun(db, other)?.status).toBe('interrupted')
-    expect(getRun(db, alive)?.status).toBe('running')
+    expect(getRun(db, previousLife)).toMatchObject({ status: 'interrupted', status_reason: 'daemon_restart', report_state: 'pending' })
+    expect(getRun(db, dead)?.status).toBe('interrupted')
+    for (const id of [alive, otherContainer, current]) expect(getRun(db, id)?.status).toBe('running')
+  })
+
+  it('expires offers past each action\'s own limit, even behind many long-lived offers (review finding 2)', () => {
+    setup([rawAction({ id: 'long', offer_max_age_s: 604_800 }), rawAction({ id: 'short', offer_max_age_s: 300 })])
+    for (let i = 0; i < 501; i++) svc.createFromVerdict(verdictRecord({ id: 'long', params: { transaction_id: `L-${i}` } }))
+    const short = svc.createFromVerdict(verdictRecord({ id: 'short', params: { transaction_id: 'S-1' } }))?.id as number
+    clock.advance(1000)
+    expect(sweeper().expireOffers()).toBe(1)
+    expect(getRun(db, short)).toMatchObject({ status: 'expired', status_reason: 'offer_expired' })
   })
 
   it('expires old offers without reporting them', () => {

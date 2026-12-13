@@ -52,7 +52,7 @@ const CATALOG_RULE: ChainRule = { entry: 'src/actions/catalog-view.ts', allowed:
 // db.ts brings the schema registry and the DDL-only schema modules (D6); invocation.ts is the pure argument builder.
 const OFFER_RULE: ChainRule = {
   entry: 'src/actions/offer-view.ts',
-  allowed: [...CATALOG_ALLOWED, /^src\/actions\/(policy|invocation|offer-view)\.ts$/, /^src\/db\.ts$/, /^src\/triage\/(decision-store|decision-rows|types)\.ts$/],
+  allowed: [...CATALOG_ALLOWED, /^src\/actions\/(policy|invocation|offer-view|runner-state)\.ts$/, /^src\/db\.ts$/, /^src\/triage\/(decision-store|decision-rows|types)\.ts$/],
 }
 const SEAMS_RULE: ChainRule = { entry: 'src/actions/seams.ts', allowed: [...OFFER_RULE.allowed, /^src\/actions\/seams\.ts$/] }
 

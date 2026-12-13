@@ -3,7 +3,7 @@
 import { admit } from './admission'
 import { toCompletion, type ExecOutcome } from './executor'
 import { isReportable } from './report-content'
-import { admittedTransition, configVersion, formatRunLogLine, limitLookups, RunServiceError, type RunServiceDeps } from './run-context'
+import { admittedTransition, configVersion, formatRunLogLine, limitLookups, offerExpired, RunServiceError, type RunServiceDeps } from './run-context'
 import { hasLocalRunning } from './run-queries'
 import { complete, getRun, insertRun, transition, type Completion } from './run-store'
 import { executesHere } from './settings'
@@ -65,6 +65,13 @@ export function createRunOps(deps: RunServiceDeps, tx: <T>(fn: () => T) => T): R
       if (run.status !== 'awaiting_approval') throw new RunServiceError('not_awaiting', `run ${runId} is ${run.status}, not awaiting approval`)
       const def = registry.current().get(run.action_id)
       const now = deps.nowS()
+      if (def !== null && offerExpired(run, def, now)) {
+        // Expired, not approved: returned (not thrown) so the transaction keeps the change.
+        transition(db, run.id, ['awaiting_approval'], { status: 'expired', reason: 'offer_expired', report_state: 'none' }, now)
+        const expired = get(run.id)
+        log(formatRunLogLine(expired))
+        return expired
+      }
       const a = admit({ definition: def, rawParams: run.params, nowS: now, approvedAt: now, suggestedAt: null, checkApprovalAge: true, ...limitLookups(db, run.id) })
       if (!transition(db, run.id, ['awaiting_approval'], admittedTransition(a, { approved_by: 'cli', approved_at: now }, now, def), now)) {
         throw new RunServiceError('not_awaiting', `run ${runId} is no longer awaiting approval`)

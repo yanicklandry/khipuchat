@@ -83,7 +83,7 @@ export interface ActionRun {
   /** verdict created_at when known */
   readonly suggested_at: number | null
   readonly target_host: RunsOn
-  /** 'daemon:<pid>' | 'cli' | 'laptop:<agent id>' */
+  /** 'daemon:<host>:<pid>:<nonce>' | 'cli' | 'laptop:<agent id>' */
   readonly executor: string | null
   readonly status: RunStatus
   readonly status_reason: RunReason | null

@@ -144,3 +144,44 @@ describe('result notification content (Req 9.1 to 9.6, 9.8, 13.4)', () => {
     expect(r.body).toBe('Invalid parameters')
   })
 })
+
+describe('review hardening (findings 7 to 9 and control characters)', () => {
+  it('reads result lines from multi-byte output that was not cut (finding 7)', () => {
+    const buf = new TailBuffer(2000)
+    buf.push(Buffer.from('KHIPU_RESULT_SUMMARY=Rapport créé\nKHIPU_RESULT_URL=https://example.test/é\n'))
+    const text = buf.text()
+    expect(buf.cut).toBe(false)
+    expect(parseResultLines(text, buf.cut)).toEqual({ url: 'https://example.test/é', summary: 'Rapport créé' })
+    const big = new TailBuffer(10)
+    big.push(Buffer.from('0123456789abcdef'))
+    big.text()
+    expect(big.cut).toBe(true)
+  })
+
+  it('stores the largest valid params whole (finding 8)', async () => {
+    const { openArchive } = await import('./fixtures/actions-fixtures')
+    const { getRun, insertRun } = await import('../src/actions/run-store')
+    const db = openArchive()
+    const params = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`p_${'x'.repeat(28)}${i}`, '"\\'.repeat(128)]))
+    const id = insertRun(db, { action_id: 'a', params, params_hash: 'h', source: 'cli', decision_id: null, decision_outcome: null, approval_id: null, notification_id: null, suggested_at: null, target_host: 'server', timeout_s: 60, config_version: 'x' }, { status: 'queued' }, NOW_S) as number
+    expect(getRun(db, id)?.params).toEqual(params)
+  })
+
+  it('never quotes config text in a JSON error (finding 9)', async () => {
+    const { parseActionsFile } = await import('../src/actions/config-parse')
+    const parsed = parseActionsFile('{"version":1,"actions":[{"env":{"TOKEN":sk-SECRETVALUE}}]}', { profile: 'local', laptopEnabled: false })
+    expect(parsed.ok).toBe(false)
+    if (!parsed.ok) {
+      expect(parsed.problems[0].message).toMatch(/^not valid JSON( \(line \d+, column \d+\))?$/)
+      expect(JSON.stringify(parsed.problems)).not.toContain('SECRET')
+    }
+  })
+
+  it('refuses C1, bidi and zero-width characters in parameter values', () => {
+    const def = definition()
+    for (const bad of ['T\u009b1', 'T‮1', 'T​1', 'T 1']) {
+      const a = admit({ definition: def, rawParams: { transaction_id: bad }, nowS: NOW_S, approvedAt: null, suggestedAt: null, checkApprovalAge: false, recentQueuedCount: () => 0, recentSame: () => false })
+      expect(a.status, JSON.stringify(bad)).toBe('rejected')
+    }
+  })
+})

@@ -16,7 +16,7 @@ export interface WorkerDeps {
   readonly service: RunService
   readonly execute: Execute
   readonly processEnv: Readonly<Record<string, string | undefined>>
-  /** 'daemon:<pid>' */
+  /** 'daemon:<host>:<pid>:<nonce>' */
   readonly executor: string
   readonly nowS: () => number
   readonly log: (line: string) => void

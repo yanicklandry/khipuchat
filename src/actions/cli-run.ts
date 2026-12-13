@@ -37,9 +37,9 @@ export function parseParamArgs(def: ActionDefinition, pairs: readonly string[]):
     if (eq <= 0) return { ok: false, message: `--param needs name=value (got "${pair}")` }
     const name = pair.slice(0, eq)
     const raw = pair.slice(eq + 1)
-    const spec = def.params.properties[name]
+    const spec = Object.hasOwn(def.params.properties, name) ? def.params.properties[name] : undefined
     if (spec === undefined) return { ok: false, message: `action "${def.id}" has no parameter "${name}"; declared: ${declared}` }
-    if (name in params) return { ok: false, message: `parameter "${name}" given twice` }
+    if (Object.hasOwn(params, name)) return { ok: false, message: `parameter "${name}" given twice` }
     if (spec.type === 'string') params[name] = raw
     else if (spec.type === 'boolean') {
       if (raw !== 'true' && raw !== 'false') return { ok: false, message: `parameter "${name}" must be true or false` }

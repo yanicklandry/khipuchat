@@ -11,7 +11,8 @@ export const MAX_PARAMS = 10
 export const DEFAULT_MAX_LENGTH = 256
 export const EMPTY_SCHEMA: ParamsSchema = { properties: {}, order: [] }
 // eslint-disable-next-line no-control-regex
-export const CONTROL_CHARS = /[\u0000-\u001f\u007f]/
+/** C0, DEL and C1 controls, zero-width and bidi formatting characters, line and paragraph separators. */
+export const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/
 
 const ROOT_KEYS = ['type', 'additionalProperties', 'required', 'properties']
 const KEYS: Readonly<Record<ParamSpec['type'], readonly string[]>> = {

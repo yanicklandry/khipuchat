@@ -63,10 +63,19 @@ function parseAction(raw: unknown, index: number, ctx: ParseContext, problems: C
   return problems.length === before ? def : null
 }
 
+/** Where JSON.parse failed, as line and column; never the file text, which may hold literal env values. */
+function jsonErrorPlace(text: string, err: unknown): string {
+  const m = /position (\d+)/.exec(err instanceof Error ? err.message : '')
+  if (m === null) return ''
+  const before = text.slice(0, Number(m[1]))
+  const line = before.split('\n').length
+  return ` (line ${line}, column ${before.length - before.lastIndexOf('\n')})`
+}
+
 export function parseActionsFile(text: string, ctx: ParseContext): ActionsParse {
   let raw: unknown
   try { raw = JSON.parse(text) } catch (err) {
-    return { ok: false, problems: [{ actionId: null, field: '(file)', message: `not valid JSON: ${err instanceof Error ? err.message : String(err)}` }] }
+    return { ok: false, problems: [{ actionId: null, field: '(file)', message: `not valid JSON${jsonErrorPlace(text, err)}` }] }
   }
   const problems: ConfigProblem[] = []
   if (!isObject(raw)) return { ok: false, problems: [{ actionId: null, field: '(file)', message: 'the file must be a JSON object' }] }

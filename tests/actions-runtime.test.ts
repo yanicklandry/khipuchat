@@ -1,4 +1,5 @@
 import * as fs from 'node:fs'
+import * as os from 'node:os'
 import * as path from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type Database from 'better-sqlite3-multiple-ciphers'
@@ -88,7 +89,7 @@ describe('startActionRunner (Req 1.11, 8.3, 8.4, 8.6, 11.1 to 11.4)', () => {
   it('interrupts its own earlier running rows at start (no re-execution)', () => {
     const first = start()
     db.prepare(`INSERT INTO action_runs (action_id, params_json, params_hash, source, status, approved_by, approved_at, target_host, executor, timeout_s, config_version, report_state, created_at, updated_at)
-      VALUES ('example-report', '{}', 'h', 'cli', 'running', 'cli', 1, 'server', 'daemon:999999', 60, 'x', 'none', 1, 1)`).run()
+      VALUES ('example-report', '{}', 'h', 'cli', 'running', 'cli', 1, 'server', ?, 60, 'x', 'none', 1, 1)`).run(`daemon:${os.hostname()}:999999:ab12`)
     void first.runtime?.stop()
     start()
     expect(db.prepare('SELECT status, status_reason FROM action_runs').get()).toEqual({ status: 'interrupted', status_reason: 'daemon_restart' })
@@ -125,6 +126,13 @@ describe('service entry (D7, D13, D16, D17)', () => {
     expect(fx.calls).toHaveLength(1)
   })
 
+  it('once drain stops the runtime after pending work, so no command outlives the pass (review finding 5)', async () => {
+    const calls: string[] = []
+    const runtime = { configPath: 'x', runPending: () => { calls.push('pending'); return Promise.resolve(0) }, stop: () => { calls.push('stop'); return Promise.resolve() } }
+    await serviceHandle(runtime, 'once').drain(1000)
+    expect(calls).toEqual(['pending', 'stop'])
+  })
+
   it('watch drain stops the runtime within the bound and never starts work', async () => {
     let stops = 0
     let pending = 0
@@ -140,7 +148,7 @@ describe('service entry (D7, D13, D16, D17)', () => {
 describe('composeActionSeams (Req 3.1 to 3.5, 13.5)', () => {
   it('lists only enabled actions with descriptor schemas, and offers only ask-first valid suggestions', () => {
     const registry = registryFor([rawAction(), rawAction({ id: 'off', enabled: false }), rawAction({ id: 'auto-rule', policy: 'auto' })])
-    const seams = composeActionSeams({ env: {}, registry, offerDeps: { decisionOutcome: () => 'rule' } })
+    const seams = composeActionSeams({ env: {}, registry, offerDeps: { decisionOutcome: () => 'rule', runnerActive: () => true } })
     expect(seams.catalog.listActions().map((a) => a.id)).toEqual(['example-report', 'auto-rule'])
     expect(seams.catalog.listActions()[0].params_schema).toMatchObject({ type: 'object', additionalProperties: false })
     expect(seams.offer.offer(TX, 1)).toBe(true)
@@ -153,8 +161,18 @@ describe('composeActionSeams (Req 3.1 to 3.5, 13.5)', () => {
 
   it('offers an auto action whose suggestion came from the model (auto_from rule)', () => {
     const registry = registryFor([rawAction({ id: 'auto-rule', policy: 'auto' })])
-    const seams = composeActionSeams({ env: {}, registry, offerDeps: { decisionOutcome: () => 'llm' } })
+    const seams = composeActionSeams({ env: {}, registry, offerDeps: { decisionOutcome: () => 'llm', runnerActive: () => true } })
     expect(seams.offer.offer({ id: 'auto-rule', params: { transaction_id: 'T-1' } }, 1)).toBe(true)
+  })
+
+  it('offers Do it only while an action runner runs in this process for that config (review finding 6)', async () => {
+    const { runtime, registry } = start()
+    const seams = composeActionSeams({ env: {}, registry, offerDeps: { decisionOutcome: () => 'rule' } })
+    expect(seams.offer.offer(TX, 1)).toBe(true)
+    await runtime?.stop()
+    expect(seams.offer.offer(TX, 1)).toBe(false)
+    const idle = registryFor([rawAction()])
+    expect(composeActionSeams({ env: {}, registry: idle, offerDeps: { decisionOutcome: () => 'rule' } }).offer.offer(TX, 1)).toBe(false)
   })
 
   it('degrades to empty, never throwing, when there is no config or the registry fails', () => {

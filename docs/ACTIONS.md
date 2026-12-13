@@ -6,7 +6,8 @@ never runs anything that is not listed in your actions file, never passes text t
 and asks first unless you opt an action in to auto.
 
 It stays off until you create `khipu.actions.json`. With no file, triage sees no actions and
-alerts carry no Do it button.
+alerts carry no Do it button. The runner starts with the sync daemon: after creating the file,
+restart the daemon (later edits are picked up without a restart).
 
 - [How a run happens](#how-a-run-happens)
 - [The actions file](#the-actions-file)
@@ -146,7 +147,8 @@ leaves the run log.
   `dedupe_window_s`.
 - One run at a time per host. A command past `timeout_s` is stopped with everything it started.
 - When the daemon stops, the running command is stopped and recorded as interrupted; it is never
-  re-run by itself.
+  re-run by itself. A single pass (`khipu sync all --once`) gives pending runs up to 120 seconds,
+  then stops a command that is still running the same way.
 - Finished runs are kept `KHIPU_ACTIONS_RETENTION_DAYS` days (default 90).
 
 ## Mapping a triage rule to an action
@@ -234,8 +236,10 @@ actions.
 - The daemon log says `[actions] disabled (no config at ...)`: create the file, or set
   `KHIPU_ACTIONS_CONFIG`.
 - `[actions] disabled (invalid config at ...)`: run `khipu action check` for the problems.
-- No Do it button: the action must be enabled and `ask-first` for that suggestion, the
-  parameters must be valid, and ntfy or Pushover need `public_base_url` and
-  `INGRESS_SIGNING_KEY` in the notifier config.
+- No Do it button: the action runner must be running in the daemon (restart it after creating
+  the file), the action must be enabled and `ask-first` for that suggestion, the parameters must
+  be valid, and ntfy or Pushover need `public_base_url` and `INGRESS_SIGNING_KEY` in the
+  notifier config.
+- A Do it tapped after `offer_max_age_s` is refused as expired and reported.
 - A run is `rejected (rate_limited)` or `skipped (duplicate)`: see `khipu action show <id>` and
   the limits above.

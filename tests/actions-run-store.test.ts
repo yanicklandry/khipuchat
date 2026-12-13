@@ -52,7 +52,7 @@ describe('run table (Req 8.1, 8.2; D6)', () => {
   })
 
   it('stores oversized params as a marker and truncates detail', () => {
-    const id = insertRun(db, base({ params: { big: 'x'.repeat(5000) } }), { status: 'rejected', reason: 'invalid_params', detail: 'd'.repeat(300) }, NOW_S) as number
+    const id = insertRun(db, base({ params: { big: 'x'.repeat(17_000) } }), { status: 'rejected', reason: 'invalid_params', detail: 'd'.repeat(300) }, NOW_S) as number
     expect(getRun(db, id)).toMatchObject({ params: { '(truncated)': true }, status_detail: 'd'.repeat(200), finished_at: NOW_S })
   })
 })

@@ -104,7 +104,7 @@ export const executeInvocation: Execute = (invocation, options) => {
       killGroup(child.pid, 'SIGKILL')
       const base = { durationMs: nowMs() - started, stdoutTail: out.text(), stderrTail: err.text() }
       if (ending !== null) { finish({ kind: ending, ...base }); return }
-      finish({ kind: 'exited', exitCode: code ?? -1, signal, ...base, result: parseResultLines(base.stdoutTail, out.totalBytes > base.stdoutTail.length) })
+      finish({ kind: 'exited', exitCode: code ?? -1, signal, ...base, result: parseResultLines(base.stdoutTail, out.cut) })
     }
     timers.push(setTimeout(() => { stop('timed_out') }, options.timeoutS * 1000))
     if (options.signal?.aborted === true) stop('aborted')

@@ -49,6 +49,20 @@ export function admittedTransition(a: AdmissionResult, who: Approver | null, now
   return { status: a.status, reason: a.reason, detail: a.detail, ...by, report_state: reportable ? 'pending' : 'none' }
 }
 
+/** An awaiting suggestion past its action's offer age limit (Req 4.8). */
+export function offerExpired(run: Pick<ActionRun, 'suggested_at' | 'created_at'>, def: Pick<ActionDefinition, 'offerMaxAgeS'>, nowS: number): boolean {
+  return (run.suggested_at ?? run.created_at) + def.offerMaxAgeS < nowS
+}
+
+/** `daemon:<host>:<pid>:<boot nonce>`: unique per daemon process, even across containers with the same pids. */
+export function daemonExecutor(host: string, pid: number, nonce: string): string {
+  return `daemon:${host}:${pid}:${nonce}`
+}
+export function parseDaemonExecutor(executor: string | null): { readonly host: string; readonly pid: number; readonly nonce: string } | null {
+  const m = /^daemon:(.*):(\d+):([0-9a-f]+)$/.exec(executor ?? '')
+  return m === null ? null : { host: m[1], pid: Number(m[2]), nonce: m[3] }
+}
+
 export const configVersion = (registry: RegistrySource): string => registry.current().fingerprint ?? 'none'
 
 /** `[actions] run <id> <action> <status> reason=... source=... host=... duration=...`: never params, output, or secrets (Req 8.6). */

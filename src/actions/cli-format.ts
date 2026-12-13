@@ -3,6 +3,10 @@
 import type { ActionsSettings } from './settings'
 import type { ActionDefinition, ActionRun, ParamSpec } from './types'
 
+/** Terminal-safe: control, bidi and zero-width characters (escape sequences from command output) become '?'. */
+const UNSAFE = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g
+export const terminalSafe = (line: string): string => line.replace(UNSAFE, '?')
+
 export const formatTime = (s: number | null): string => (s === null ? '-' : new Date(s * 1000).toISOString().replace('T', ' ').slice(0, 19))
 export const formatDuration = (ms: number | null): string => (ms === null ? '-' : ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`)
 
@@ -48,7 +52,7 @@ export function formatRunLog(runs: readonly ActionRun[]): string[] {
   const header = ['ID', 'TIME (UTC)', 'ACTION', 'SOURCE', 'STATUS', 'DURATION']
   const widths = header.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i].length)))
   const line = (cells: readonly string[]): string => cells.map((c, i) => c.padEnd(widths[i])).join('  ').trimEnd()
-  return [line(header), ...rows.map(line)]
+  return [line(header), ...rows.map(line)].map(terminalSafe)
 }
 
 export function formatRunDetail(r: ActionRun): string[] {
@@ -67,5 +71,5 @@ export function formatRunDetail(r: ActionRun): string[] {
     `  config:        ${r.config_version}`,
   ]
   const tail = (name: string, text: string | null): string[] => (text === null || text === '' ? [`  ${name}: (empty)`] : [`  ${name} (last ${text.length} chars):`, ...text.replace(/\n$/, '').split('\n').map((l) => `    ${l}`)])
-  return [...lines, ...tail('stdout', r.stdout_tail), ...tail('stderr', r.stderr_tail)]
+  return [...lines, ...tail('stdout', r.stdout_tail), ...tail('stderr', r.stderr_tail)].map(terminalSafe)
 }

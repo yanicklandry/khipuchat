@@ -2,6 +2,8 @@
 // a tick every pollMs (sweeper, intakes, worker, reporter), never overlapping. 'once': no
 // timers; runPending does the work. stop() starts no new work, interrupts the running command,
 // and finishes within ACTIONS_STOP_GRACE_MS.
+import { randomBytes } from 'node:crypto'
+import * as os from 'node:os'
 import type Database from 'better-sqlite3-multiple-ciphers'
 import { getDb } from '../db'
 import { queueNotification, type NotificationRequest, type RequestResult } from '../notify/requests'
@@ -14,8 +16,9 @@ import { decisionLookup } from './offer-view'
 import { describeProblem } from './config-parse'
 import { getSharedRegistry, loadActionsFile, type RegistrySource } from './registry'
 import { createReporter } from './reporter'
-import type { DecisionInfo } from './run-context'
+import { daemonExecutor, type DecisionInfo } from './run-context'
 import { createRunService } from './run-service'
+import { markRunnerActive, markRunnerInactive } from './runner-state'
 import { resolveActionsSettings } from './settings'
 import { createSweeper } from './sweeper'
 import { createWorker } from './worker'
@@ -69,7 +72,7 @@ export function startActionRunner(o: StartActionRunnerOptions): ActionRunnerHand
     return null
   }
   const db = o.db ?? getDb()
-  const executor = `daemon:${process.pid}`
+  const executor = daemonExecutor(os.hostname(), process.pid, randomBytes(4).toString('hex'))
   const service = createRunService({ db, registry, nowS, log, lookupDecision: o.lookupDecision ?? decisionLookup(() => db) })
   const vFeed = o.verdictFeed ?? verdictFeed()
   const aFeed = o.approvalFeed ?? approvalFeed(db)
@@ -86,6 +89,7 @@ export function startActionRunner(o: StartActionRunnerOptions): ActionRunnerHand
     try { return fn() } catch (err) { log(`[actions] ${name} error: ${errName(err)}`); return none }
   }
   step('startup sweep', () => sweeper.interruptOwnRunning(), 0)
+  markRunnerActive(settings.configPath)
   log(`[actions] started (version ${registry.current().fingerprint ?? 'none'}, ${registry.current().actions.length} actions)`)
 
   let stopped = false
@@ -127,6 +131,7 @@ export function startActionRunner(o: StartActionRunnerOptions): ActionRunnerHand
     stop(): Promise<void> {
       if (stopping !== null) return stopping
       stopped = true
+      markRunnerInactive(settings.configPath)
       if (timer !== null) clearTimeout(timer)
       const work = (async (): Promise<void> => {
         await worker.abort()

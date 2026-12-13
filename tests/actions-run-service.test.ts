@@ -103,6 +103,35 @@ describe('runs from approvals (Req 4.5 to 4.11)', () => {
     expect(svc.createFromApproval(approvalRecord({ decision_id: v3.decision_id }))).toMatchObject({ status: 'rejected', status_reason: 'approval_mismatch' })
   })
 
+  it('matches a request approval that names a decision against its suggestion, so it never runs other params or twice (review finding 3)', () => {
+    const svc = service([rawAction({ dedupe_window_s: 0 })])
+    const v = verdictRecord(TX)
+    svc.createFromVerdict(v)
+    const request = { request_origin: 'some-module', request_key: 'k1', decision_id: v.decision_id }
+    expect(svc.createFromApproval(approvalRecord({ ...request, params: { transaction_id: 'OTHER' } }))).toMatchObject({ status: 'rejected', status_reason: 'approval_mismatch' })
+    expect(svc.createFromApproval(approvalRecord({ ...request, request_key: 'k2' })).status).toBe('queued')
+    expect(svc.createFromApproval(approvalRecord({ decision_id: v.decision_id }))).toMatchObject({ status: 'rejected', status_reason: 'already_handled' })
+    expect(db.prepare("SELECT COUNT(*) FROM action_runs WHERE status = 'queued'").pluck().get()).toBe(1)
+  })
+
+  it('refuses an approval for a decision that cannot be found (review finding 4)', () => {
+    const svc = service()
+    expect(svc.createFromApproval(approvalRecord({ decision_id: 424_242, params: { transaction_id: 'ANY-OTHER' } }))).toMatchObject({ status: 'rejected', status_reason: 'approval_mismatch', status_detail: 'decision unknown' })
+  })
+
+  it('refuses an approval for a suggestion past its offer limit even before the sweeper ran (review finding 2)', () => {
+    const svc = service([rawAction({ offer_max_age_s: 300 })])
+    const v = verdictRecord(TX)
+    const awaiting = svc.createFromVerdict(v)?.id as number
+    clock.advance(301)
+    expect(svc.createFromApproval(approvalRecord({ decision_id: v.decision_id, approved_at: clock.nowS() }))).toMatchObject({ status: 'rejected', status_reason: 'offer_expired', report_state: 'pending' })
+    expect(getRun(db, awaiting)).toMatchObject({ status: 'expired', status_reason: 'offer_expired', report_state: 'none' })
+    const v2 = verdictRecord(TX, { created_at: clock.nowS() - 301 })
+    const stale = svc.createFromVerdict(v2)?.id as number
+    expect(svc.approveAwaiting(stale)).toMatchObject({ status: 'expired', status_reason: 'offer_expired' })
+    expect(getRun(db, stale)?.status).toBe('expired')
+  })
+
   it('expires old approvals and rejects unknown or disabled actions (Req 4.7, 4.9)', () => {
     const svc = service()
     expect(svc.createFromApproval(approvalRecord({ approved_at: NOW_S - 3601 }))).toMatchObject({ status: 'expired', status_reason: 'approval_expired', report_state: 'pending' })

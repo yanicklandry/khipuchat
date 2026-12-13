@@ -6,16 +6,22 @@ import { CONTROL_CHARS } from './params-schema'
 export class TailBuffer {
   private text_ = ''
   private bytes = 0
+  private cut_ = false
   private readonly decoder = new StringDecoder('utf8')
   constructor(private readonly maxChars: number) {}
   push(chunk: Buffer): void {
     this.bytes += chunk.length
     this.text_ += this.decoder.write(chunk)
-    if (this.text_.length > this.maxChars * 2) this.text_ = this.text_.slice(-this.maxChars)
+    if (this.text_.length > this.maxChars * 2) { this.text_ = this.text_.slice(-this.maxChars); this.cut_ = true }
   }
+  /** Call once, at the end. */
   text(): string {
-    return (this.text_ + this.decoder.end()).slice(-this.maxChars)
+    const all = this.text_ + this.decoder.end()
+    if (all.length > this.maxChars) this.cut_ = true
+    return all.slice(-this.maxChars)
   }
+  /** True when earlier output was discarded (so the first kept line may be partial). */
+  get cut(): boolean { return this.cut_ }
   get totalBytes(): number { return this.bytes }
 }
 

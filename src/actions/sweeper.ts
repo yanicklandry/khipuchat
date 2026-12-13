@@ -2,8 +2,8 @@
 // interrupts, and prunes rows.
 import type Database from 'better-sqlite3-multiple-ciphers'
 import { isReportable } from './report-content'
-import { formatRunLogLine } from './run-context'
-import { listByStatus, pruneRuns } from './run-queries'
+import { formatRunLogLine, parseDaemonExecutor } from './run-context'
+import { listByStatus, listStaleOffers, pruneRuns } from './run-queries'
 import { getRun, transition, type Transition } from './run-store'
 import type { RegistrySource } from './registry'
 import type { ActionRun, RunReason } from './types'
@@ -25,7 +25,7 @@ export interface SweeperDeps {
   readonly registry: RegistrySource
   readonly nowS: () => number
   readonly log: (line: string) => void
-  /** 'daemon:<pid>' of this process */
+  /** this process's `daemon:<host>:<pid>:<nonce>` (daemonExecutor) */
   readonly executor: string
   /** whether a pid belongs to a live process; default process.kill(pid, 0) */
   readonly isAlive?: (pid: number) => boolean
@@ -54,21 +54,23 @@ export function createSweeper(deps: SweeperDeps): Sweeper {
   const count = (rows: readonly ActionRun[], fn: (r: ActionRun) => boolean): number => rows.filter(fn).length
 
   return {
-    interruptOwnRunning: () => count(listByStatus(db, 'running', SCAN), (r) => {
-      const m = /^daemon:(\d+)$/.exec(r.executor ?? '')
-      if (m === null) return false
-      const pid = Number(m[1])
-      // Our own pid here is a previous life of this daemon (nothing has started yet); a live other pid is a second process.
-      if (pid !== process.pid && isAlive(pid)) return false
-      return move(r, 'running', 'interrupted', 'daemon_restart')
-    }),
-    expireOffers: () => {
-      const now = deps.nowS()
-      const snap = registry.current()
-      return count(listByStatus(db, 'awaiting_approval', SCAN), (r) => {
-        const limit = snap.get(r.action_id)?.offerMaxAgeS ?? 86_400
-        return (r.suggested_at ?? r.created_at) + limit < now && move(r, 'awaiting_approval', 'expired', 'offer_expired')
+    interruptOwnRunning: () => {
+      const own = parseDaemonExecutor(deps.executor)
+      if (own === null) return 0
+      return count(listByStatus(db, 'running', SCAN), (r) => {
+        const other = parseDaemonExecutor(r.executor)
+        // Only rows of daemons on this host (same pid namespace): our own pid is a previous life of
+        // this daemon (nothing has started yet), a dead pid a crashed one. Rows of other hosts or
+        // containers are left to interruptOverdue, since their pids mean nothing here.
+        if (other === null || other.host !== own.host || other.nonce === own.nonce) return false
+        if (other.pid !== own.pid && isAlive(other.pid)) return false
+        return move(r, 'running', 'interrupted', 'daemon_restart')
       })
+    },
+    expireOffers: () => {
+      const snap = registry.current()
+      const limits = new Map(snap.actions.map((a) => [a.id, a.offerMaxAgeS]))
+      return count(listStaleOffers(db, limits, 86_400, deps.nowS(), SCAN), (r) => move(r, 'awaiting_approval', 'expired', 'offer_expired'))
     },
     expireUnclaimedLaptop: () => {
       if (registry.settings.profile !== 'server') return 0

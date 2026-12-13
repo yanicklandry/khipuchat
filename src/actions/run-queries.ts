@@ -57,6 +57,15 @@ export function listByStatus(db: Database.Database, status: RunStatus, limit: nu
   return (db.prepare('SELECT * FROM action_runs WHERE status = ? ORDER BY id LIMIT ?').all(status, limit) as RunRow[]).map(toRun)
 }
 
+/** Awaiting rows past their offer age: the limit per action id, `defaultLimitS` for any other action. Oldest first. */
+export function listStaleOffers(db: Database.Database, limits: ReadonlyMap<string, number>, defaultLimitS: number, nowS: number, limit: number): ActionRun[] {
+  const cases = [...limits.keys()].map(() => 'WHEN ? THEN ?').join(' ')
+  const age = limits.size === 0 ? '?' : `CASE action_id ${cases} ELSE ? END`
+  const args = [...[...limits].flat(), defaultLimitS]
+  const sql = `SELECT * FROM action_runs WHERE status = 'awaiting_approval' AND COALESCE(suggested_at, created_at) + ${age} < ? ORDER BY id LIMIT ?`
+  return (db.prepare(sql).all(...args, nowS, limit) as RunRow[]).map(toRun)
+}
+
 export function listPendingReports(db: Database.Database, limit: number): ActionRun[] {
   return (db.prepare("SELECT * FROM action_runs WHERE report_state = 'pending' ORDER BY id LIMIT ?").all(limit) as RunRow[]).map(toRun)
 }

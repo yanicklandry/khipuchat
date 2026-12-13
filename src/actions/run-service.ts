@@ -8,7 +8,7 @@ import { buildArgs } from './invocation'
 import { paramsHash, validateParams } from './params-schema'
 import { effectivePolicy } from './policy'
 import {
-  admittedTransition, configVersion, limitLookups, RunServiceError, type DecisionInfo, type RunServiceDeps,
+  admittedTransition, configVersion, limitLookups, offerExpired, RunServiceError, type DecisionInfo, type RunServiceDeps,
 } from './run-context'
 import { createRunOps, type RunOps } from './run-ops'
 import { findVerdictRun, getRun, getRunByApproval, insertRun, transition, type NewRun, type Transition } from './run-store'
@@ -81,20 +81,27 @@ export function createRunService(deps: RunServiceDeps): RunService {
     }, { ...to, policy: 'ask-first' }, now))
     const refuse = (reason: RunReason, detail: string | null = null): ActionRun =>
       insert(admittedTransition({ status: 'rejected', reason, detail }, who, now, def))
-    if (record.decision_id !== null && record.request_origin === null) {
+    // Any approval that names a decision (from a verdict or a request notification) must match
+    // that decision's suggestion, so it can never run other params or run the suggestion twice.
+    if (record.decision_id !== null) {
       const found = findVerdictRun(db, record.decision_id, record.action_id)
       if (found !== null && found.status !== 'awaiting_approval') return refuse(found.status === 'expired' ? 'offer_expired' : 'already_handled')
       if (found !== null) {
         // The approval must be for exactly the suggestion that is waiting (Req 4.5).
         if (found.params_hash !== paramsHash(record.params)) return refuse('approval_mismatch')
+        // The offer age is enforced here too, not only by the sweeper (Req 4.8).
+        if (def !== null && offerExpired(found, def, now)) {
+          transition(db, found.id, ['awaiting_approval'], { status: 'expired', reason: 'offer_expired', report_state: 'none' }, now)
+          return refuse('offer_expired')
+        }
         const a = admit({ definition: def, rawParams: found.params, nowS: now, approvedAt: record.approved_at, suggestedAt: null, checkApprovalAge: true, ...limitLookups(db, found.id) })
         if (!transition(db, found.id, ['awaiting_approval'], admittedTransition(a, who, now, def), now)) return refuse('already_handled')
         return mustGet(found.id)
       }
-      const suggested = decision?.action
-      if (decision !== null && (suggested === null || suggested === undefined || suggested.id !== record.action_id || paramsHash(suggested.params) !== paramsHash(record.params))) {
-        return refuse('approval_mismatch')
-      }
+      // No waiting row: the decision itself must be known and suggest exactly this action and params.
+      const suggested = decision?.action ?? null
+      if (decision === null) return refuse('approval_mismatch', 'decision unknown')
+      if (suggested === null || suggested.id !== record.action_id || paramsHash(suggested.params) !== paramsHash(record.params)) return refuse('approval_mismatch')
     }
     const a = admit({ definition: def, rawParams: record.params, nowS: now, approvedAt: record.approved_at, suggestedAt: null, checkApprovalAge: true, ...limitLookups(db, null) })
     return insert(admittedTransition(a, who, now, def), a.status === 'queued' ? a.paramsHash : undefined)
