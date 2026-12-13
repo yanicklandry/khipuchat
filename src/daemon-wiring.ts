@@ -17,12 +17,14 @@
  * from process.env.
  */
 import type { ActionCatalog } from './triage/action-catalog'
+import type { ApprovalOffer } from './notify/approval-offer'
 
 /** Collaborators one feature hands to others. Every field is optional: absent means "use your own empty default". */
 export interface DaemonSharedWiring {
   /** Added by triage-agent (D17); filled by action-runner's composeActionSeams; read by triage (daemon entry and CLI entry). */
   readonly actionCatalog?: ActionCatalog
-  // approvalOffer?: added by notifier; read by notifier (daemon entry and CLI entry)
+  /** Added by notifier (D17); filled by action-runner's composeActionSeams; read by notifier (daemon entry and CLI entry). */
+  readonly approvalOffer?: ApprovalOffer
 }
 
 export function composeSharedWiring(env: NodeJS.ProcessEnv): DaemonSharedWiring {

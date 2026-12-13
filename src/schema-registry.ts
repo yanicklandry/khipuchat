@@ -22,6 +22,7 @@ import { applyAccountHealthSchema } from './account-health-schema'
 import { applySlackSchema } from './platforms/slack/schema'
 import { applyPresenceSchema } from './presence/schema'
 import { applyTriageSchema } from './triage/schema'
+import { applyNotifySchema } from './notify/schema'
 
 export interface SchemaModule {
   /** '<spec>[:<module>]', e.g. 'message-events', 'slack-all-workspaces:slack' */
@@ -36,6 +37,7 @@ export const SCHEMA_MODULES: readonly SchemaModule[] = [
   { name: 'slack-all-workspaces:slack', apply: applySlackSchema },
   { name: 'presence-context', apply: applyPresenceSchema },
   { name: 'triage-agent', apply: applyTriageSchema },
+  { name: 'notifier', apply: applyNotifySchema },
 ]
 
 /** Applies each module in order; a failure is rethrown naming the module. `modules` is for tests only. */
