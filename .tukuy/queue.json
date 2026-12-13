@@ -9,7 +9,6 @@
   "in-progress": [
     "zalo-history-probe-window",
     "message-events",
-    "slack-all-workspaces",
     "triage-agent"
   ],
   "done": [
@@ -46,7 +45,8 @@
     "cloud-deployment",
     "llm-provider",
     "khipu-doctor",
-    "presence-context"
+    "presence-context",
+    "slack-all-workspaces"
   ],
   "failed": [
     "setup-sync-stale-path"
