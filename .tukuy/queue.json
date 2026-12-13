@@ -3,13 +3,11 @@
     "facebook-direct"
   ],
   "ready": [
-    "notifier",
     "action-runner"
   ],
   "in-progress": [
     "zalo-history-probe-window",
-    "message-events",
-    "triage-agent"
+    "notifier"
   ],
   "done": [
     "platform-abstraction",
@@ -46,7 +44,9 @@
     "llm-provider",
     "khipu-doctor",
     "presence-context",
-    "slack-all-workspaces"
+    "slack-all-workspaces",
+    "message-events",
+    "triage-agent"
   ],
   "failed": [
     "setup-sync-stale-path"

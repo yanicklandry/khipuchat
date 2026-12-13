@@ -8,12 +8,12 @@ The control session keeps this page current (see `parallel-lanes.md` section 5).
 
 | Item | Lane | State | Waits for |
 |---|---|---|---|
-| message-events | C | PR #15 merged. Follow-up PR #17 (daemon sync time, D1): option (a) in progress | none |
+| message-events | C | done: PRs #15, #23 (failed chat keeps the sync time), #17 (daemon records the sync time) | none |
 | khipu-doctor | E | done: PR #18, `node bin/khipu doctor` | none |
 | slack-all-workspaces | F | done: PR #21; live token check left for the owner (`khipu slack login`, see `docs/SLACK.md`) | none |
 | presence-context | G | done: PR #20, validation GO | none |
-| triage-agent | H | tasks 1 to 6 on `feat/triage-agent`, no PR yet; stopped on the usage limit, resumed | none |
-| notifier | none yet | not started | triage-agent |
+| triage-agent | H | done: PR #22; needs the owner's `khipu.triage.json` to do anything | none |
+| notifier | I | started | none |
 | action-runner | none yet | not started | notifier |
 
 Outside the 7:
@@ -35,6 +35,14 @@ Known gaps found by lanes (to fix in a later PR):
 - slack-all-workspaces: a thread reply posted after its parent was first read is never fetched (requirement 5.2 needs a design change).
 - Until PR #17 merges, the daemon labels every event `backfill` and `khipu doctor` shows an old "last sync" for accounts the daemon syncs every minute.
 - Search: whether to offer raw FTS5 syntax as an explicit option (PR #12).
+
+Open owner questions from merged lanes:
+- [ ] triage-agent (PR #22): messages a `skip` rule drops can still be sent to the model as context for a later message in the same chat. Keep that, or drop them from context too?
+- [ ] message-events (PR #23): a chat that fails on every run keeps its account's sync time from moving (`khipu doctor` warns). A follow-up to quarantine such chats was proposed.
+
+To turn on live triage on this Mac:
+- [ ] Write `khipu.triage.json` from `khipu.triage.example.json` (see `docs/TRIAGE.md`).
+- [ ] Restart the sync agent so it runs the new code: `launchctl kickstart -k gui/$(id -u)/com.khipuchat.sync`.
 
 Gates later lanes will raise (have them ready):
 - [ ] slack-all-workspaces: Slack session tokens (`xoxc` and the `d` cookie) for a live check.
