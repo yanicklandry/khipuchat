@@ -277,6 +277,10 @@ KHIPU_LLM_LOCAL_HOSTS=ollama
 
 By listing a host you assert that it is a private destination under your control: content sent to it is neither gated by `KHIPU_LLM_ALLOW_CLOUD` nor recorded in the call log, and if the name ever resolved to someone else's server, content would leave unlogged. Each listed endpoint is announced on standard error when a client starts.
 
+## Triage
+
+The sync daemon can decide which new messages matter to you now: a rules file says which ones are skipped, which always matter, and which a language model judges with your presence and recent chat context. Each decision is stored with a reason, an urgency and an optional suggested action, for the notifier and the action runner. Triage stays off until you create a rules file; start from [`khipu.triage.example.json`](khipu.triage.example.json) and check it with `khipu triage test --rules`. See [docs/TRIAGE.md](docs/TRIAGE.md) for the rules format, the `khipu triage` commands and the `KHIPU_TRIAGE_*` settings.
+
 ## CLI tools
 
 Run any MCP tool from the terminal with `npm run cli <tool> [args]`.
