@@ -5,7 +5,7 @@ import { join } from 'path'
 import type { TelegramClient } from 'telegram'
 import { config, saveSessionString } from '../src/config'
 import { runAuthWizard, runBackfill, runSync, startListener, syncIncrementalImpl, type PromptFn } from '../src/platforms/telegram/sync'
-import { initDb, upsertChat, getChats, getMessages, getPlatformLastSyncedAt, setPlatformLastSyncedAt } from '../src/db'
+import { initDb, upsertChat, insertMessage, getChats, getMessages, getPlatformLastSyncedAt, setPlatformLastSyncedAt } from '../src/db'
 
 // Mock image-sync module to track processImageMessages calls
 vi.mock('../src/platforms/telegram/image-sync', () => ({
@@ -18,6 +18,7 @@ vi.mock('../src/ocr', () => ({
 }))
 
 import { processImageMessages } from '../src/platforms/telegram/image-sync'
+import { ChatSyncFailedError } from '../src/platforms/chat-sync-failures'
 
 const T = 1700000000
 
@@ -596,5 +597,66 @@ describe('syncIncrementalImpl', () => {
     const [, , imgs] = vi.mocked(processImageMessages).mock.calls[0]
     expect(imgs).toHaveLength(1)
     expect(imgs[0].id).toBe(20)
+  })
+
+  it('syncs the other dialogs, then rejects naming the dialog whose fetch failed (sync time kept)', async () => {
+    const since = new Date(T * 1000)
+    const client = makeMockClient()
+    client.getDialogs.mockResolvedValue([
+      { entity: makeUserEntity(1, 'Broken'), date: T + 1 },
+      { entity: makeUserEntity(2, 'Fine'), date: T + 1 },
+    ])
+    client.getMessages.mockImplementation(async (entity: { id: { toString(): string } }) => {
+      if (entity.id.toString() === '1') throw new Error('FLOOD_WAIT')
+      return [makeMsg(30, 'hello', T + 2, 2)]
+    })
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    const sleep = vi.fn().mockResolvedValue(undefined)
+
+    const run = syncIncrementalImpl(client as unknown as TelegramClient, since, sleep, 20)
+    await expect(run).rejects.toBeInstanceOf(ChatSyncFailedError)
+    await expect(run).rejects.toMatchObject({ platform: 'telegram', failedChats: ['Broken (1)'] })
+
+    const fine = getChats().find(c => c.name === 'Fine')!
+    expect(getMessages(fine.id as unknown as number, 10).map(m => m.external_id)).toEqual(['30'])
+  })
+
+  it('retries a returning dialog whose second page failed from the same point, missing nothing', async () => {
+    const since = new Date(T * 1000)
+    const chatId = upsertChat({ external_id: '1', account: 'default', name: 'Gina', type: 'user', username: null, platform: 'telegram' })
+    insertMessage({ external_id: '10', chat_id: chatId, sender_id: '999', sender_name: null, text: 'old', type: 'text', timestamp: T - 5, is_sender: 0, reply_to_external_id: null, platform: 'telegram' })
+    const page1 = [makeMsg(11, 'a', T + 1), makeMsg(12, 'b', T + 2)]
+    const page2 = [makeMsg(13, 'c', T + 3)]
+    let failPage2 = true
+    const client = makeMockClient()
+    client.getDialogs.mockResolvedValue([{ entity: makeUserEntity(1, 'Gina'), date: T + 3 }])
+    client.getMessages.mockImplementation(async (_e: unknown, opts: { offsetId: number }) => {
+      if (opts.offsetId === 10) return page1
+      if (opts.offsetId === 12) {
+        if (failPage2) throw new Error('timeout')
+        return page2
+      }
+      return []
+    })
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    const sleep = vi.fn().mockResolvedValue(undefined)
+
+    await expect(syncIncrementalImpl(client as unknown as TelegramClient, since, sleep, 2)).rejects.toMatchObject({ failedChats: ['Gina (1)'] })
+    failPage2 = false
+    await expect(syncIncrementalImpl(client as unknown as TelegramClient, since, sleep, 2)).resolves.toBeUndefined()
+    expect(getMessages(chatId, 10).map(m => m.external_id).sort()).toEqual(['10', '11', '12', '13'])
+  })
+
+  it('resolves when a dialog fails only after its messages were stored', async () => {
+    const since = new Date(T * 1000)
+    const client = makeMockClient()
+    client.getDialogs.mockResolvedValue([{ entity: makeUserEntity(1, 'Eve'), date: T + 1 }])
+    client.getMessages.mockResolvedValue([makeMsg(40, 'kept', T + 2)])
+    vi.mocked(processImageMessages).mockRejectedValueOnce(new Error('image download failed'))
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    const sleep = vi.fn().mockResolvedValue(undefined)
+
+    await expect(syncIncrementalImpl(client as unknown as TelegramClient, since, sleep, 20)).resolves.toBeUndefined()
+    expect(getMessages(1, 10).map(m => m.external_id)).toEqual(['40'])
   })
 })

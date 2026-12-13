@@ -249,6 +249,16 @@ export function renameChat(chatId: number, name: string): void {
 }
 
 /**
+ * Inserts every message or none: one transaction around `insertMessage` (each call
+ * becomes a savepoint). For a chat's first fetch, so a failure leaves the chat without
+ * messages and the next run fetches its first-time history again, rather than
+ * treating a partly stored chat as already synced.
+ */
+export function insertMessagesAtomically(msgs: readonly Message[]): void {
+  db().transaction(() => { for (const msg of msgs) insertMessage(msg) })()
+}
+
+/**
  * Stores a message (same data and conflict rules as always) and reports whether it
  * was inserted, updated, or unchanged. A new message gets exactly one durable event,
  * written in the same transaction (message-events spec).

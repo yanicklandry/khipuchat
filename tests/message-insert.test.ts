@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import Database from 'better-sqlite3-multiple-ciphers'
-import { initDb, insertMessage, getMessageById, getDb, type Message } from '../src/db'
+import { initDb, insertMessage, insertMessagesAtomically, getMessages, getMessageById, getDb, type Message } from '../src/db'
 import { runIngest } from '../src/ingest-context'
 import { chat, msg, store, T } from './helpers/message-events'
 
@@ -116,5 +116,24 @@ describe('getMessageById', () => {
     const result = store(chat(), 'm1', { text: 'hello' })
     expect(getMessageById(result.messageId)).toMatchObject({ id: result.messageId, external_id: 'm1', text: 'hello' })
     expect(getMessageById(424242)).toBeNull()
+  })
+})
+
+describe('insertMessagesAtomically', () => {
+  beforeEach(() => { initDb(':memory:') })
+
+  it('stores every message, each with its event', () => {
+    const c = chat()
+    insertMessagesAtomically([msg(c, 'a'), msg(c, 'b')])
+    expect(getMessages(c, 10).map((m) => m.external_id).sort()).toEqual(['a', 'b'])
+    expect((getDb().prepare('SELECT COUNT(*) AS n FROM message_events').get() as { n: number }).n).toBe(2)
+  })
+
+  it('stores nothing, events included, when one message fails', () => {
+    const c = chat()
+    const bad = msg(c, 'b', { timestamp: null as unknown as number })
+    expect(() => insertMessagesAtomically([msg(c, 'a'), bad])).toThrow()
+    expect(getMessages(c, 10)).toHaveLength(0)
+    expect((getDb().prepare('SELECT COUNT(*) AS n FROM message_events').get() as { n: number }).n).toBe(0)
   })
 })

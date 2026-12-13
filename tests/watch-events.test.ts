@@ -94,11 +94,43 @@ describe('runAdapterCycle', () => {
     expect(origins()).toHaveLength(2)
   })
 
-  it('does not write the account sync time while decision D1 waits for the owner', async () => {
-    await runAdapterCycle(fakeAdapter({ inserts: 1 }), db)
+  it('records the cycle start time when the adapter call resolves, so the next cycle is incremental and live', async () => {
+    const clock = vi.fn().mockReturnValueOnce(5_000).mockReturnValueOnce(6_000)
+    const seen: number[] = []
+    const adapter = fakeAdapter({ inserts: 1, onIncremental: (since) => { seen.push(since.getTime()) } })
+    await runAdapterCycle(adapter, db, { nowSeconds: clock })
+    expect(getPlatformLastSyncedAt('discord', 'a')).toBe(5_000)
+    await runAdapterCycle(adapter, db, { nowSeconds: clock })
+    expect(seen).toEqual([5_000_000])
+    expect(origins()).toEqual(['backfill', 'live'])
+    expect(getPlatformLastSyncedAt('discord', 'a')).toBe(6_000)
+  })
+
+  it('leaves the sync time unchanged when the adapter call rejects, so the next cycle repeats the full path', async () => {
+    let backfills = 0
+    const failing = fakeAdapter({ fail: new Error('auth'), onBackfill: () => { backfills++ } })
+    await expect(runAdapterCycle(failing, db, { nowSeconds: () => 7_000 })).rejects.toThrow('auth')
     expect(getPlatformLastSyncedAt('discord', 'a')).toBeNull()
-    await runAdapterCycle(fakeAdapter({ inserts: 1 }), db)
-    expect(origins()).toEqual(['backfill', 'backfill'])
+    await expect(runAdapterCycle(failing, db, { nowSeconds: () => 8_000 })).rejects.toThrow('auth')
+    expect(backfills).toBe(2)
+    expect(getPlatformLastSyncedAt('discord', 'a')).toBeNull()
+  })
+
+  it('advances the sync time when the adapter logs a problem but resolves (Slack auth-failed cycle)', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const adapter: PlatformAdapter = {
+      platform: 'slack', account: 'ws', startListener: () => undefined,
+      runBackfill: async () => { console.error('[slack/ws] auth failed') },
+    }
+    await runAdapterCycle(adapter, db, { nowSeconds: () => 9_000 })
+    expect(errSpy).toHaveBeenCalled()
+    expect(getPlatformLastSyncedAt('slack', 'ws')).toBe(9_000)
+  })
+  it('still signals the recorded events when the sync time write fails', async () => {
+    getDb().exec('DROP TABLE sync_state')
+    getDb().exec('CREATE TABLE sync_state (platform TEXT NOT NULL, account TEXT NOT NULL, last_synced_at INTEGER NOT NULL, CHECK (last_synced_at < 0))')
+    await expect(runAdapterCycle(fakeAdapter({ inserts: 1 }), db)).rejects.toThrow(/CHECK/)
+    expect(signals).toHaveLength(1)
   })
 })
 
