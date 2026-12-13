@@ -80,6 +80,10 @@ describe('direct messages and mentions (Req 3.7, 3.8)', () => {
     expect(isDirectToMe(input('hi', { chat: { type: 'group' } }))).toBe(false)
     expect(hits({ dm_to_me: true }, input('hi', { chat: { type: 'user' } }))).toBe(true)
     expect(hits({ dm_to_me: false }, input('hi', { chat: { type: 'user' } }))).toBe(false)
+    // Slack, iMessage, WhatsApp, Signal, Discord, Facebook and Zalo store one-to-one chats as 'private'
+    expect(isDirectToMe(input('hi', { chat: { type: 'private' } }))).toBe(true)
+    expect(hits({ dm_to_me: true }, input('hi', { chat: { type: 'private' } }))).toBe(true)
+    expect(isDirectToMe(input('hi', { chat: { type: 'channel' } }))).toBe(false)
   })
 
   it('detects mentions by @name and by platform id', () => {

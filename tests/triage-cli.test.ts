@@ -62,6 +62,13 @@ describe('lintRules (Req 12.2)', () => {
     expect(lintRules(set, snap, watching(['general']))[0]).toContain(`chat '08-expedition' is not in Slack watch list for account 'work'`)
   })
 
+  it('warns for a rule with no platform filter whose account filter names a Slack account', () => {
+    const accountOnly = ruleSet({ rules: [{ id: 'acct', match: { account: 'work', chat: '#08-expedition' }, policy: 'llm' }] })
+    expect(lintRules(accountOnly, snapshotCatalog(EMPTY_ACTION_CATALOG), watching(['general']))[0]).toContain(`rule 'acct': chat '08-expedition' is not in Slack watch list`)
+    const anywhere = ruleSet({ rules: [{ id: 'any', match: { chat: '#08-expedition' }, policy: 'llm' }] })
+    expect(lintRules(anywhere, snapshotCatalog(EMPTY_ACTION_CATALOG), watching(['general']))).toEqual([])
+  })
+
   it('returns no Slack warnings when Slack is not configured', () => {
     const lookup = createSlackWatchLookup({}, () => { throw new Error('no accounts file') })
     expect(lookup.watchedFor(null)).toEqual([])

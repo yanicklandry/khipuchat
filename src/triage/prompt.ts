@@ -70,7 +70,9 @@ function messageBlock(ctx: TriageContext): string {
 
 /** Untrusted text cannot close the untrusted block early. */
 export function neutralizeMarkers(text: string): string {
-  return text.replace(/<<<\s*(BEGIN|END)\s+UNTRUSTED\s*>>>/gi, '[marker removed]')
+  // NFKC folds look-alikes (fullwidth brackets and letters); invisible format characters
+  // (zero-width space, joiners, direction marks) are dropped so they cannot split a marker.
+  return text.normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/<\s*<\s*<\s*(BEGIN|END)\s*UNTRUSTED\s*>\s*>\s*>/gi, '[marker removed]')
 }
 
 /** [system, user]. */

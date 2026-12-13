@@ -9,6 +9,7 @@ export interface RulesSourceDeps {
   /** null when missing */
   readonly statMtimeMs?: (path: string) => number | null
   readonly log?: (line: string) => void
+  readonly nowMs?: () => number
 }
 
 export type RulesLoad =
@@ -16,7 +17,11 @@ export type RulesLoad =
   | { readonly ok: false; readonly missing: boolean; readonly problems: readonly RulesProblem[] }
 
 export interface RulesSource {
-  /** Re-stats on each call and re-parses on an mtime change; keeps the last valid set. */
+  /**
+   * Re-stats on each call and re-parses on an mtime change; keeps the last valid set. While the
+   * file's mtime is within RACY_WINDOW_MS of when it was last read, it is re-read on each call,
+   * so a second save inside the same timestamp tick (1 s file systems) is not missed.
+   */
   current(): TriageRuleSet
 }
 
@@ -28,6 +33,9 @@ const defaultStat = (p: string): number | null => {
     return null // missing or unreadable: reported as missing
   }
 }
+
+/** A file modified this recently before it was read may change again without a new mtime. */
+export const RACY_WINDOW_MS = 2000
 
 export function fingerprintOf(text: string): string {
   return crypto.createHash('sha256').update(text, 'utf8').digest('hex').slice(0, 12)
@@ -53,13 +61,28 @@ export function loadRulesFile(path: string, deps: RulesSourceDeps = {}): RulesLo
 export function createRulesSource(path: string, initial: TriageRuleSet, deps: RulesSourceDeps = {}): RulesSource {
   const stat = deps.statMtimeMs ?? defaultStat
   const log = deps.log ?? ((line: string) => { console.log(line) })
+  const now = deps.nowMs ?? Date.now
   let current = initial
   let seenMtime: number | null = stat(path)
+  // The initial set was loaded just before this stat: treat it as racy too.
+  let readAt = now()
+  const racy = (): boolean => seenMtime !== null && readAt - seenMtime < RACY_WINDOW_MS
   return {
     current(): TriageRuleSet {
       const mtime = stat(path)
-      if (mtime === seenMtime) return current
+      if (mtime === seenMtime && !racy()) return current
+      const changed = mtime !== seenMtime
       seenMtime = mtime
+      readAt = now()
+      if (!changed) {
+        // Same mtime inside the racy window: switch only to valid, different content, quietly otherwise.
+        const again = loadRulesFile(path, deps)
+        if (again.ok && again.ruleSet.fingerprint !== current.fingerprint) {
+          log(`[triage] rules reloaded version ${again.ruleSet.fingerprint}`)
+          current = again.ruleSet
+        }
+        return current
+      }
       const load = mtime === null
         ? { ok: false as const, missing: true, problems: [{ path: '(file)', message: `not found: ${path}` }] }
         : loadRulesFile(path, deps)

@@ -19,6 +19,8 @@ export interface EventBusPort {
   readEvents(name: string, options: { readonly limit: number }): EventBatch
   ack(name: string, eventId: number): number
   waitForEvents(options: WaitForEventsOptions): Promise<WaitResult>
+  /** used by the runtime when triage is off, so a stale cursor never holds back event retention */
+  removeConsumer?(name: string): boolean
 }
 
 export interface TriageConsumerDeps {
@@ -64,6 +66,8 @@ export function createTriageConsumer(deps: TriageConsumerDeps): TriageConsumer {
   const { bus } = deps
   const stopper = new AbortController()
   const attempts = new Map<number, number>()
+  /** evaluated drafts whose recording failed, by event id */
+  const unrecorded = new Map<number, DecisionDraft>()
   let stopping = false
   let abandoned = false
   let tail: Promise<unknown> = Promise.resolve()
@@ -105,9 +109,12 @@ export function createTriageConsumer(deps: TriageConsumerDeps): TriageConsumer {
         continue
       }
       try {
-        const draft = await deps.evaluate({ kind: 'event', event_id: ev.id, message_id: ev.message_id, replay_of: null })
+        // A draft whose recording failed is retried as is: the model is not asked twice.
+        const draft = unrecorded.get(ev.id) ?? await deps.evaluate({ kind: 'event', event_id: ev.id, message_id: ev.message_id, replay_of: null })
         if (abandoned) return { status: 'stopped', recorded } // finished after the grace: not recorded, not acked
+        unrecorded.set(ev.id, draft)
         recorded += record(draft)
+        unrecorded.delete(ev.id)
         attempts.delete(ev.id)
       } catch (err) {
         const n = (attempts.get(ev.id) ?? 0) + 1
@@ -115,6 +122,7 @@ export function createTriageConsumer(deps: TriageConsumerDeps): TriageConsumer {
         deps.log(`[triage] event ${ev.id} evaluation failed (attempt ${n} of ${MAX_ATTEMPTS}): ${describe(err)}`)
         if (n < MAX_ATTEMPTS) return { status: 'retry', recorded }
         attempts.delete(ev.id)
+        unrecorded.delete(ev.id)
         if (abandoned) return { status: 'stopped', recorded }
         recorded += giveUp(ev.id, ev.message_id)
       }

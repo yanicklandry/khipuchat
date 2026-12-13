@@ -159,3 +159,27 @@ describe('previewRules (Req 12.3, 12.6)', () => {
     expect(previewRules(old, d, { skipAgeCheck: true }).asks_model).toBe(true)
   })
 })
+
+describe('evaluateMessage: context never leaks local-only rows to a cloud-routed call (Req 7.2)', () => {
+  const rules = ruleSet({ rules: [
+    { id: 'secret', match: { keywords: 'secret' }, policy: 'llm', llm: 'local-only' },
+    { id: 'all', policy: 'llm' },
+  ] })
+
+  it('drops context rows a local-only rule matches when the call may reach the cloud', async () => {
+    storePlain(expedition, { text: 'the secret plan', timestamp: NOW_S - 300 })
+    storePlain(expedition, { text: 'plain earlier', timestamp: NOW_S - 200 })
+    const judge = fakeJudge(judgeOk())
+    await evaluateMessage(event(storePlain(expedition, { text: 'what now?' })), deps({ rules, judge }))
+    expect(judge.calls[0].routing).toBe('any')
+    expect(judge.calls[0].ctx.recent.map((m) => m.text)).toEqual(['plain earlier'])
+  })
+
+  it('keeps them for a local-only call', async () => {
+    storePlain(expedition, { text: 'the secret plan', timestamp: NOW_S - 300 })
+    const judge = fakeJudge(judgeOk())
+    await evaluateMessage(event(storePlain(expedition, { text: 'another secret' })), deps({ rules, judge }))
+    expect(judge.calls[0].routing).toBe('local-only')
+    expect(judge.calls[0].ctx.recent.map((m) => m.text)).toEqual(['the secret plan'])
+  })
+})

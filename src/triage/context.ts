@@ -78,13 +78,20 @@ export interface BuildContextInput {
 
 export function buildContext(
   input: BuildContextInput,
-  deps: { readonly database: Database.Database; readonly contextMessages: number },
+  deps: {
+    readonly database: Database.Database
+    readonly contextMessages: number
+    /** context rows to leave out, for example those a local-only rule keeps off a cloud model */
+    readonly keep?: (row: MessageRow) => boolean
+  },
 ): TriageContext {
   const { message, chat, match } = input
   const zone = input.presence?.local_time.timezone ?? serverTimeZone()
   const base = toContextMessage(message, LIMITS.message, zone)
-  const parent = getParentMessage(deps.database, message)
-  const recent = getRecentMessages(deps.database, chat.id, { timestamp: message.timestamp, id: message.id }, deps.contextMessages)
+  const keep = deps.keep ?? (() => true)
+  const found = getParentMessage(deps.database, message)
+  const parent = found !== null && keep(found) ? found : null
+  const recent = getRecentMessages(deps.database, chat.id, { timestamp: message.timestamp, id: message.id }, deps.contextMessages).filter(keep)
   const rule = match.rule
   return {
     message: {

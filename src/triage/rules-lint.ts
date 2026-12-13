@@ -41,7 +41,9 @@ export function createSlackWatchLookup(
 
 function slackChatNames(rule: TriageRule): string[] {
   const platforms = rule.match.platform
-  if (platforms === null || !platforms.includes('slack') || rule.match.chat === null) return []
+  if (rule.match.chat === null) return []
+  // No platform filter: only when an account filter narrows the lookup to named Slack accounts.
+  if (platforms === null ? rule.match.account === null : !platforms.includes('slack')) return []
   return rule.match.chat.flatMap((c) => (c.kind === 'name_or_external' ? [c.value] : []))
 }
 

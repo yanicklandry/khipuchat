@@ -26,7 +26,8 @@ export function searchableText(input: MatchInput): string {
 
 /** A one-to-one chat, not sent by the user (3.7). */
 export function isDirectToMe(input: MatchInput): boolean {
-  return input.chat.type === 'user' && input.message.is_sender === 0
+  // One-to-one chats are 'user' on Telegram and email, 'private' on the other platforms.
+  return (input.chat.type === 'user' || input.chat.type === 'private') && input.message.is_sender === 0
 }
 
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')

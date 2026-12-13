@@ -96,7 +96,11 @@ export async function evaluateMessage(input: EvaluateInput, deps: PipelineDeps):
     const action = ruleAction(match, message, snap, notes)
     return ruleDraft(base(), match, message, presence, action, notes)
   }
-  const ctx = buildContext({ message, chat, match, presence, actions: snap.actions }, { database: deps.database, contextMessages: deps.config.contextMessages })
+  // A call that may reach a cloud model never carries context rows that a local-only rule keeps local (Req 7.2).
+  const keep = match.routing === 'local-only'
+    ? undefined
+    : (row: MessageRow): boolean => matchMessage(rules, matchInput(row, chat)).routing !== 'local-only'
+  const ctx = buildContext({ message, chat, match, presence, actions: snap.actions }, { database: deps.database, contextMessages: deps.config.contextMessages, keep })
   const outcome = await deps.judge.judge(ctx, match.routing, deps.nowMs())
   if (outcome.ok) {
     const normalized = normalizeAnswer(outcome.answer, snap.actions, presence)

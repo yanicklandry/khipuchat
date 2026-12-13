@@ -99,7 +99,7 @@ ignore case):
 | `sender` | Sender name or platform id |
 | `keywords` | Any of the words appears in the text (or image OCR text) |
 | `regex`, `regex_flags` | A regular expression on the text; flags among `imsu` (default `i`); named groups feed `${name}` |
-| `dm_to_me` | `true`: a message from someone else in a one-to-one chat (`chat_type` `user`) |
+| `dm_to_me` | `true`: a message from someone else in a one-to-one chat (`chat_type` `user` or `private`) |
 | `mention` | `true`: the text mentions one of your `identity` names (`@name`) or ids |
 
 Slack channels outside a workspace's `watch` list are read every 5 to 60 minutes instead of

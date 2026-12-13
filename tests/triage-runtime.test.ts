@@ -8,7 +8,7 @@ import type { CallLogEntry, CallLogSink } from '../src/llm-call-log'
 import { TRIAGE_CONSUMER } from '../src/triage/consumer'
 import { insertDecision, listDecisions } from '../src/triage/decision-store'
 import { registerVerdictConsumer } from '../src/triage/outbox'
-import { startTriage, type TriageHandle } from '../src/triage/runtime'
+import { loggingCatalog, startTriage, type TriageHandle } from '../src/triage/runtime'
 import type { ChatRequest, ChatResponse } from 'ollama'
 import type { OllamaChatPort } from '../src/llm-ollama'
 import type { DaemonServiceContext, ServiceHandle } from '../src/daemon-services'
@@ -222,5 +222,26 @@ describe('triage-agent daemon service (Req 1.1, 1.10, 1.11)', () => {
     const h = startService(ctx('watch')) as ServiceHandle
     h.stop()
     expect(() => { h.stop() }).not.toThrow()
+  })
+})
+
+describe('review fixes: retention cursor and catalog logging (Req 8.6, 13.1)', () => {
+  it('releases a stale triage cursor when triage is off, so event retention is not held back', () => {
+    bus.registerConsumer(TRIAGE_CONSUMER)
+    expect(start({ KHIPU_TRIAGE: '0' })).toBeNull()
+    expect(bus.getConsumerStatus()).toEqual([])
+    expect(logs).toContain('[triage] released its event cursor; triage starts from new events when enabled again')
+  })
+
+  it('logs a catalog read failure and dropped descriptors once each', () => {
+    const lines: string[] = []
+    const failing = loggingCatalog({ listActions: () => { throw new Error('registry offline') } }, (l) => { lines.push(l) })
+    expect(() => failing.listActions()).toThrow('registry offline')
+    expect(() => failing.listActions()).toThrow('registry offline')
+    expect(lines).toEqual(['[triage] action catalog could not be read: registry offline'])
+    const bad = loggingCatalog({ listActions: () => [{ id: 'Bad Id', description: 'x', params_schema: { type: 'object' } }] }, (l) => { lines.push(l) })
+    bad.listActions()
+    bad.listActions()
+    expect(lines).toHaveLength(2)
   })
 })

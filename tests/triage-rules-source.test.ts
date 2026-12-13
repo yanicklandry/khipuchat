@@ -73,3 +73,24 @@ describe('createRulesSource (Req 2.5, 2.6)', () => {
     expect(s.logs.some((l) => l.includes('rules reload failed'))).toBe(true)
   })
 })
+
+describe('createRulesSource racy timestamps (Req 2.5)', () => {
+  it('picks up a second save that kept the same mtime while the file was recent', () => {
+    let text = valid('a')
+    let clock = 10_000
+    const logs: string[] = []
+    const deps: RulesSourceDeps = {
+      readFile: () => text, statMtimeMs: () => 9_500, log: (l) => { logs.push(l) }, nowMs: () => clock,
+    }
+    const first = loadRulesFile('/r.json', deps)
+    if (!first.ok) throw new Error('expected valid')
+    const source = createRulesSource('/r.json', first.ruleSet, deps)
+    text = valid('b') // same one-second mtime tick
+    expect(source.current().rules[0]?.id).toBe('b')
+    expect(logs).toEqual([`[triage] rules reloaded version ${fingerprintOf(valid('b'))}`])
+    clock = 20_000
+    expect(source.current().rules[0]?.id).toBe('b') // settled: re-read once, then stable
+    text = valid('c')
+    expect(source.current().rules[0]?.id).toBe('b') // old mtime, out of the racy window: not re-read
+  })
+})

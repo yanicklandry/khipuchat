@@ -3,10 +3,10 @@
 import { getDb } from '../db'
 import * as eventBus from '../event-bus'
 import type { LlmFactoryDeps } from '../llm-factory'
-import { defaultActionCatalog, type ActionCatalog } from './action-catalog'
+import { defaultActionCatalog, snapshotCatalog, type ActionCatalog, type ActionDescriptor } from './action-catalog'
 import { getChatInfo } from './archive-reads'
 import { resolveTriageConfig } from './config'
-import { createTriageConsumer, type EventBusPort } from './consumer'
+import { TRIAGE_CONSUMER, createTriageConsumer, type EventBusPort } from './consumer'
 import { createPresenceProvider } from './context'
 import { pruneDecisions } from './decision-store'
 import { createJudgeClients, createLlmJudge } from './judge'
@@ -48,25 +48,55 @@ export function formatDecisionLogLine(draft: DecisionDraft, decisionId: number, 
     + ` rule=${draft.rule_id ?? 'default'} model=${draft.llm?.model ?? 'none'} ${Math.round(draft.latency_ms)} ms decision=${decisionId}`
 }
 
+/**
+ * Logs catalog problems once each (Req 8.6): a read failure or a dropped descriptor would
+ * otherwise only show up as decision notes.
+ */
+export function loggingCatalog(inner: ActionCatalog, log: (line: string) => void): ActionCatalog {
+  const seen = new Set<string>()
+  const once = (problem: string): void => {
+    if (seen.has(problem)) return
+    seen.add(problem)
+    log(`[triage] ${problem}`)
+  }
+  return {
+    listActions(): readonly ActionDescriptor[] {
+      let list: readonly ActionDescriptor[]
+      try {
+        list = inner.listActions()
+      } catch (err) {
+        once(`action catalog could not be read: ${err instanceof Error ? err.message : String(err)}`)
+        throw err
+      }
+      for (const problem of snapshotCatalog({ listActions: () => list }).problems) once(problem)
+      return list
+    },
+  }
+}
+
 export function startTriage(options: StartTriageOptions = {}): TriageHandle | null {
   const env = options.env ?? process.env
   const log = options.log ?? ((line: string) => { console.log(line) })
   const nowMs = options.nowMs ?? Date.now
+  const bus = options.bus ?? eventBus
   const { config, warnings } = resolveTriageConfig(env)
   for (const w of warnings) log(w)
-  if (config.disabled) {
-    log('[triage] disabled (KHIPU_TRIAGE=0)')
+  /** Off: drop the triage cursor so event retention is not held back (Req 13.1). */
+  const disabled = (why: string): null => {
+    log(`[triage] disabled (${why})`)
+    try {
+      if (bus.removeConsumer?.(TRIAGE_CONSUMER) === true) log('[triage] released its event cursor; triage starts from new events when enabled again')
+    } catch (err) {
+      log(`[triage] could not release its event cursor: ${err instanceof Error ? err.message : String(err)}`)
+    }
     return null
   }
+  if (config.disabled) return disabled('KHIPU_TRIAGE=0')
   const load = loadRulesFile(config.rulesPath)
-  if (!load.ok && load.missing) {
-    log(`[triage] disabled (no rules file at ${config.rulesPath})`)
-    return null
-  }
+  if (!load.ok && load.missing) return disabled(`no rules file at ${config.rulesPath}`)
   if (!load.ok) {
     for (const p of load.problems) log(`[triage] rules problem ${formatProblem(p)}`)
-    log('[triage] disabled (invalid rules file)')
-    return null
+    return disabled('invalid rules file')
   }
   const database = getDb()
   const rules = createRulesSource(config.rulesPath, load.ruleSet, { log })
@@ -75,14 +105,14 @@ export function startTriage(options: StartTriageOptions = {}): TriageHandle | nu
   const deps: PipelineDeps = {
     database,
     rules: () => rules.current(),
-    catalog: options.actionCatalog ?? defaultActionCatalog(),
+    catalog: loggingCatalog(options.actionCatalog ?? defaultActionCatalog(), log),
     judge: createLlmJudge(clients, createLlmBudget(config.maxLlmPerHour)),
     presence: createPresenceProvider(database, env),
     config,
     nowMs,
   }
   const consumer = createTriageConsumer({
-    bus: options.bus ?? eventBus,
+    bus,
     database,
     evaluate: (input) => evaluateMessage(input, deps),
     onDecision: (draft, id) => { log(formatDecisionLogLine(draft, id, chatOfMessage(draft.message_id))) },

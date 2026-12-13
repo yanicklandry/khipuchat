@@ -153,3 +153,34 @@ describe('triage consumer (Req 1.1 to 1.11, 8.7)', () => {
     expect(position()).toBe(a.eventId)
   })
 })
+
+describe('triage consumer: recording failure (review fix)', () => {
+  it('retries recording the same draft without evaluating (and asking the model) again', async () => {
+    bus.registerConsumer(TRIAGE_CONSUMER)
+    const a = await storeMessage(chatId, 'live')
+    let failNextInsert = true
+    const real = getDb()
+    const flaky = new Proxy(real, {
+      get(target, prop) {
+        if (prop === 'prepare') {
+          return (sql: string) => {
+            if (failNextInsert && /INSERT INTO triage_decisions/.test(sql)) {
+              failNextInsert = false
+              throw new Error('database is locked')
+            }
+            return target.prepare(sql)
+          }
+        }
+        const value = Reflect.get(target, prop) as unknown
+        return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value
+      },
+    })
+    const { consumer, evaluated, logs } = make({ database: flaky, pollMs: 1_000 })
+    await consumer.drain()
+    expect(logs.join('\n')).toContain('database is locked')
+    expect(evaluated).toEqual([a.eventId])
+    expect(listDecisions(real, { limit: 5 }).map((d) => d.event_id)).toEqual([a.eventId])
+  })
+
+
+})
