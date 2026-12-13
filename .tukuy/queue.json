@@ -3,16 +3,13 @@
     "facebook-direct"
   ],
   "ready": [
-    "khipu-doctor",
-    "message-events",
-    "slack-all-workspaces",
-    "presence-context",
-    "triage-agent",
     "notifier",
     "action-runner"
   ],
   "in-progress": [
-    "zalo-history-probe-window"
+    "zalo-history-probe-window",
+    "message-events",
+    "triage-agent"
   ],
   "done": [
     "platform-abstraction",
@@ -46,7 +43,10 @@
     "zalo-uid-chat-names",
     "remote-mcp-followups",
     "cloud-deployment",
-    "llm-provider"
+    "llm-provider",
+    "khipu-doctor",
+    "presence-context",
+    "slack-all-workspaces"
   ],
   "failed": [
     "setup-sync-stale-path"

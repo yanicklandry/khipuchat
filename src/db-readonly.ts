@@ -7,8 +7,17 @@ export interface ArchiveFreshnessReader {
   recordedSyncAt(platform: Platform, account: string): number | null
   /** MAX(messages.timestamp) over chats with exactly (platform, account), in Unix seconds, or null. */
   newestMessageAt(platform: Platform, account: string): number | null
+  /** account_health status and reason, or null without a record (or on an archive older than that table). */
+  accountHealth?(platform: Platform, account: string): HealthLabel | null
   close(): void
 }
+
+export interface HealthLabel {
+  readonly status: string
+  readonly reason: string | null
+}
+
+const HEALTH_SQL = 'SELECT status, reason FROM account_health WHERE platform = ? AND account = ?'
 
 export type ArchiveReadFailure =
   | 'unreadable_file'        // stat error other than ENOENT, or SQLITE_CANTOPEN / SQLITE_PERM
@@ -87,9 +96,24 @@ export function openArchiveReadOnly(dbPath: string, dbKey: string | undefined): 
     // Preparing reads the schema, so key, format and schema failures surface here.
     const recorded = connection.prepare(RECORDED_SQL).pluck()
     const newest = connection.prepare(NEWEST_SQL).pluck()
+    let health: Database.Statement | null = null
+    try {
+      health = connection.prepare(HEALTH_SQL)
+    } catch {
+      // Archive written before account_health existed: no health to show.
+    }
     return {
       recordedSyncAt: (platform, account) => lookup(recorded, platform, account),
       newestMessageAt: (platform, account) => lookup(newest, platform, account),
+      accountHealth: (platform, account) => {
+        if (health === null) return null
+        try {
+          const row = health.get(platform, account) as HealthLabel | undefined
+          return row ?? null
+        } catch {
+          throw new ArchiveReadError('query_failed')
+        }
+      },
       close: () => { connection.close() },
     }
   } catch (err) {

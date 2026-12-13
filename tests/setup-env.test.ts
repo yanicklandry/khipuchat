@@ -27,6 +27,7 @@ const ALL_KEYS = [
   'TELEGRAM_PHONE_NUMBER',
   'DISCORD_TOKEN',
   'SLACK_USER_TOKEN',
+  'SLACK_COOKIE',
   'EMAIL_IMAP_HOST',
   'EMAIL_IMAP_USER',
   'EMAIL_IMAP_PASS',
@@ -37,7 +38,7 @@ const ALL_KEYS = [
   'MCP_SECRET',
 ]
 
-const OPTIONAL_KEYS = ['DB_KEY', 'WEB_USER', 'WEB_PASS', 'MCP_SECRET']
+const OPTIONAL_KEYS = ['SLACK_COOKIE', 'DB_KEY', 'WEB_USER', 'WEB_PASS', 'MCP_SECRET']
 
 const DOCS_PATH = path.join(PROJECT_ROOT, 'docs', 'TOKENS.md')
 const ENV_EXAMPLE_PATH = path.join(PROJECT_ROOT, '.env.example')
@@ -166,7 +167,7 @@ describe('setup-env.sh integration (bash engine over fixtures)', () => {
     fs.writeFileSync(envFile, 'TELEGRAM_API_ID=already-set-123\n')
 
     // Only TELEGRAM_API_ID is pre-populated, so an answer is needed for
-    // every other key in var_table order (13 - 1 = 12 answers).
+    // every other key in var_table order (14 - 1 = 13 answers).
     const answers = ALL_KEYS.filter((k) => k !== 'TELEGRAM_API_ID').map(
       (k) => `answer-for-${k}`
     )
@@ -213,8 +214,9 @@ describe('setup-env.sh integration (bash engine over fixtures)', () => {
     ].join('\n')
     fs.writeFileSync(envFile, original)
 
-    // Only DISCORD_TOKEN and the 4 optional security vars remain unconfigured.
-    const answers = ['filled-discord-token', '', '', '', '']
+    // Only DISCORD_TOKEN, the optional SLACK_COOKIE and the 4 optional
+    // security vars remain unconfigured.
+    const answers = ['filled-discord-token', '', '', '', '', '']
     const { status } = runInteractive(envFile, answers)
     expect(status).toBe(0)
 
@@ -229,8 +231,8 @@ describe('setup-env.sh integration (bash engine over fixtures)', () => {
   it('skip leaves file unchanged: bare-Enter for an optional var leaves it absent and summary lists it as skipped (R4.1, R4.2, R5.4, R5.5)', () => {
     const dir = makeTmpDir()
     const envFile = path.join(dir, '.env')
-    // Pre-populate everything except the optional security vars, so the
-    // only prompts are the 4 optional ones.
+    // Pre-populate everything except the optional vars, so the only
+    // prompts are the 5 optional ones.
     const populated = [
       'TELEGRAM_API_ID=1',
       'TELEGRAM_API_HASH=1',
@@ -245,7 +247,7 @@ describe('setup-env.sh integration (bash engine over fixtures)', () => {
     ].join('\n')
     fs.writeFileSync(envFile, populated)
 
-    const { status, stdout } = runInteractive(envFile, ['', '', '', ''])
+    const { status, stdout } = runInteractive(envFile, ['', '', '', '', ''])
     expect(status).toBe(0)
 
     const finalContent = fs.readFileSync(envFile, 'utf8')
@@ -255,6 +257,7 @@ describe('setup-env.sh integration (bash engine over fixtures)', () => {
       expect(finalContent).not.toMatch(new RegExp(`^${k}=`, 'm'))
     }
     expect(finalContent).toBe(populated)
+    expect(stdout).toMatch(/skipped:\s+.*SLACK_COOKIE/)
     expect(stdout).toMatch(/skipped:\s+.*DB_KEY/)
     expect(stdout).toMatch(/WEB_USER/)
     expect(stdout).toMatch(/WEB_PASS/)
@@ -276,7 +279,7 @@ describe('setup-env.sh integration (bash engine over fixtures)', () => {
 
     // Second run: everything required is now configured, so only the
     // optional keys are prompted again; answer with bare-Enter for all.
-    const second = runInteractive(envFile, ['', '', '', ''])
+    const second = runInteractive(envFile, ['', '', '', '', ''])
     expect(second.status).toBe(0)
     const afterSecondRun = fs.readFileSync(envFile, 'utf8')
 
@@ -349,7 +352,7 @@ describe('docs / drift (emit-docs coverage, TOKENS.md byte-equality, .env.exampl
     const content = runEmitDocs(docsPath)
 
     const records = getVarTableRecords()
-    expect(records.length).toBe(13)
+    expect(records.length).toBe(14)
     expect(records.map((r) => r.key)).toEqual(ALL_KEYS)
 
     for (const rec of records) {
@@ -401,7 +404,7 @@ describe('docs / drift (emit-docs coverage, TOKENS.md byte-equality, .env.exampl
     const content = fs.readFileSync(ENV_EXAMPLE_PATH, 'utf8')
     const records = getVarTableRecords()
     const expectedKeys = [...records.map((r) => r.key), 'TELEGRAM_SESSION_STRING']
-    expect(expectedKeys.length).toBe(14)
+    expect(expectedKeys.length).toBe(15)
 
     const segments = splitIntoSegments(content)
 

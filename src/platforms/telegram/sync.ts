@@ -5,11 +5,12 @@ import { StringSession } from 'telegram/sessions'
 import { NewMessage, NewMessageEvent } from 'telegram/events'
 import Database from 'better-sqlite3-multiple-ciphers'
 import { config, saveSessionString, assertLegacyConfig, type Config } from '../../config'
-import { initDb, getDb, upsertChat, insertMessage, getLastSyncedId, setLastSyncedAt, setPlatformLastSyncedAt, type Chat, type Message, type MessageType } from '../../db'
+import { initDb, getDb, upsertChat, insertMessage, insertMessagesAtomically, getLastSyncedId, setLastSyncedAt, setPlatformLastSyncedAt, type Chat, type Message, type MessageType } from '../../db'
 import { exitIfHostUnsupported } from '../../platform-capabilities'
 import { parseAccountArg, runSyncEntrypoint } from '../../sync-runner'
 import { isIndexed } from '../../vec-db'
 import { runIngest } from '../../ingest-context'
+import { ChatSyncFailedError, failIfChatsFailed } from '../chat-sync-failures'
 import { embedNewMessages, embedNewChats } from '../../index-embeddings'
 import type { PlatformAdapter } from '../types'
 import type { AccountCredentials } from '../../account-registry'
@@ -244,6 +245,7 @@ export async function syncIncrementalImpl(
   let totalSynced = 0
   let checked = 0
   let skipped = 0
+  const failedChats: string[] = []
 
   for (let i = 0; i < dialogs.length; i++) {
     const chat = entityToChat(dialogs[i].entity, account)
@@ -259,6 +261,7 @@ export async function syncIncrementalImpl(
     const chatId = upsertChat(chat)
     const lastId = getLastSyncedId(chatId)
     let synced = 0
+    let fetched = false
 
     try {
       const imageMsgs: MsgLike[] = []
@@ -267,15 +270,18 @@ export async function syncIncrementalImpl(
           client.getMessages(dialogs[i].entity as unknown as TgEntityArg, { limit: firstRunLimit }) as unknown as Promise<MsgLike[]>,
           15000,
         )
+        // All or nothing, so a failure part way leaves the chat first-time for the retry.
+        const rows: Message[] = []
         for (const msg of msgs) {
           if (msg.date <= sinceTs) continue
           const row = msgToRow(msg, chatId)
           if (row) {
-            insertMessage(row)
-            synced++
+            rows.push(row)
             if (row.type === 'image') imageMsgs.push(msg)
           }
         }
+        insertMessagesAtomically(rows)
+        synced += rows.length
       } else {
         let offsetId = parseInt(lastId, 10)
         while (true) {
@@ -296,18 +302,22 @@ export async function syncIncrementalImpl(
           offsetId = msgs[msgs.length - 1].id
         }
       }
+      fetched = true
       await processImageMessages(client, chatId, imageMsgs as RawTelegramMessage[])
       setLastSyncedAt(chatId, Math.floor(Date.now() / 1000))
       if (isIndexed('messages')) await embedNewMessages([chatId])
       if (isIndexed('chats')) await embedNewChats([chatId])
     } catch (err) {
       console.log(`\n  [${chat.name}] skipped: ${(err as Error).message}`)
+      // Messages not fetched or stored: retry from the old sync time (a later failure lost nothing).
+      if (!fetched) failedChats.push(`${chat.name} (${chat.external_id})`)
     }
 
     totalSynced += synced
     if (checked + skipped < dialogs.length) await sleep(300)
   }
   console.log(`\nIncremental sync complete. ${totalSynced} new messages. (${checked} checked, ${skipped} skipped)`)
+  failIfChatsFailed('telegram', failedChats)
 }
 
 export function createTelegramAdapter(account: string, credentials: AccountCredentials): PlatformAdapter {
@@ -399,7 +409,9 @@ async function main(): Promise<void> {
     await runSyncEntrypoint('telegram', createTelegramAdapter, db, process.argv)
   } catch (err) {
     console.error(err)
-    process.exit(1)
+    // A failed chat keeps the old sync time for the next run; the listener still starts.
+    if (backfillOnly || !(err instanceof ChatSyncFailedError)) process.exit(1)
+    process.exitCode = 1
   }
   await terminateOcr()
 

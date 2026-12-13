@@ -1,9 +1,32 @@
-import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock, type MockInstance } from 'vitest'
 import { parseSyncArgs, runPlatformSync, runAllAccountsSync, parseAccountArg, runSyncEntrypoint } from '../src/sync-runner'
 import type { PlatformAdapter, AdapterFactory } from '../src/platforms/types'
 import type { AccountRegistry, AccountCredentials } from '../src/account-registry'
 import Database from 'better-sqlite3-multiple-ciphers'
 import { currentOrigin } from '../src/ingest-context'
+
+// Hoisted by vitest above every import, as these always were when they sat in the
+// beforeEach blocks below (the last registration won). Tests set getPlatformLastSyncedAt
+// themselves; the top-level beforeEach below resets it, because since vitest 3
+// restoreAllMocks no longer resets vi.fn() mocks between tests.
+vi.mock('../src/db', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/db')>()
+  return {
+    ...actual,
+    getPlatformLastSyncedAt: vi.fn().mockReturnValue(null),
+    setPlatformLastSyncedAt: vi.fn(),
+    rebuildFtsIndex: vi.fn(),
+  }
+})
+
+vi.mock('../src/index-embeddings', () => ({
+  rebuildEmbeddings: vi.fn().mockResolvedValue(undefined),
+}))
+
+beforeEach(async () => {
+  const { getPlatformLastSyncedAt } = await import('../src/db')
+  vi.mocked(getPlatformLastSyncedAt).mockReset().mockReturnValue(null)
+})
 
 // ── parseSyncArgs ─────────────────────────────────────────────────────────────
 
@@ -74,21 +97,6 @@ describe('runPlatformSync', () => {
     db = makeInMemoryDb()
     stdoutSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
 
-    // Mock the db module so getPlatformLastSyncedAt/setPlatformLastSyncedAt
-    // operate on our in-memory db instance directly
-    vi.mock('../src/db', async (importOriginal) => {
-      const actual = await importOriginal<typeof import('../src/db')>()
-      return {
-        ...actual,
-        getPlatformLastSyncedAt: vi.fn(),
-        setPlatformLastSyncedAt: vi.fn(),
-        rebuildFtsIndex: vi.fn(),
-      }
-    })
-
-    vi.mock('../src/index-embeddings', () => ({
-      rebuildEmbeddings: vi.fn().mockResolvedValue(undefined),
-    }))
   })
 
   afterEach(() => {
@@ -364,19 +372,6 @@ describe('runAllAccountsSync', () => {
     db = makeInMemoryDb()
     stdoutSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
 
-    vi.mock('../src/db', async (importOriginal) => {
-      const actual = await importOriginal<typeof import('../src/db')>()
-      return {
-        ...actual,
-        getPlatformLastSyncedAt: vi.fn().mockReturnValue(null),
-        setPlatformLastSyncedAt: vi.fn(),
-        rebuildFtsIndex: vi.fn(),
-      }
-    })
-
-    vi.mock('../src/index-embeddings', () => ({
-      rebuildEmbeddings: vi.fn().mockResolvedValue(undefined),
-    }))
   })
 
   afterEach(() => {
@@ -510,19 +505,6 @@ describe('runSyncEntrypoint', () => {
     db = makeInMemoryDb()
     stdoutSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
 
-    vi.mock('../src/db', async (importOriginal) => {
-      const actual = await importOriginal<typeof import('../src/db')>()
-      return {
-        ...actual,
-        getPlatformLastSyncedAt: vi.fn().mockReturnValue(null),
-        setPlatformLastSyncedAt: vi.fn(),
-        rebuildFtsIndex: vi.fn(),
-      }
-    })
-
-    vi.mock('../src/index-embeddings', () => ({
-      rebuildEmbeddings: vi.fn().mockResolvedValue(undefined),
-    }))
   })
 
   afterEach(async () => {
@@ -584,7 +566,7 @@ describe('runSyncEntrypoint', () => {
       listAccounts: () => ['work', 'personal'],
       credentialsFor: (_p, account): AccountCredentials => ({ name: account, fields: {} }),
     }
-    const backfills: Record<string, ReturnType<typeof vi.fn>> = {
+    const backfills: Record<string, Mock<PlatformAdapter['runBackfill']>> = {
       work: vi.fn().mockResolvedValue(undefined),
       personal: vi.fn().mockResolvedValue(undefined),
     }

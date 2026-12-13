@@ -1,6 +1,7 @@
 // Builds the sync agent's launchd definition and reads back an existing one.
 // Pure: no I/O, so the installer decides what to write and what exists.
 import path from 'node:path'
+import { escapeXml } from '../launchd-plist'
 import type { SyncAgentPaths } from './settings'
 
 // $1 node, $2 tsx package, $3 supervisor, $4 Sync log, $5 daemon script. The paths are
@@ -15,7 +16,7 @@ done
 exec "$1" --import tsx "$3" "$4" "$5"`
 
 /** $0 of the guard shell, shown in its own error messages and in process listings. */
-const GUARD_NAME = 'khipuchat-sync'
+export const GUARD_NAME = 'khipuchat-sync'
 
 const SYSTEM_PATH_DIRS = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin']
 
@@ -34,14 +35,8 @@ export interface SyncAgentPlistInput {
   readonly exitTimeoutSeconds: number
 }
 
-export function escapeXml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;')
-}
+// One XML escaping for every launchd definition (D9): the shared helper owns it.
+export { escapeXml }
 
 // One pass, so an escaped "&amp;lt;" decodes to "&lt;" and no further.
 function unescapeXml(value: string): string {

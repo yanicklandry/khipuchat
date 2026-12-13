@@ -549,6 +549,8 @@ Every request needs a token except `GET /healthz`. Send it as `Authorization: Be
 
 Behind a proxy or tunnel, set `INGRESS_TRUST_PROXY=true` in `.env` so that rejected requests are logged with the client address the proxy forwards. The address is used in logs only.
 
+The phone (OwnTracks) and laptop location reports of the presence feature post to this ingress under `/v1/presence/`: see [PRESENCE.md](PRESENCE.md).
+
 ### Caddy
 
 Point a DNS name at the server, open ports 80 and 443, and use this `Caddyfile`. The global block keeps [signed link](#signed-links) credentials out of Caddy's logs.

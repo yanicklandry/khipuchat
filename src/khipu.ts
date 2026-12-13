@@ -5,6 +5,7 @@ import * as dotenv from 'dotenv'
 import { PLATFORMS } from './sync-all'
 import { loadRegistry } from './account-registry'
 import { ASK_USAGE } from './ask-usage'
+import { DOCTOR_USAGE } from './doctor/usage'
 import { DeploymentConfigError } from './deployment'
 import { hostRefusal } from './platform-capabilities'
 import { formatSecretFileError, isSecretName, resolveSecretFiles } from './secret-files'
@@ -46,6 +47,9 @@ const OPERATIONAL_SCRIPTS: Record<string, string> = {
   'index':        'index-embeddings.ts',
   'ingress':      'ingress/server.ts',
   'backup':       'backup.ts',
+  'slack':        'platforms/slack/cli.ts',
+  'presence':     'presence/cli.ts',
+  'doctor':       'doctor.ts',
 }
 
 // Query subcommands forwarded wholesale to src/cli.ts
@@ -84,7 +88,12 @@ Operational commands:
   index                      Index embeddings
   ingress                    Start the authenticated ingress server (port 3334)
   backup [--out <path>]      Write a verified snapshot of the archive
+  slack login                Capture Slack session tokens for every signed-in workspace
+  slack status               Show Slack workspace health and sync progress
+  doctor [--stale-hours <n>] Check the sync agent, freshness, errors and setup (read-only)
   import zalo-history        Import DM history from the Zalo PC desktop app (macOS)
+  presence [status|report|install-agent|uninstall-agent|forget]
+                             Phone and laptop location: together or apart, place, local time
 
 Query commands:
   ask "<question>" Ask an LLM (local Ollama by default) about your archive (use --help for options)
@@ -130,6 +139,31 @@ See docs/REMOTE-MCP.md for publishing the endpoint through a tunnel.`.trim(),
 Start the HTTP ingress server (default 127.0.0.1:3334). Needs INGRESS_TOKEN (32+
 characters). Optional: INGRESS_HOST, INGRESS_PORT.`.trim(),
 
+  slack: `Usage: khipu slack <command>
+
+Commands:
+  login [--account <name>] [--from-desktop] [--print]
+                 Capture and validate Slack session tokens (all signed-in workspaces)
+  status [--verbose]
+                 Show each Slack workspace's health, tiers and history import progress`,
+  presence: `Usage: khipu presence [status] [--json] [--precise]
+       khipu presence report [--corelocation <path>]
+       khipu presence install-agent
+       khipu presence uninstall-agent
+       khipu presence forget [--yes]
+
+  status            Where the phone and laptop are: together or apart, place, local time,
+                    and how fresh each device's last fix is (the default). Coarse by default.
+    --json          Print the same structure the get_presence tool returns
+    --precise       Include coordinates and accuracy (operator output only)
+  report            Send one laptop location fix to the server (macOS, needs CoreLocationCLI,
+                    KHIPU_PRESENCE_URL and KHIPU_PRESENCE_TOKEN)
+  install-agent     Install the macOS agent that reports the laptop every 5 minutes and on wake
+  uninstall-agent   Stop and remove that agent
+  forget            Delete every stored location fix (asks first; --yes to skip the question)
+
+See docs/PRESENCE.md.`.trim(),
+
   backup: `Usage: khipu backup [--out <path>]
 
 Write a verified snapshot of the archive, also while other services are using it.
@@ -144,6 +178,8 @@ Targets:
 Run "khipu import zalo-history --help" for its options.`.trim(),
 
   ask: ASK_USAGE,
+
+  doctor: DOCTOR_USAGE,
 
   search: `Usage: khipu search <query> [options]
 
@@ -409,11 +445,12 @@ export function main(
 ): Promise<number> {
   // Before anything reads credentials, the account check below included.
   const secrets = resolveChildEnv(env, dotEnvSettings(readEnvFile))
-  if (!secrets.ok) {
+  // The doctor reports a broken secret file itself, among its other findings.
+  if (!secrets.ok && argv[0] !== 'doctor') {
     console.error(formatSecretFileError(secrets.error))
     return Promise.resolve(1)
   }
-  const childEnv = secrets.env
+  const childEnv = secrets.ok ? secrets.env : env
 
   const deps: ResolveDeps = {
     listAccounts: (platform) => loadRegistry(undefined, childEnv).listAccounts(platform as Platform),
