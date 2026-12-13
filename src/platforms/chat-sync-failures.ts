@@ -11,7 +11,7 @@ export class ChatSyncFailedError extends Error {
     const more = failedChats.length > 5 ? ` and ${failedChats.length - 5} more` : ''
     super(
       `[${platform}] ${failedChats.length} chat(s) failed to sync (${shown}${more}); ` +
-      'the sync time was not advanced, so the next run retries them',
+      'the sync time must not advance, so the next run retries them',
     )
     this.name = 'ChatSyncFailedError'
   }

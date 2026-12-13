@@ -8,7 +8,7 @@
 
 import Database from 'better-sqlite3-multiple-ciphers'
 import type { Chat, Message } from '../../db'
-import { initDb, upsertChat, insertMessage, getLastSyncedId } from '../../db'
+import { initDb, upsertChat, insertMessage, insertMessagesAtomically, getLastSyncedId } from '../../db'
 import { exitIfHostUnsupported } from '../../platform-capabilities'
 import { resolveDbPathOrExit } from '../../db-path'
 import { runSyncEntrypoint } from '../../sync-runner'
@@ -105,13 +105,16 @@ export async function runIncrementalImpl(client: BeeperSignalClient, since: Date
     try {
       const lastId = getLastSyncedId(chatId)
       if (lastId === null) {
-        // First-time chat: fetch full history (same as backfill)
+        // First-time chat: fetch full history (same as backfill). Stored only once the
+        // whole history is read, so a failure part way leaves it first-time for the retry.
+        const firstFetch: BeeperMessage[] = []
         for await (const msg of client.listChatMessages(chat.id)) {
           if (msg.isDeleted || msg.isHidden) continue
-          insertMessage(mapMessage(msg, chatId))
-          totalMessages++
-          if (msg.type === 'IMAGE') imageMsgs.push(msg)
+          firstFetch.push(msg)
         }
+        insertMessagesAtomically(firstFetch.map((msg) => mapMessage(msg, chatId)))
+        totalMessages += firstFetch.length
+        imageMsgs.push(...firstFetch.filter((msg) => msg.type === 'IMAGE'))
       } else {
         // Returning chat: fetch only messages since last sync
         for await (const msg of client.listNewChatMessages(chat.id, since)) {

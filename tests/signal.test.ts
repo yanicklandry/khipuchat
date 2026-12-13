@@ -613,6 +613,36 @@ describe('runIncrementalImpl', () => {
     expect(getMessages(okChat.id as unknown as number, 100).some(m => m.external_id === 'msg-new-ok')).toBe(true)
   })
 
+  it('stores nothing for a first-time chat whose history fails part way, so the retry fetches it all', async () => {
+    const c = makeSignalChat({ id: 'chat-new-big', title: 'Big New Chat' })
+    const m1 = makeSignalMessage({ id: 'm1', chatID: 'chat-new-big' })
+    const m2 = makeSignalMessage({ id: 'm2', chatID: 'chat-new-big' })
+    const m3 = makeSignalMessage({ id: 'm3', chatID: 'chat-new-big' })
+    let failNextRun = true
+    const client: BeeperSignalClient = {
+      signalAccountIds: vi.fn().mockResolvedValue(['signal-acct-1']),
+      listChats: vi.fn(() => asyncGen([c])),
+      listChatMessages: vi.fn(() => (async function* () {
+        yield m1
+        yield m2
+        if (failNextRun) throw new Error('page 2 timed out')
+        yield m3
+      })()),
+      listNewChatMessages: vi.fn(() => asyncGen([])),
+    }
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+    await expect(runIncrementalImpl(client, since, 'test-account')).rejects.toMatchObject({ name: 'ChatSyncFailedError' })
+    const stored = getChats().find(ch => ch.external_id === 'chat-new-big')!
+    expect(getMessages(stored.id as unknown as number, 100)).toHaveLength(0)
+
+    failNextRun = false
+    await expect(runIncrementalImpl(client, since, 'test-account')).resolves.toBeUndefined()
+    expect(client.listChatMessages).toHaveBeenCalledTimes(2)
+    expect(client.listNewChatMessages).not.toHaveBeenCalled()
+    expect(getMessages(stored.id as unknown as number, 100).map(m => m.external_id).sort()).toEqual(['m1', 'm2', 'm3'])
+  })
+
   it('completes with no rows and no error when there are no chats', async () => {
     const client = makeMockSignalClient([], [], new Map())
     await expect(runIncrementalImpl(client, since, 'test-account')).resolves.toBeUndefined()

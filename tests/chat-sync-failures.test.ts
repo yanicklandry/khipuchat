@@ -12,7 +12,7 @@ describe('failIfChatsFailed', () => {
     expect(caught).toBeInstanceOf(ChatSyncFailedError)
     expect(caught).toMatchObject({ name: 'ChatSyncFailedError', platform: 'facebook', failedChats: ['a', 'b'] })
     expect((caught as Error).message).toBe(
-      '[facebook] 2 chat(s) failed to sync (a, b); the sync time was not advanced, so the next run retries them',
+      '[facebook] 2 chat(s) failed to sync (a, b); the sync time must not advance, so the next run retries them',
     )
   })
 
