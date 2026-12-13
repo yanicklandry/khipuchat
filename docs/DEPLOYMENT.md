@@ -551,6 +551,8 @@ Behind a proxy or tunnel, set `INGRESS_TRUST_PROXY=true` in `.env` so that rejec
 
 The phone (OwnTracks) and laptop location reports of the presence feature post to this ingress under `/v1/presence/`: see [PRESENCE.md](PRESENCE.md).
 
+Notification buttons (ntfy and Pushover) are [signed links](#signed-links) under `/v1/notify/a/`: see [NOTIFY.md](NOTIFY.md#callback-links).
+
 ### Caddy
 
 Point a DNS name at the server, open ports 80 and 443, and use this `Caddyfile`. The global block keeps [signed link](#signed-links) credentials out of Caddy's logs.

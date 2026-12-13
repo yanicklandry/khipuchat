@@ -281,6 +281,10 @@ By listing a host you assert that it is a private destination under your control
 
 The sync daemon can decide which new messages matter to you now: a rules file says which ones are skipped, which always matter, and which a language model judges with your presence and recent chat context. Each decision is stored with a reason, an urgency and an optional suggested action, for the notifier and the action runner. Triage stays off until you create a rules file; start from [`khipu.triage.example.json`](khipu.triage.example.json) and check it with `khipu triage test --rules`. See [docs/TRIAGE.md](docs/TRIAGE.md) for the rules format, the `khipu triage` commands and the `KHIPU_TRIAGE_*` settings.
 
+## Notifications
+
+The sync daemon can alert you when triage marks a message important, or when an account needs attention: through ntfy, Pushover (critical alerts that break through Do Not Disturb) or a Telegram bot of your own, chosen by urgency and by whether your laptop and phone are together. Alerts can carry Open, Not important and Do it buttons. The notifier stays off until you create `khipu.notify.json`; try it with `khipu notify test --dry-run`. See [docs/NOTIFY.md](docs/NOTIFY.md) for each channel, the configuration file, callback links and the `KHIPU_NOTIFY*` settings.
+
 ## CLI tools
 
 Run any MCP tool from the terminal with `npm run cli <tool> [args]`.

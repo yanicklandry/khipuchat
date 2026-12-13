@@ -144,7 +144,7 @@ const linesWith = (text: string, needle: string) => text.split('\n').filter((lin
 
 describe('module registration list', () => {
   it('lists exactly the registered feature modules (9.1, 9.6)', () => {
-    expect(INGRESS_MODULES.map((m) => m.id)).toEqual(['presence'])
+    expect(INGRESS_MODULES.map((m) => m.id)).toEqual(['presence', 'notify'])
   })
 })
 
@@ -154,7 +154,7 @@ describe('ingress process lifecycle', () => {
     await waitUntilUp(run)
 
     expect(run.stdout()).toContain(`${LISTENING} http://127.0.0.1:${port}`)
-    expect(linesWith(run.stdout(), 'module ')).toEqual(['module presence at /v1/presence'])
+    expect(linesWith(run.stdout(), 'module ')).toEqual(['module presence at /v1/presence', 'module notify at /v1/notify'])
     const health = await get('/healthz')
     expect([health.status, await health.json()]).toEqual([200, { status: 'ok' }])
     expect((await get('/v1/ping')).status).toBe(401)
@@ -382,7 +382,8 @@ describe('startup refusals', () => {
     it('exits 1 with the port message', async () => {
       const lines = await refused(start())
 
-      expect(lines).toEqual([`Port ${port} is already in use. Stop the existing process and try again.`])
+      // The notify module declares signed links; without INGRESS_SIGNING_KEY the ingress warns first.
+      expect(lines.filter((l) => !l.startsWith('[ingress] warning: signed links disabled'))).toEqual([`Port ${port} is already in use. Stop the existing process and try again.`])
     }, TEST_TIMEOUT_MS)
   })
 })
