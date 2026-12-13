@@ -1,6 +1,6 @@
 # Lanes status
 
-The control session keeps this page current (see `parallel-lanes.md` section 5). Updated 2026-12-12, 22:35 (UTC+8).
+The control session keeps this page current (see `parallel-lanes.md` section 5). Updated 2026-12-13 (UTC+8).
 
 ## The 7 queued items and their lanes
 
@@ -10,10 +10,10 @@ The control session keeps this page current (see `parallel-lanes.md` section 5).
 |---|---|---|---|
 | message-events | C | PR #15 merged. Follow-up PR #17 (daemon sync time, D1) waits for the owner | owner decision on PR #17 |
 | khipu-doctor | E | done: PR #18, `node bin/khipu doctor` | none |
-| slack-all-workspaces | F | code pushed on `feat/slack-all-workspaces`, no PR yet; resumed after the usage limit | none |
+| slack-all-workspaces | F | done: PR #21; live token check left for the owner (`khipu slack login`, see `docs/SLACK.md`) | none |
 | presence-context | G | done: PR #20, validation GO | none |
-| triage-agent | H | started | none |
-| notifier | none yet | not started | triage-agent, slack-all-workspaces |
+| triage-agent | H | tasks 1 to 6 on `feat/triage-agent`, no PR yet; stopped on the usage limit, resumed | none |
+| notifier | none yet | not started | triage-agent |
 | action-runner | none yet | not started | notifier |
 
 Outside the 7:
