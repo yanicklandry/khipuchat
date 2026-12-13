@@ -320,29 +320,57 @@ export async function syncIncrementalImpl(
   failIfChatsFailed('telegram', failedChats)
 }
 
-export function createTelegramAdapter(account: string, credentials: AccountCredentials): PlatformAdapter {
+/** The client methods the adapter lifecycle needs; the rest is used by the sync functions. */
+export type TelegramClientFactory = (sessionString: string, apiId: number, apiHash: string) => TelegramClient
+
+const defaultClientFactory: TelegramClientFactory = (sessionString, apiId, apiHash) =>
+  new TelegramClient(new StringSession(sessionString), apiId, apiHash, { connectionRetries: 5 })
+
+let gramJsRejectionsSuppressed = false
+/**
+ * GramJS can reject from its internal update loop while a client shuts down. Install the
+ * no-op handler once per process: adding one per sync cycle piled up listeners in the daemon.
+ */
+function suppressGramJsRejections(): void {
+  if (gramJsRejectionsSuppressed) return
+  gramJsRejectionsSuppressed = true
+  process.on('unhandledRejection', () => {})
+}
+
+/**
+ * Connects, runs `fn`, then destroys the client. `destroy()`, not `disconnect()`: GramJS keeps
+ * its update loop (a ping every 9 s) running until the client is destroyed, so every
+ * disconnected client kept pinging a closed connection and logging "Error: TIMEOUT" for the
+ * life of the daemon, one more loop per sync cycle.
+ */
+export async function withTelegramClient<T>(client: TelegramClient, fn: (client: TelegramClient) => Promise<T>): Promise<T> {
+  await client.connect()
+  suppressGramJsRejections()
+  try {
+    return await fn(client)
+  } finally {
+    await client.destroy()
+  }
+}
+
+export function createTelegramAdapter(
+  account: string,
+  credentials: AccountCredentials,
+  makeClient: TelegramClientFactory = defaultClientFactory,
+): PlatformAdapter {
+  const newClient = (): TelegramClient => makeClient(
+    credentials.fields['TELEGRAM_SESSION_STRING'] ?? config.sessionString,
+    parseInt(credentials.fields['TELEGRAM_API_ID'] ?? String(config.apiId), 10),
+    credentials.fields['TELEGRAM_API_HASH'] ?? config.apiHash,
+  )
   return {
     platform: 'telegram',
     account,
     async runBackfill(_db: Database.Database): Promise<void> {
-      const sessionString = credentials.fields['TELEGRAM_SESSION_STRING'] ?? config.sessionString
-      const apiId = parseInt(credentials.fields['TELEGRAM_API_ID'] ?? String(config.apiId), 10)
-      const apiHash = credentials.fields['TELEGRAM_API_HASH'] ?? config.apiHash
-      const session = new StringSession(sessionString)
-      const client = new TelegramClient(session, apiId, apiHash, { connectionRetries: 5 })
-      await client.connect()
-      process.on('unhandledRejection', () => {})
-      try { await runBackfill(client, DEFAULT_SLEEP, 100, 200, account) } finally { await client.disconnect() }
+      await withTelegramClient(newClient(), (client) => runBackfill(client, DEFAULT_SLEEP, 100, 200, account))
     },
     async syncIncremental(_db: Database.Database, since: Date): Promise<void> {
-      const sessionString = credentials.fields['TELEGRAM_SESSION_STRING'] ?? config.sessionString
-      const apiId = parseInt(credentials.fields['TELEGRAM_API_ID'] ?? String(config.apiId), 10)
-      const apiHash = credentials.fields['TELEGRAM_API_HASH'] ?? config.apiHash
-      const session = new StringSession(sessionString)
-      const client = new TelegramClient(session, apiId, apiHash, { connectionRetries: 5 })
-      await client.connect()
-      process.on('unhandledRejection', () => {})
-      try { await syncIncrementalImpl(client, since, DEFAULT_SLEEP, 100, 200, account) } finally { await client.disconnect() }
+      await withTelegramClient(newClient(), (client) => syncIncrementalImpl(client, since, DEFAULT_SLEEP, 100, 200, account))
     },
     startListener(_db: Database.Database): void {},
   }
@@ -381,7 +409,7 @@ async function main(): Promise<void> {
   // Named account: sync exactly that account (adapter connects with its own
   // session/api fields), then exit — no auth wizard, no persistent listener.
   if (account !== null) {
-    process.on('unhandledRejection', () => {})
+    suppressGramJsRejections()
     await runSyncEntrypoint('telegram', createTelegramAdapter, db, process.argv)
     await terminateOcr()
     return
@@ -402,8 +430,8 @@ async function main(): Promise<void> {
     await client.connect()
   }
 
-  // GramJS fires unhandled rejections from its internal update loop on disconnect — suppress them
-  process.on('unhandledRejection', () => {})
+  // GramJS fires unhandled rejections from its internal update loop on shutdown: suppress them
+  suppressGramJsRejections()
 
   try {
     await runSyncEntrypoint('telegram', createTelegramAdapter, db, process.argv)
@@ -415,7 +443,7 @@ async function main(): Promise<void> {
   }
   await terminateOcr()
 
-  if (backfillOnly) { await client.disconnect(); process.exit(0) }
+  if (backfillOnly) { await client.destroy(); process.exit(0) }
   startListener(client)
   console.log('Listening for new messages…')
   await new Promise(() => {})
