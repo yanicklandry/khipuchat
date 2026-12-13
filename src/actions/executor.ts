@@ -27,7 +27,8 @@ export interface ExecOptions {
 }
 export type Execute = (invocation: Invocation, options: ExecOptions) => Promise<ExecOutcome>
 
-function preflight(file: string, cwd: string | null): ExecOutcome | null {
+/** Why the command cannot start (missing, not executable, cwd missing), or null; also used by `khipu action check`. */
+export function preflight(file: string, cwd: string | null): Extract<ExecOutcome, { kind: 'spawn_failed' }> | null {
   const isDir = (d: string): boolean => { try { return fs.statSync(d).isDirectory() } catch { return false } }
   if (cwd !== null && !isDir(cwd)) {
     return { kind: 'spawn_failed', reason: 'spawn_failed', detail: 'working directory missing' }
