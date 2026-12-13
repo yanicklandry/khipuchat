@@ -7,6 +7,7 @@ import { loadRegistry } from './account-registry'
 import { ASK_USAGE } from './ask-usage'
 import { DOCTOR_USAGE } from './doctor/usage'
 import { TRIAGE_USAGE } from './triage/usage'
+import { NOTIFY_USAGE } from './notify/usage'
 import { DeploymentConfigError } from './deployment'
 import { hostRefusal } from './platform-capabilities'
 import { formatSecretFileError, isSecretName, resolveSecretFiles } from './secret-files'
@@ -52,6 +53,7 @@ const OPERATIONAL_SCRIPTS: Record<string, string> = {
   'presence':     'presence/cli.ts',
   'doctor':       'doctor.ts',
   'triage':       'cli-entries/triage-cli.ts',
+  'notify':       'cli-entries/notify-cli.ts',
 }
 
 // Query subcommands forwarded wholesale to src/cli.ts
@@ -98,6 +100,7 @@ Operational commands:
                              Phone and laptop location: together or apart, place, local time
   triage [test|replay|log|show|status|feedback]
                              Rule and model triage of new messages (see docs/TRIAGE.md)
+  notify [status|log|test]   Important-message alerts: ntfy, Pushover, Telegram bot (see docs/NOTIFY.md)
 
 Query commands:
   ask "<question>" Ask an LLM (local Ollama by default) about your archive (use --help for options)
@@ -108,6 +111,7 @@ Query commands:
 
 const SUBCOMMAND_USAGE: Record<string, string> = {
   triage: TRIAGE_USAGE,
+  notify: NOTIFY_USAGE,
 
   mcp: `Usage: khipu mcp [--http]
 
