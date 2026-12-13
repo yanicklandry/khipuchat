@@ -13,8 +13,8 @@ The control session keeps this page current (see `parallel-lanes.md` section 5).
 | slack-all-workspaces | F | done: PR #21; live token check left for the owner (`khipu slack login`, see `docs/SLACK.md`) | none |
 | presence-context | G | done: PR #20, validation GO | none |
 | triage-agent | H | done: PR #22; needs the owner's `khipu.triage.json` to do anything | none |
-| notifier | I | started | none |
-| action-runner | none yet | not started | notifier |
+| notifier | I | done: PR #24, validation GO; live delivery test left for the owner | none |
+| action-runner | J | started | none |
 
 Outside the 7:
 
@@ -47,7 +47,7 @@ To turn on live triage on this Mac:
 Gates later lanes will raise (have them ready):
 - [ ] slack-all-workspaces: Slack session tokens (`xoxc` and the `d` cookie) for a live check.
 - [ ] presence-context: task 1.1 on this Mac (location permission prompt, the reporter firing after sleep and wake), the first OwnTracks post from the phone, then review finding 5 (use the fix time CoreLocationCLI reports).
-- [ ] notifier: an ntfy topic, a Pushover account or a Telegram bot.
+- [ ] notifier: a live delivery test with a real ntfy topic, Pushover account or Telegram bot (steps in PR #24). Buttons on ntfy and Pushover also need `public_base_url` and `INGRESS_SIGNING_KEY`, which need the ingress exposed.
 - [ ] action-runner: the command that generates the ADV report.
 - [ ] llm-provider (optional): a live Muse Spark check with a real key; the command is in PR #16.
 

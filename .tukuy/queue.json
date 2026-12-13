@@ -2,12 +2,10 @@
   "backlog": [
     "facebook-direct"
   ],
-  "ready": [
-    "action-runner"
-  ],
+  "ready": [],
   "in-progress": [
     "zalo-history-probe-window",
-    "notifier"
+    "action-runner"
   ],
   "done": [
     "platform-abstraction",
@@ -46,7 +44,8 @@
     "presence-context",
     "slack-all-workspaces",
     "message-events",
-    "triage-agent"
+    "triage-agent",
+    "notifier"
   ],
   "failed": [
     "setup-sync-stale-path"
