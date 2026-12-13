@@ -13,7 +13,7 @@ describe('shipped triage example and settings template (Req 2.1 to 2.3)', () => 
     expect(result.ok ? [] : result.problems).toEqual([])
     if (!result.ok) return
     expect(result.ruleSet.rules.map((r) => r.id)).toEqual(['expedition-transactions', 'lunch-noise', 'direct-messages', 'mentions'])
-    expect(result.ruleSet.rules[0]?.action).toEqual({ id: 'adv-report', params: { transaction: '${tx}' } })
+    expect(result.ruleSet.rules[0]?.action).toEqual({ id: 'adv-report', params: { transaction_id: '${tx}' } })
   })
 
   it.each(SETTINGS)('%s is commented out in .env.example and documented in docs/TRIAGE.md', (name) => {

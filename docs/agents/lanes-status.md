@@ -1,6 +1,6 @@
 # Lanes status
 
-The control session keeps this page current (see `parallel-lanes.md` section 5). Updated 2026-12-13 (UTC+8).
+The control session keeps this page current (see `parallel-lanes.md` section 5). Updated 2026-12-13 (UTC+8). All lanes are done; everything left waits for the owner.
 
 ## The 7 queued items and their lanes
 
@@ -14,7 +14,7 @@ The control session keeps this page current (see `parallel-lanes.md` section 5).
 | presence-context | G | done: PR #20, validation GO | none |
 | triage-agent | H | done: PR #22; needs the owner's `khipu.triage.json` to do anything | none |
 | notifier | I | done: PR #24, validation GO; live delivery test left for the owner | none |
-| action-runner | J | started | none |
+| action-runner | J | done: PR #25, validation GO; the real ADV command is the owner's | none |
 
 Outside the 7:
 
@@ -42,13 +42,17 @@ Open owner questions from merged lanes:
 
 To turn on live triage on this Mac:
 - [ ] Write `khipu.triage.json` from `khipu.triage.example.json` (see `docs/TRIAGE.md`).
-- [ ] Restart the sync agent so it runs the new code: `launchctl kickstart -k gui/$(id -u)/com.khipuchat.sync`.
+- [ ] Update dependencies in the main checkout (`npm ci` under Node 24; PR #19 changed them), then restart the sync agent so it runs the new code: `launchctl kickstart -k gui/$(id -u)/com.khipuchat.sync`. Check with `node bin/khipu doctor`.
+
+Follow-ups noted by lanes (not started):
+- If the daemon crashes, a command the action runner started keeps running until it ends.
+- Laptop actions (action-runner group 9, optional) are not built.
 
 Gates later lanes will raise (have them ready):
 - [ ] slack-all-workspaces: Slack session tokens (`xoxc` and the `d` cookie) for a live check.
 - [ ] presence-context: task 1.1 on this Mac (location permission prompt, the reporter firing after sleep and wake), the first OwnTracks post from the phone, then review finding 5 (use the fix time CoreLocationCLI reports).
 - [ ] notifier: a live delivery test with a real ntfy topic, Pushover account or Telegram bot (steps in PR #24). Buttons on ntfy and Pushover also need `public_base_url` and `INGRESS_SIGNING_KEY`, which need the ingress exposed.
-- [ ] action-runner: the command that generates the ADV report.
+- [ ] action-runner: the real ADV report command (OQ-1). `adv-report` ships disabled with a placeholder in `khipu.actions.example.json`; then one live "Do it" round trip through a real notification. Restart the sync agent once after creating `khipu.actions.json`.
 - [ ] llm-provider (optional): a live Muse Spark check with a real key; the command is in PR #16.
 
 Hands-on, no lane can do these:

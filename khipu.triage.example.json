@@ -22,7 +22,7 @@
       "policy": "llm",
       "urgency": "high",
       "hint": "A new transaction in this channel means an ADV report must be generated for it.",
-      "action": { "id": "adv-report", "params": { "transaction": "${tx}" } },
+      "action": { "id": "adv-report", "params": { "transaction_id": "${tx}" } },
       "on_failure": "notify"
     },
     {

@@ -4,8 +4,7 @@
   ],
   "ready": [],
   "in-progress": [
-    "zalo-history-probe-window",
-    "action-runner"
+    "zalo-history-probe-window"
   ],
   "done": [
     "platform-abstraction",
@@ -45,7 +44,8 @@
     "slack-all-workspaces",
     "message-events",
     "triage-agent",
-    "notifier"
+    "notifier",
+    "action-runner"
   ],
   "failed": [
     "setup-sync-stale-path"

@@ -6,6 +6,7 @@ dist/
 /khipu.config.json
 /khipu.triage.json
 /khipu.actions.json
+/khipu.notify.json
 khipuchat.db
 *.db-shm
 *.db-wal
