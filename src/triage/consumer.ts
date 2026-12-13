@@ -39,8 +39,8 @@ export interface TriageConsumer {
   start(): void
   /** evaluates pending events until none remain (or until stop), no waiting; returns decisions recorded */
   drain(): Promise<number>
-  /** idempotent; takes no new event, awaits the in-flight one at most stopGraceMs */
-  stop(): Promise<void>
+  /** idempotent; takes no new event, awaits the in-flight one at most graceMs (default stopGraceMs) */
+  stop(graceMs?: number): Promise<void>
 }
 
 type BatchResult = { readonly status: 'empty' | 'progress' | 'retry' | 'stopped'; readonly recorded: number }
@@ -160,11 +160,11 @@ export function createTriageConsumer(deps: TriageConsumerDeps): TriageConsumer {
         if (result.status === 'empty' || result.status === 'stopped') return total
       }
     },
-    stop() {
+    stop(graceMs) {
       if (stopPromise !== null) return stopPromise
       stopping = true
       stopper.abort()
-      const grace = deps.stopGraceMs ?? DEFAULT_STOP_GRACE_MS
+      const grace = graceMs ?? deps.stopGraceMs ?? DEFAULT_STOP_GRACE_MS
       stopPromise = (async () => {
         let timer: NodeJS.Timeout | undefined
         const expired = new Promise<void>((resolve) => { timer = setTimeout(resolve, grace) })

@@ -50,6 +50,7 @@ const OPERATIONAL_SCRIPTS: Record<string, string> = {
   'slack':        'platforms/slack/cli.ts',
   'presence':     'presence/cli.ts',
   'doctor':       'doctor.ts',
+  'triage':       'cli-entries/triage-cli.ts',
 }
 
 // Query subcommands forwarded wholesale to src/cli.ts
@@ -94,6 +95,8 @@ Operational commands:
   import zalo-history        Import DM history from the Zalo PC desktop app (macOS)
   presence [status|report|install-agent|uninstall-agent|forget]
                              Phone and laptop location: together or apart, place, local time
+  triage [test|replay|log|show|status|feedback]
+                             Rule and model triage of new messages (see docs/TRIAGE.md)
 
 Query commands:
   ask "<question>" Ask an LLM (local Ollama by default) about your archive (use --help for options)

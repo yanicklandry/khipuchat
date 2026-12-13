@@ -21,6 +21,7 @@
 import type Database from 'better-sqlite3-multiple-ciphers'
 import { composeSharedWiring, type DaemonSharedWiring } from './daemon-wiring'
 import { eventRetentionService } from './watch-events'
+import { TRIAGE_SERVICE } from './triage/service'
 
 export type { DaemonSharedWiring } from './daemon-wiring'
 
@@ -65,6 +66,7 @@ export const SINGLE_PASS_SERVICE_BOUND_MS = 120_000
 
 export const DAEMON_SERVICES: readonly DaemonService[] = [
   eventRetentionService,
+  TRIAGE_SERVICE,
 ]
 
 const errorMessage = (err: unknown): string => err instanceof Error ? err.message : String(err)

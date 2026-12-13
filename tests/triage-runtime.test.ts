@@ -9,7 +9,12 @@ import { TRIAGE_CONSUMER } from '../src/triage/consumer'
 import { insertDecision, listDecisions } from '../src/triage/decision-store'
 import { registerVerdictConsumer } from '../src/triage/outbox'
 import { startTriage, type TriageHandle } from '../src/triage/runtime'
-import { importantDraft, seedExpedition, storeMessage } from './fixtures/triage-fixtures'
+import type { ChatRequest, ChatResponse } from 'ollama'
+import type { OllamaChatPort } from '../src/llm-ollama'
+import type { DaemonServiceContext, ServiceHandle } from '../src/daemon-services'
+import { DAEMON_SERVICES } from '../src/daemon-services'
+import { TRIAGE_SERVICE, createTriageService } from '../src/triage/service'
+import { ADV_REPORT, EXPEDITION_RULES, fakeCatalog, importantDraft, seedExpedition, storeMessage } from './fixtures/triage-fixtures'
 
 class Sink implements CallLogSink {
   readonly entries: CallLogEntry[] = []
@@ -115,5 +120,107 @@ describe('startTriage running (Req 8.5, 9.4, 9.5, 13.5)', () => {
     const first = handle.stop()
     expect(handle.stop()).toBe(first)
     await first
+  })
+})
+
+/** An Ollama port whose answers wait until released. */
+class HeldPort implements OllamaChatPort {
+  readonly requests: ChatRequest[] = []
+  private readonly waiting: Array<() => void> = []
+  async chat(request: ChatRequest & { stream?: false }): Promise<ChatResponse> {
+    this.requests.push(request)
+    await new Promise<void>((resolve) => { this.waiting.push(resolve) })
+    const content = JSON.stringify({ important: true, urgency: 'high', reason: 'late', summary: 's', suggested_action: null })
+    return {
+      model: request.model, created_at: new Date(0), message: { role: 'assistant', content }, done: true, done_reason: 'stop',
+      total_duration: 0, load_duration: 0, prompt_eval_count: 1, prompt_eval_duration: 0, eval_count: 1, eval_duration: 0,
+    }
+  }
+  releaseAll(): void { this.waiting.splice(0).forEach((r) => { r() }) }
+}
+
+describe('triage-agent daemon service (Req 1.1, 1.10, 1.11)', () => {
+  const serviceHandles: ServiceHandle[] = []
+  afterEach(() => { serviceHandles.splice(0).forEach((h) => { h.stop() }) })
+
+  function ctx(mode: 'watch' | 'once', shared: DaemonServiceContext['shared'] = {}): DaemonServiceContext {
+    return { db: getDb(), env: { KHIPU_TRIAGE_CONFIG: rulesPath }, mode, shared }
+  }
+  function startService(c: DaemonServiceContext, port?: OllamaChatPort): ServiceHandle | null {
+    const service = createTriageService({ log: (l) => { logs.push(l) }, llmDeps: { sink: new Sink(), writeStderr: () => {}, ollamaClient: port }, stopGraceMs: 5_000 })
+    const h = service.start(c)
+    if (h !== null) serviceHandles.push(h)
+    return h
+  }
+  const until = async (cond: () => boolean): Promise<void> => {
+    for (let i = 0; i < 200 && !cond(); i++) await new Promise((r) => setTimeout(r, 5))
+  }
+
+  it('is registered after event retention and is named triage-agent', () => {
+    expect(DAEMON_SERVICES.map((s) => s.name)).toEqual(['event-retention', 'triage-agent'])
+    expect(TRIAGE_SERVICE.name).toBe('triage-agent')
+  })
+
+  it('returns null when triage is disabled', () => {
+    expect(startService(ctx('watch'))).toBeNull()
+    expect(logs).toEqual([`[triage] disabled (no rules file at ${rulesPath})`])
+  })
+
+  it('forwards ctx.shared.actionCatalog', async () => {
+    writeRules({ version: 1, rules: [{ id: 'all', policy: 'always-notify', action: { id: 'adv-report', params: { transaction: 'T-1' } } }] })
+    const catalog = fakeCatalog([ADV_REPORT])
+    const h = startService(ctx('once', { actionCatalog: catalog })) as ServiceHandle
+    await storeMessage(seedExpedition(), 'live', { text: 'transaction T-1', timestamp: nowS() })
+    await h.drain(5_000)
+    const [d] = listDecisions(getDb(), { limit: 5 })
+    expect(d?.verdict.suggested_action).toEqual({ id: 'adv-report', params: { transaction: 'T-1' } })
+    expect(catalog.calls).toBeGreaterThan(0)
+  })
+
+  it("'once' drains every pending live event", async () => {
+    writeRules({ version: 1, ...EXPEDITION_RULES, rules: [{ id: 'all', policy: 'always-notify' }] })
+    const chat = seedExpedition()
+    const h = startService(ctx('once')) as ServiceHandle
+    for (let i = 0; i < 3; i++) await storeMessage(chat, 'live', { text: `n${i}`, timestamp: nowS() })
+    await h.drain(5_000)
+    expect(listDecisions(getDb(), { limit: 10 })).toHaveLength(3)
+    expect(bus.getConsumerStatus().find((s) => s.consumer === TRIAGE_CONSUMER)?.pending_live).toBe(0)
+  })
+
+  it("'once' leaves the rest unacknowledged when the bound passes", async () => {
+    writeRules({ version: 1, rules: [{ id: 'all', policy: 'llm' }] })
+    const port = new HeldPort()
+    const chat = seedExpedition()
+    const h = startService(ctx('once'), port) as ServiceHandle
+    await storeMessage(chat, 'live', { text: 'a', timestamp: nowS() })
+    await storeMessage(chat, 'live', { text: 'b', timestamp: nowS() })
+    await h.drain(50)
+    port.releaseAll()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(listDecisions(getDb(), { limit: 10 })).toEqual([])
+    expect(bus.getConsumerStatus().find((s) => s.consumer === TRIAGE_CONSUMER)?.pending_live).toBe(2)
+  })
+
+  it("'watch' starts no new evaluation and discards the in-flight draft after the grace", async () => {
+    writeRules({ version: 1, rules: [{ id: 'all', policy: 'llm' }] })
+    const port = new HeldPort()
+    const h = startService(ctx('watch'), port) as ServiceHandle
+    await storeMessage(seedExpedition(), 'live', { text: 'a', timestamp: nowS() })
+    await until(() => port.requests.length === 1)
+    const t0 = Date.now()
+    await h.drain(40)
+    expect(Date.now() - t0).toBeLessThan(1_000)
+    await storeMessage(seedExpedition(), 'live', { text: 'b', timestamp: nowS() })
+    port.releaseAll()
+    await new Promise((r) => setTimeout(r, 30))
+    expect(port.requests).toHaveLength(1)
+    expect(listDecisions(getDb(), { limit: 10 })).toEqual([])
+  })
+
+  it('a repeated stop() has no effect', () => {
+    writeRules({ version: 1 })
+    const h = startService(ctx('watch')) as ServiceHandle
+    h.stop()
+    expect(() => { h.stop() }).not.toThrow()
   })
 })

@@ -33,8 +33,8 @@ export interface TriageHandle {
   readonly rulesPath: string
   readonly rulesVersion: () => string
   drain(): Promise<number>
-  /** idempotent; consumer stop plus retention timer cleared */
-  stop(): Promise<void>
+  /** idempotent; consumer stop (in-flight evaluation awaited at most graceMs) plus retention timer cleared */
+  stop(graceMs?: number): Promise<void>
 }
 
 export const TRIAGE_RETENTION_INTERVAL_MS = 3_600_000
@@ -114,10 +114,10 @@ export function startTriage(options: StartTriageOptions = {}): TriageHandle | nu
     rulesPath: config.rulesPath,
     rulesVersion: () => rules.current().fingerprint,
     drain: () => consumer.drain(),
-    stop() {
+    stop(graceMs) {
       if (stopped === null) {
         clearInterval(timer)
-        stopped = consumer.stop()
+        stopped = consumer.stop(graceMs)
       }
       return stopped
     },
