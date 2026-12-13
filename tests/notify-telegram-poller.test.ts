@@ -95,4 +95,12 @@ describe('telegram poller (Req 9.8, 9.9)', () => {
     expect(lines.filter((l) => l.includes('conflict'))).toHaveLength(1)
     expect(sleeps).toEqual([300_000, 300_000, 5_000, 15_000])
   })
+
+  it('pauses after an empty answer that came back early', async () => {
+    const { api } = fakeApi([[], []])
+    const ctrl = new AbortController()
+    const sleeps: number[] = []
+    await runTelegramPoller(deps(api), ctrl.signal, async (ms) => { sleeps.push(ms); if (sleeps.length === 2) ctrl.abort() })
+    expect(sleeps).toEqual([1_000, 1_000])
+  })
 })

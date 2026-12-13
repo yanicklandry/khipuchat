@@ -12,6 +12,7 @@ export const TELEGRAM_OFFSET_KEY = 'telegram_offset'
 export const TELEGRAM_POLL_TIMEOUT_S = 25
 export const BACKOFF_MS: readonly number[] = [5_000, 15_000, 60_000]
 export const CONFLICT_RETRY_MS = 300_000
+export const EMPTY_POLL_MIN_MS = 1_000
 const DATA = /^n1\.([A-Za-z0-9_-]{16,64})\.([xd])$/
 
 export interface TelegramPollerDeps {
@@ -88,9 +89,15 @@ export async function runTelegramPoller(deps: TelegramPollerDeps, signal: AbortS
   let failures = 0
   let conflictLogged = false
   while (!signal.aborted) {
+    const started = performance.now()
     const r = await pollOnce(deps, signal)
     if (signal.aborted) return
-    if (r.kind === 'ok') { failures = 0; continue }
+    if (r.kind === 'ok') {
+      failures = 0
+      // A long poll returns early only with updates; an empty early answer would spin.
+      if (r.updates === 0 && performance.now() - started < EMPTY_POLL_MIN_MS) await sleep(EMPTY_POLL_MIN_MS, signal)
+      continue
+    }
     if (r.kind === 'conflict') {
       if (!conflictLogged) deps.log('[notify] telegram getUpdates conflict: a webhook is set on this bot (deleteWebhook to use polling)')
       conflictLogged = true
