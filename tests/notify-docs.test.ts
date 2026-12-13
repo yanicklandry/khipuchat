@@ -39,6 +39,6 @@ describe('docs/NOTIFY.md and .env.example (Req 15.1 to 15.4)', () => {
   })
 
   it('uses no em dash or arrow', () => {
-    expect(guide).not.toMatch(/—|->/)
+    expect(guide).not.toMatch(/\u2014|-\u003e/)
   })
 })
