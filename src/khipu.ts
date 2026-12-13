@@ -6,6 +6,7 @@ import { PLATFORMS } from './sync-all'
 import { loadRegistry } from './account-registry'
 import { ASK_USAGE } from './ask-usage'
 import { DOCTOR_USAGE } from './doctor/usage'
+import { TRIAGE_USAGE } from './triage/usage'
 import { DeploymentConfigError } from './deployment'
 import { hostRefusal } from './platform-capabilities'
 import { formatSecretFileError, isSecretName, resolveSecretFiles } from './secret-files'
@@ -106,6 +107,8 @@ Query commands:
 `.trim()
 
 const SUBCOMMAND_USAGE: Record<string, string> = {
+  triage: TRIAGE_USAGE,
+
   mcp: `Usage: khipu mcp [--http]
 
 Without flags, serve MCP over stdio for local clients (Claude Desktop, Claude Code).

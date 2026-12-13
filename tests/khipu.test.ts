@@ -875,6 +875,12 @@ describe('resolveCommand: triage', () => {
     })
   })
 
+  it("'khipu triage --help' shows its usage", () => {
+    expect(resolveCommand(['triage', '--help'])).toMatchObject({
+      kind: 'help', exitCode: 0, message: expect.stringContaining('Usage: khipu triage test --rules'),
+    })
+  })
+
   it('the root usage has a line for it', () => {
     expect(resolveCommand([]).message).toMatch(/^  triage \[test\|replay\|log\|show\|status\|feedback\]$/m)
   })

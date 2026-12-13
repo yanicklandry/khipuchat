@@ -3,6 +3,7 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { initDb, getDb } from '../src/db'
+import { TRIAGE_USAGE } from '../src/triage/usage'
 import { EMPTY_ACTION_CATALOG, snapshotCatalog } from '../src/triage/action-catalog'
 import { runTriageCli, type RunTriageCliOptions } from '../src/triage/cli'
 import { insertDecision, listDecisions } from '../src/triage/decision-store'
@@ -245,5 +246,28 @@ describe('khipu triage log, show, status, feedback (Req 12.7 to 12.11)', () => {
     expect(s.enabled).toBe(true)
     expect(s.rules_count).toBe(2)
     expect(s.last_24h['rule']).toBe(1)
+  })
+})
+
+describe('khipu triage on a fresh process (smoke regressions)', () => {
+  it('status and feedback open the archive before reading the global consumer state', async () => {
+    const file = path.join(dir, 'archive.db')
+    initDb(file)
+    registerVerdictConsumer('notifier')
+    const id = insertDecision(getDb(), importantDraft(null, 1), NOW_S) as number
+    getDb().close()
+    initDb(':memory:')
+    const openFile = (): ReturnType<typeof getDb> => initDb(file)
+    expect(await run(['status', '--json'], { openDb: openFile })).toBe(0)
+    expect((JSON.parse(out.join('\n')) as { downstream: Array<{ consumer: string }> }).downstream.map((d) => d.consumer)).toEqual(['notifier'])
+    getDb().close()
+    initDb(':memory:')
+    expect(await run(['feedback', String(id), 'important'], { openDb: openFile })).toBe(0)
+    getDb().close()
+  })
+
+  it('the usage is shared with the router', async () => {
+    expect(await run(['--help'])).toBe(0)
+    expect(out[0]).toBe(TRIAGE_USAGE)
   })
 })

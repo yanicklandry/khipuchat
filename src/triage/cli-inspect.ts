@@ -37,6 +37,7 @@ export const runShow: Handler = (args, ctx) => {
 const FEEDBACK: Record<string, 'not_important' | 'important'> = { 'not-important': 'not_important', not_important: 'not_important', important: 'important' }
 
 export const runFeedback: Handler = (args, ctx) => {
+  ctx.db() // recordFeedback writes through the archive opened here
   const [rawId, rawValue] = args.positionals
   const id = parseId(rawId)
   if (id === null) return notFound(ctx, 'decision', rawId ?? '(none)')
@@ -53,6 +54,7 @@ export const runFeedback: Handler = (args, ctx) => {
 }
 
 export const runStatus: Handler = (args, ctx) => {
+  ctx.db() // the consumer status readers use the archive opened here
   const load = ctx.config.disabled ? null : loadRulesFile(ctx.config.rulesPath)
   const enabled = load !== null && load.ok
   const reason = ctx.config.disabled ? 'KHIPU_TRIAGE=0' : load === null || load.ok ? null : load.missing ? 'no rules file' : 'invalid rules file'
