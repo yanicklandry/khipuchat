@@ -15,6 +15,10 @@ export interface SlackSettings {
   readonly activeWindowMs: number
   readonly threadWindowMs: number
   readonly maxThreadChecks: number
+  /** least time between two scans of a conversation's recent parents for new replies */
+  readonly threadScanMs: number
+  /** history pages a scan reads per poll; a longer window continues on the next poll */
+  readonly threadScanPages: number
   readonly conversationRefreshMs: number
   readonly authCheckMs: number
   readonly recheckMs: number
@@ -43,6 +47,8 @@ const NUMBERS: ReadonlyArray<readonly [NumberKey, string, number, number]> = [
   ['activeWindowMs', 'SLACK_ACTIVE_WINDOW_DAYS', 7, DAY_MS],
   ['threadWindowMs', 'SLACK_THREAD_WINDOW_DAYS', 7, DAY_MS],
   ['maxThreadChecks', 'SLACK_MAX_THREAD_CHECKS', 20, 1],
+  ['threadScanMs', 'SLACK_THREAD_SCAN_MS', 120_000, 1],
+  ['threadScanPages', 'SLACK_THREAD_SCAN_PAGES', 1, 1],
   ['conversationRefreshMs', 'SLACK_CONVERSATION_REFRESH_MS', 1_800_000, 1],
   ['authCheckMs', 'SLACK_AUTH_CHECK_MS', 1_800_000, 1],
   ['recheckMs', 'SLACK_REAUTH_RECHECK_MS', 3_600_000, 1],
