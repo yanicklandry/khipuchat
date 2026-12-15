@@ -74,7 +74,8 @@ export function treeViolations(files: readonly string[], imports: Imports, resol
       if (/beeper/i.test(spec)) bad.push(`${f}: beeper ${spec}`)
       if (target === null) {
         if (/^(telegram|whatsapp-web\.js|@slack\/|discord|signal|zca-js)/.test(spec)) bad.push(`${f}: messaging client ${spec}`)
-        if (/^(node:)?child_process$/.test(spec) && f !== 'src/actions/executor.ts') bad.push(`${f}: child_process`)
+        // executor.ts spawns the user's command; proc.ts only /bin/ps and the node watchdog.
+        if (/^(node:)?child_process$/.test(spec) && f !== 'src/actions/executor.ts' && f !== 'src/actions/proc.ts') bad.push(`${f}: child_process`)
         continue
       }
       if (/^src\/platforms\//.test(target)) bad.push(`${f}: platform ${target}`)
@@ -143,6 +144,11 @@ describe('action runner tree rules (Req 13.3; D6, D16)', () => {
     expect(childProcess).toHaveLength(1)
     expect(read('src/actions/executor.ts')).toMatch(/import \{ spawn as nodeSpawn \} from 'node:child_process'/)
     expect(read('src/actions/executor.ts')).toMatch(/shell:\s*false/)
+    const procSpawn = staticImports('src/actions/proc.ts').filter((i) => /child_process/.test(i.from))
+    expect(procSpawn).toHaveLength(1)
+    expect(read('src/actions/proc.ts')).toMatch(/import \{ spawn \} from 'node:child_process'/)
+    expect(read('src/actions/proc.ts').match(/spawn\(/g)).toHaveLength(2)
+    expect(read('src/actions/proc.ts').match(/shell: false/g)).toHaveLength(2)
   })
 
   it('fails on injected violations: shell option, exec, platform and beeper imports, daemon modules, lazy schema', () => {
