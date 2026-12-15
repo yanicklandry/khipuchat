@@ -3,8 +3,10 @@ import * as path from 'path'
 import { DeploymentConfigError, detectHostCapabilities } from './deployment'
 import { describeSkip, gatePlatform, type GateDeps } from './platform-capabilities'
 import { parseAccountArg } from './sync-runner'
+import { BUILTIN_PLATFORMS, type BuiltinPlatform } from './platforms/types'
 
-export const PLATFORMS = ['telegram', 'imessage', 'discord', 'slack', 'email', 'whatsapp', 'signal', 'facebook', 'zalo'] as const
+/** The built-in platforms, in run order. Plugin platforms come from src/plugins/platform-registry.ts. */
+export const PLATFORMS: readonly BuiltinPlatform[] = BUILTIN_PLATFORMS
 
 const PROJECT_ROOT = path.join(__dirname, '..')
 const TSX_BIN = path.join(PROJECT_ROOT, 'node_modules', '.bin', 'tsx')

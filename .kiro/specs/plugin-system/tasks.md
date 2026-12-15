@@ -1,22 +1,22 @@
 # Implementation Plan
 
-- [ ] 1. Foundation: platform types, plugin contract, fixtures and test harness
-- [ ] 1.1 Split the platform type and retype the core closed tables
+- [x] 1. Foundation: platform types, plugin contract, fixtures and test harness
+- [x] 1.1 Split the platform type and retype the core closed tables
   - Introduce the built-in platform set (today's nine names, same order as the existing platform list), a branded plugin platform name, and a narrowing check for built-in names
   - Retype to the built-in set: the sync-all platform list, the daemon's adapter factory table, host requirements, and the local-only and legacy env-var account tables
   - Until the registry exists, host-requirement and configured lookups for a non-built-in name throw "unknown platform" (2.3 replaces this)
   - The tests of these modules pass unchanged (the whole-project typecheck is the gate of 1.2)
   - _Requirements: 4.1_
-- [ ] 1.2 Retype the remaining platform consumers
+- [x] 1.2 Retype the remaining platform consumers
   - Notify `open_links` and triage `platform:` tables become built-in only (behaviour unchanged); every other consumer of the platform type compiles against the widened type, adding a built-in narrowing branch wherever a value indexes a built-in table
   - Typecheck passes for the whole project and the full existing test suite passes unchanged
   - _Requirements: 4.1_
-- [ ] 1.3 Write the plugin contract module
+- [x] 1.3 Write the plugin contract module
   - Self-contained module with the contract version, supported versions, host requirement values, chat and message shapes, archive operations, plugin adapter, adapter context and plugin object, exactly as in the design
   - A type-level test asserts the contract's chat type, message type and insert outcome value sets equal the archive's
   - The contract module has no imports and the type-level test passes
   - _Requirements: 2.1, 2.2, 2.3_
-- [ ] 1.4 Create the plugin fixtures and the shared test harness
+- [x] 1.4 Create the plugin fixtures and the shared test harness
   - Fixtures are CommonJS `index.js` folders with a type-only contract reference, loadable in vitest and in `tsx` child processes; unit tests may inject the require function instead
   - Valid echo plugin (platform `echo-test`, network requirement, configured when an env flag is set) writing one chat and a fixed message set on backfill and incremental sync, with a default poll interval
   - Broken fixtures: bad contract version, missing adapter factory, throws when loaded, built-in platform name, invalid name, duplicate of echo-test, macOS-only, and fails-on-sync (loads fine, throws during backfill and incremental sync)

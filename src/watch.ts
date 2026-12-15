@@ -6,7 +6,7 @@ import { initDb } from './db'
 import { runAdapterCycle } from './watch-events'
 import { runSinglePass, startDaemonServices, stopDaemonServices, type StartedService } from './daemon-services'
 import { rebuildEmbeddings } from './index-embeddings'
-import type { AdapterFactory, Platform, PlatformAdapter } from './platforms/types'
+import type { AdapterFactory, BuiltinPlatform, Platform, PlatformAdapter } from './platforms/types'
 import { loadRegistry } from './account-registry'
 import { DeploymentConfigError, logStartupWarnings } from './deployment'
 import { describeSkip, gatePlatform } from './platform-capabilities'
@@ -135,7 +135,7 @@ process.on('SIGTERM', () => { void shutdown() })
 
 // ---- Startup ----
 
-const ADAPTER_FACTORIES: Record<Platform, AdapterFactory> = {
+const ADAPTER_FACTORIES: Record<BuiltinPlatform, AdapterFactory> = {
   telegram: createTelegramAdapter,
   discord: createDiscordAdapter,
   slack: (account, credentials) => createSlackAdapter(account, credentials, { deps: { reload: () => reloadSlackFields(account) } }),

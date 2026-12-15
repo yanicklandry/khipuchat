@@ -63,7 +63,7 @@ type Captures = Readonly<Record<string, string>>
 /** null when the conditions do not all hold; otherwise the regex captures (possibly empty). */
 function conditionsHold(c: RuleConditions, input: MatchInput, identity: TriageIdentity, text: string): Captures | null {
   const lowerAccount = input.chat.account.toLowerCase()
-  if (c.platform !== null && !c.platform.includes(input.chat.platform)) return null
+  if (c.platform !== null && !(c.platform as readonly string[]).includes(input.chat.platform)) return null
   if (c.account !== null && !c.account.some((a) => a.toLowerCase() === lowerAccount)) return null
   if (c.chat !== null && !chatMatches(c.chat, input)) return null
   if (c.chat_type !== null && !c.chat_type.includes(input.chat.type)) return null

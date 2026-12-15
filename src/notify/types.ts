@@ -1,5 +1,5 @@
 // The notifier vocabulary (notifier design: NotifyTypes). Types and constants only.
-import type { Platform } from '../platforms/types'
+import type { BuiltinPlatform, Platform } from '../platforms/types'
 import type { JsonValue, Urgency } from '../triage/types'
 import type { AccountHealthStatus } from '../account-health'
 
@@ -53,7 +53,8 @@ export interface NotifyFileConfig {
   /** 60..604800, default 21600 */
   readonly stale_after_s: number
   readonly system_alerts: SystemAlertConfig
-  readonly open_links: Readonly<Partial<Record<Platform, string>>>
+  /** Built-in platforms only; a plugin platform gets no template (plugin-system design). */
+  readonly open_links: Readonly<Partial<Record<BuiltinPlatform, string>>>
   /** IANA, validated */
   readonly default_timezone: string | null
 }

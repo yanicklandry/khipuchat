@@ -1,5 +1,5 @@
 // Shared triage vocabulary (triage-agent design: TriageTypes). Types and constants only.
-import type { Platform } from '../platforms/types'
+import type { BuiltinPlatform, Platform } from '../platforms/types'
 import type { ChatType, MessageType } from '../db'
 import type { PresenceView } from '../presence/types'
 import type { LlmDestination, LlmProviderKind } from '../llm-types'
@@ -99,7 +99,8 @@ export type ChatSelector =
   | { readonly kind: 'name_or_external'; readonly value: string }
 
 export interface RuleConditions {
-  readonly platform: readonly Platform[] | null
+  /** Built-in platforms only (plugin-system design). */
+  readonly platform: readonly BuiltinPlatform[] | null
   readonly account: readonly string[] | null
   readonly chat: readonly ChatSelector[] | null
   readonly chat_type: readonly ChatType[] | null

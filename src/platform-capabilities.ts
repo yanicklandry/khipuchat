@@ -6,10 +6,14 @@
 import { loadRegistry, type AccountRegistry } from './account-registry'
 import { DeploymentConfigError, detectHostCapabilities, type DeploymentProfile, type HostCapabilities } from './deployment'
 import { selectedSignalBackend } from './platforms/signal/backend-select'
-import type { Platform, PlatformRequirement } from './platforms/types'
+import type { BuiltinPlatform, Platform, PlatformRequirement } from './platforms/types'
+
+function isBuiltin(platform: Platform): platform is BuiltinPlatform {
+  return Object.prototype.hasOwnProperty.call(PLATFORM_REQUIREMENTS, platform)
+}
 
 /** 'signal-backend' means the requirement depends on the selected Signal backend. */
-export const PLATFORM_REQUIREMENTS: Readonly<Record<Platform, PlatformRequirement | 'signal-backend'>> = {
+export const PLATFORM_REQUIREMENTS: Readonly<Record<BuiltinPlatform, PlatformRequirement | 'signal-backend'>> = {
   telegram: 'network',
   discord: 'network',
   slack: 'network',
@@ -22,10 +26,10 @@ export const PLATFORM_REQUIREMENTS: Readonly<Record<Platform, PlatformRequiremen
 }
 
 /** Platforms that count as configured without any credential. */
-const CONFIGURED_BY_DEFAULT: ReadonlySet<Platform> = new Set(['imessage', 'whatsapp', 'zalo'])
+const CONFIGURED_BY_DEFAULT: ReadonlySet<BuiltinPlatform> = new Set(['imessage', 'whatsapp', 'zalo'])
 
 /** Env vars of which any one marks the platform as configured. */
-const CREDENTIAL_ENV_VARS: Partial<Record<Platform, readonly string[]>> = {
+const CREDENTIAL_ENV_VARS: Partial<Record<BuiltinPlatform, readonly string[]>> = {
   telegram: ['TELEGRAM_API_ID', 'TELEGRAM_API_HASH', 'TELEGRAM_PHONE_NUMBER'],
   discord: ['DISCORD_TOKEN'],
   slack: ['SLACK_USER_TOKEN'],
@@ -46,6 +50,7 @@ export interface GateDeps {
 }
 
 export function requirementFor(platform: Platform, env: NodeJS.ProcessEnv = process.env): PlatformRequirement {
+  if (!isBuiltin(platform)) throw new Error(`unknown platform "${platform}"`)
   const requirement = PLATFORM_REQUIREMENTS[platform]
   if (requirement !== 'signal-backend') return requirement
   return selectedSignalBackend(env) === 'cli' ? 'network' : 'local-session'
@@ -69,6 +74,7 @@ export function isConfigured(
   registry?: AccountRegistry,
   env: NodeJS.ProcessEnv = process.env,
 ): boolean {
+  if (!isBuiltin(platform)) throw new Error(`unknown platform "${platform}"`)
   if (CONFIGURED_BY_DEFAULT.has(platform)) return true
   // A Beeper token says nothing about the signal-cli backend.
   const signalCli = platform === 'signal' && selectedSignalBackend(env) === 'cli'
