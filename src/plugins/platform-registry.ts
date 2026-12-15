@@ -60,6 +60,11 @@ function hostForLoading(env: NodeJS.ProcessEnv): HostCapabilities {
   }
 }
 
+/** A registry for a given env and folder, host from that env; not the process registry. */
+export function createPlatformRegistryForEnv(env: NodeJS.ProcessEnv, cwd: string): PlatformRegistry {
+  return createPlatformRegistry({ env, cwd, host: hostForLoading(env) })
+}
+
 let current: PlatformRegistry | null = null
 
 /** The process registry, built on first use from process.env and the current folder. */
@@ -72,7 +77,7 @@ export function getPlatformRegistry(): PlatformRegistry {
 
 /** Builds the process registry for a given env (an entry point that runs with a prepared env). */
 export function initPlatformRegistry(env: NodeJS.ProcessEnv, cwd: string = process.cwd()): PlatformRegistry {
-  current = createPlatformRegistry({ env, cwd, host: hostForLoading(env) })
+  current = createPlatformRegistryForEnv(env, cwd)
   return current
 }
 

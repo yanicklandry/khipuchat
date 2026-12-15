@@ -49,7 +49,7 @@
   - Unit tests on an in-memory archive show echo-test chats and messages stored with the plugin platform and account, and a second run inserting no duplicates
   - _Requirements: 2.2, 5.7_
 
-- [ ] 3. Integration: sync paths, status, doctor and CLI filters
+- [x] 3. Integration: sync paths, status, doctor and CLI filters
 - [x] 3.1 Add the plugin sync entry and route `khipu sync` to it
   - Runnable entry that takes a plugin platform name and the usual flags, loads the registry, refuses an unknown or skipped name with its reason (exit 1), gates the platform with the usual skip messages (exit 0), and runs the existing sync entrypoint with the wrapped factory; accounts from the account config, else one `default` account
   - `khipu sync <name>` and `<name>@<account>` accept loaded plugin names and spawn this entry; built-in commands never load plugin code; help text lists loaded plugin platforms
@@ -60,18 +60,18 @@
   - The daemon logs the load report once, then appends wrapped plugin adapters after the built-ins; a plugin platform with no config accounts runs one `default` account; the interval env var name maps hyphens to underscores
   - Tests in their own file show the plugin runs after the built-ins, the fails-on-sync fixture does not stop the others, a plugin with no config accounts runs in the daemon as `default`, and `WATCH_INTERVAL_ECHO_TEST_MS` overrides the plugin default
   - _Requirements: 3.2, 3.3, 5.2, 5.3, 5.4, 5.5, 5.7_
-- [ ] 3.3 (P) Show plugin platforms in sync status
+- [x] 3.3 (P) Show plugin platforms in sync status
   - The sync status view iterates all registry platforms so plugin platforms and their accounts show their last sync time, never-synced state, or newest-message fallback like built-ins
   - Tests in their own file seed echo-test messages through the adapter wrapper and set the sync state with the existing sync-state setter (no dependency on the sync entry) and show the status output lists echo-test with its sync time
   - _Boundary: khipu-sync-status_
   - _Requirements: 5.6_
-- [ ] 3.4 (P) Report plugins in `khipu doctor`
+- [x] 3.4 (P) Report plugins in `khipu doctor`
   - New plugin check: one info line when no list exists, an info line when the server profile ignores a present list, an ok finding per loaded plugin (folder, platform, contract version), a warning per skipped entry with a fix
   - The unknown config key check accepts loaded plugin names; archive checks iterate all registry platforms
   - Tests cover each finding kind and show a skipped plugin is a warning, not an error; no change to the shared database modules
   - _Boundary: PluginChecks, doctor_
   - _Requirements: 7.1, 7.2, 7.3_
-- [ ] 3.5 (P) Accept plugin and archived platforms in CLI filters
+- [x] 3.5 (P) Accept plugin and archived platforms in CLI filters
   - The CLI platform filter takes a known-platforms set; both CLI callers (query CLI and `khipu list`) build it from built-in names, loaded plugin names and a new read-only query for platforms present in the archive; unknown names keep today's error and message
   - Tests in their own file: `--platform echo-test` is accepted with the plugin listed, and still accepted after the plugin is removed while its messages remain in the archive; `--platform nope` errors as before
   - _Boundary: cli-filters, cli, khipu-list, db-readonly_

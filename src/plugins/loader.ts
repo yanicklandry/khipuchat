@@ -139,13 +139,21 @@ export function loadPlugins(deps: LoaderDeps): LoadReport {
   const requireModule = deps.requireModule ?? ((absolutePath: string) => nodeRequire(absolutePath))
   const folderExists = deps.folderExists ?? isDirectory
   const loaded: LoadedPlugin[] = []
-  const skipped: SkippedPlugin[] = list.errors.map((error) => ({
-    folder: null,
-    reason: { kind: 'list-entry', detail: error.reason },
-  }))
+  const skipped: SkippedPlugin[] = []
   const firstFolderByName = new Map<string, string>()
 
-  for (const { folder } of list.entries) {
+  // Entries and entry errors in list order; a whole-file error has no entries.
+  const items = [
+    ...list.errors.map((error) => ({ index: error.index ?? -1, error: error.reason, folder: null })),
+    ...list.entries.map((entry) => ({ index: entry.index, error: null, folder: entry.folder })),
+  ].sort((a, b) => a.index - b.index)
+
+  for (const item of items) {
+    if (item.folder === null) {
+      skipped.push({ folder: null, reason: { kind: 'list-entry', detail: item.error ?? 'invalid entry' } })
+      continue
+    }
+    const folder = item.folder
     if (!folderExists(folder)) {
       skipped.push({ folder, reason: { kind: 'missing-folder' } })
       continue
