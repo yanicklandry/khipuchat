@@ -192,6 +192,7 @@ src/
     ├── health-policy.ts             # gateCycle, healthFromFailure, throttle tracking (pure)
     ├── conversations.ts             # ConversationDirectory: cached discovery, watch matching, chat upsert, DM names, position init
     ├── threads.ts                   # ThreadSync: record parents, fetch new replies, re-check active threads
+    ├── thread-scan.ts               # late-reply scan of the thread window (revision 2026-12-15)
     ├── channel-sync.ts              # pollConversation (incremental), importHistory (chunked backfill)
     ├── cycle.ts                     # runSlackCycle: gate, auth check, refresh, plan, execute, record health (no sync_state write, D1)
     ├── sync.ts                      # createSlackAdapter (modified), one-shot main with mode and force options
@@ -548,6 +549,8 @@ export interface SlackSettings {
   readonly activeWindowMs: number            // SLACK_ACTIVE_WINDOW_DAYS, default 7
   readonly threadWindowMs: number            // SLACK_THREAD_WINDOW_DAYS, default 7
   readonly maxThreadChecks: number           // SLACK_MAX_THREAD_CHECKS, default 20
+  readonly threadScanMs: number              // SLACK_THREAD_SCAN_MS, default 120000 (revision 2026-12-15)
+  readonly threadScanPages: number           // SLACK_THREAD_SCAN_PAGES, default 1 (revision 2026-12-15)
   readonly conversationRefreshMs: number     // SLACK_CONVERSATION_REFRESH_MS, default 1_800_000
   readonly authCheckMs: number               // SLACK_AUTH_CHECK_MS, default 1_800_000
   readonly recheckMs: number                 // SLACK_REAUTH_RECHECK_MS, default 3_600_000
@@ -935,6 +938,23 @@ export function recheckActiveThreads(deps: ThreadSyncDeps, channelId: string, ch
 - Threads already re-checked by `syncThreadsForPage` in the same poll are not re-checked again.
 - A tracked thread whose `latest_reply` moves when its parent reappears in a later read becomes active again (5.3).
 
+#### Revision 2026-12-15: late first replies (5.2)
+
+**Gap**: a thread is tracked only when a read shows its parent with `reply_count > 0`. An incremental read returns messages newer than the read position only, so a parent read before anyone replied is never returned again: its first reply, and every later one, was never fetched or seen by triage.
+
+**Decision: a bounded late-reply scan** (`slack/thread-scan.ts`, `scanThreads`). During an incremental poll whose read completed, the conversation's history inside the thread window (`oldest = now - threadWindowMs`) is read again, at most `threadScanPages` pages (default 1, 200 messages) per poll and at most once per `threadScanMs` (default 2 minutes; never more than once per poll, so the effective cadence is the slower of the two). Every parent with replies is recorded through the same `recordThreads` used for read pages; parents whose `latest_reply` moved become pending. The scan fetches no replies itself: the poll's `recheckActiveThreads` fetches pending threads first, still capped by `maxThreadChecks` (5.7), so a scan that finds many threads spreads their fetches over later polls.
+- **Resume**: a window longer than the page limit continues on the next poll from the oldest message read (`slack_thread_scan.before_ts`); a pass ends when it reaches the window start, then waits `threadScanMs`.
+- **Fewer blind re-checks**: parents the scan just saw without new replies are skipped by the poll's re-check, so one history call replaces up to `maxThreadChecks` `conversations.replies` calls for threads whose parent is inside the window. Threads whose parent is older than the window keep the blind re-check (5.3). Polls where the scan is not due re-check as before.
+- **Origin**: the first scan of a conversation stores a baseline (`slack_thread_scan.baseline_ts`). Replies with a ts at or before it predate the scan (missed by earlier versions) and are stored inside the `historical` scope, so an upgrade does not flood triage with a week of old replies; replies after it are new messages.
+- **Deleted threads**: `thread_not_found` from `conversations.replies` settles the thread (known replies marked fetched, activity cleared), so it no longer takes a re-check slot on every poll. Other failures are retried as before (5.6).
+- **Table size**: at the end of each pass, fully fetched threads idle for twice the window are pruned (the pruning the data model allowed); pending threads are kept.
+- **Rate limits**: the scan is one `conversations.history` call through the same per-method limiter. A scan stopped by the deadline or a rate limit ends the poll as `partial` (the read position already moved); auth and restricted end the cycle; other failures leave the scan for the next poll. A read that stopped early skips the scan (the backlog goes first).
+- **Backends**: the session (`xoxc`) and app (`xoxp`) backends both use `conversations.history`, which returns `reply_count` and `latest_reply` on parents; no new method or scope.
+
+**Rejected alternatives**: re-checking every message of the window with `conversations.replies` (one call per message); `search.messages` (needs `search:read` on the app backend, search index lag, day-granularity filters); `subscriptions.thread.getView` and `client.counts` (undocumented, only threads the user follows); real-time events (no socket in this design).
+
+**Known limit (5.3 as written)**: a new reply to a parent older than the thread window, in a thread idle longer than the window, is not seen.
+
 #### ChannelSync (`slack/channel-sync.ts`)
 
 | Field | Detail |
@@ -1232,7 +1252,8 @@ CREATE TABLE IF NOT EXISTS account_health (
 );
 ```
 - No secrets in any column. Schemas are created on every archive open by `initDb` through message-events' `src/schema-registry.ts`, which lists `applyAccountHealthSchema` and `applySlackSchema` (D6); `db.ts` is unchanged by this spec and no module creates tables lazily on first use.
-- Thread rows older than twice the thread window may be pruned by the cycle once per day (keeps the table small).
+- Thread rows older than twice the thread window may be pruned by the cycle once per day (keeps the table small). Revision 2026-12-15: pruned at the end of each late-reply scan pass, fully fetched threads only.
+- Revision 2026-12-15: `slack_thread_scan` (account, channel_id, baseline_ts, before_ts, scanned_at epoch ms), one row per scanned conversation, created by `applySlackSchema` with `IF NOT EXISTS` (a new table, so existing archives need no column migration).
 
 ## Error Handling
 
@@ -1301,6 +1322,7 @@ CREATE TABLE IF NOT EXISTS account_health (
 
 ## Performance & Scalability
 - Request budget per workspace at defaults with 10 watched conversations: about 10 history calls plus up to 20 thread re-checks per watched conversation per minute in the worst case; the limiter caps Tier 3 methods at 40 per minute, so excess thread re-checks spill to later cycles, watched history first.
+- Revision 2026-12-15: the late-reply scan adds one history call per conversation every 2 minutes at most (5 per minute for 10 watched conversations), and on those polls removes the blind `conversations.replies` re-checks of parents it saw, so the replies load usually drops.
 - Discovery: one `users.conversations` pass per 30 minutes instead of a full list every cycle.
 - History import: 5 pages (1000 messages) per cycle by default, after poll work, so first import of a large workspace takes several hours while watched conversations stay timely.
 

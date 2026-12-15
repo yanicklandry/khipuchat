@@ -234,3 +234,20 @@
   - Static test that Slack modules and the account health store import no Beeper module, no event store or event bus module, and no notifier module; the two schema modules import only types; no Slack module calls the platform last-synced writer
   - A full fake cycle with captured logs, health rows, and status output contains neither the token nor the cookie
   - _Requirements: 3.12, 10.1, 10.5_
+
+- [x] 9. Revision 2026-12-15: late first replies (design "Revision 2026-12-15")
+- [x] 9.1 Add the late-reply scan settings and state
+  - `SLACK_THREAD_SCAN_MS` (default 120000) and `SLACK_THREAD_SCAN_PAGES` (default 1) in settings and the Slack guide; the `slack_thread_scan` table in the Slack schema module; store methods to read and save scan progress, settle a deleted thread and prune idle fetched threads
+  - Tests: settings defaults, docs list every setting, schema creates the table, prune keeps pending threads
+  - _Requirements: 5.2, 5.3_
+
+- [x] 9.2 Implement the scan and wire it into incremental polls
+  - Re-read the thread window at most once per scan interval and a bounded number of pages per poll, resume a long window on the next poll, record parents through the shared thread recorder, let the capped re-check fetch pending threads and skip parents the scan just saw
+  - Replies older than the conversation's first scan are stored as history; deleted threads stop being retried
+  - Tests in a thread scan test file with the fake Slack API: a late first reply is stored as a new message, cadence, page bound and resume, re-check cap, history baseline, fewer blind re-checks, deleted thread, rate limit during the scan
+  - _Requirements: 5.2, 5.6, 5.7_
+
+- [x] 9.3 Replace the end-to-end thread workaround with a real late reply
+  - The end-to-end scenario reads a parent with no replies, then a first reply is posted minutes later and must be stored within the watched cadence as a new-message event; the test fails without 9.2
+  - _Requirements: 5.2_
+
