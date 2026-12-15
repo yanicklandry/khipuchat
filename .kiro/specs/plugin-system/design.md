@@ -119,13 +119,21 @@ tests/fixtures/plugins/
 ├── missing-factory/       # no createAdapter
 ├── throws-on-load/        # throws at require time
 ├── builtin-name/          # platform "telegram"
-└── echo-duplicate/        # same platform name as echo
+├── echo-duplicate/        # same platform name as echo
+├── fails-on-sync/         # loads fine, throws in backfill and incremental sync
+├── macos-only/            # requirement macos
+└── invalid-name/          # platform "Bad_Name"
+tests/helpers/
+└── plugin-run-dir.ts      # temp run dir + temp archive + khipu.plugins.json for unit and child-process tests
 tests/
 ├── plugin-list-file.test.ts
 ├── plugin-loader.test.ts
 ├── platform-registry.test.ts
 ├── plugin-adapter-wrapper.test.ts
-├── plugin-sync.test.ts          # sync-entry, sync-all, khipu dispatch, daemon, sync status
+├── plugin-sync-entry.test.ts    # sync-entry + khipu dispatch (child processes)
+├── plugin-sync-all.test.ts      # sync-all + daemon
+├── plugin-sync-status.test.ts   # sync status view
+├── plugin-cli-filters.test.ts   # CLI platform filter
 ├── plugin-doctor.test.ts
 └── plugin-query-parity.test.ts  # MCP handlers, CLI, web return echo-test messages alike
 ```
@@ -435,7 +443,7 @@ export function createPlatformRegistry(deps: LoaderDeps): PlatformRegistry   // 
 export function resetPlatformRegistryForTests(): void
 ```
 - State: one registry per process, built on first use from `process.env`, `process.cwd()` and `detectHostCapabilities()`.
-- `platform-capabilities.ts` `requirementFor` / `isConfigured` call `registry.pluginFor(p)` for non-built-in names.
+- `platform-capabilities.ts` `requirementFor` / `isConfigured` call `registry.pluginFor(p)` for non-built-in names. A plugin platform is configured when `plugin.isConfigured(env)` is true OR the account config lists at least one account for it (same OR rule as built-ins).
 
 #### AdapterWrapper (`src/plugins/adapter-wrapper.ts`)
 
@@ -485,11 +493,13 @@ export function pluginFindings(report: LoadReport): Finding[]
 ### Integration edits (summary only)
 - **types.ts**: `BuiltinPlatform` union (unchanged names), `PluginPlatform = string & { readonly __pluginPlatform: true }`, `Platform = BuiltinPlatform | PluginPlatform`, `isBuiltinPlatform(p: string): p is BuiltinPlatform`.
 - **sync-all.ts**: after the built-in loop, for each `registry.pluginPlatforms()` spawn the sync entry; gating identical (5.2).
-- **watch.ts**: plugin adapters appended after built-ins using `pluginAdapterFactory`; `getIntervalMs` env key `WATCH_INTERVAL_${name.toUpperCase().replace(/-/g, '_')}_MS` (5.7).
+- **watch.ts**: plugin adapters appended after built-ins using `pluginAdapterFactory`; a plugin platform with zero config accounts runs one `default` account with empty credentials (same rule as SyncEntry, 5.5); `getIntervalMs` env key `WATCH_INTERVAL_${name.toUpperCase().replace(/-/g, '_')}_MS` (5.7).
 - **khipu.ts**: known set = `registry.allPlatforms()`; plugin names spawn `src/plugins/sync-entry.ts` (5.1). The registry loads only when the name is not built-in, so built-in commands never load plugin code.
 - **khipu-sync-status.ts**: iterate `registry.allPlatforms()` (5.6).
 - **doctor**: add `pluginFindings`; `environment-checks` treats plugin names as known config keys; `archive-checks` iterates `registry.allPlatforms()`.
-- **cli-filters.ts**: `parseQueryFilters(args, { knownPlatforms })`; the CLI passes built-ins ∪ plugin names ∪ `SELECT DISTINCT platform FROM chats` (6.2, 6.3); unknown names keep today's error (6.4).
+- **cli-filters.ts**: `parseQueryFilters(args, { knownPlatforms })`; both callers (`src/cli.ts`, `src/khipu-list.ts`) pass built-ins ∪ plugin names ∪ archive platforms from a new `listArchivePlatforms(db)` query in `src/db-readonly.ts` (6.2, 6.3); unknown names keep today's error (6.4).
+- **notify / triage**: `open_links` and triage `platform:` tables are retyped to `BuiltinPlatform` (behaviour unchanged, built-in only).
+- **Fixtures**: plugin fixtures are CommonJS `index.js` files with a type-only contract reference (JSDoc), so they load both in vitest (unit tests may also inject `requireModule`) and in `tsx` child processes.
 - **Unchanged**: MCP tool registry, query handlers, web routes and UI (letter fallback icon covers 6.5), DB schema.
 
 ## Data Models

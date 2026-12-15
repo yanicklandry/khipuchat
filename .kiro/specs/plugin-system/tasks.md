@@ -1,0 +1,91 @@
+# Implementation Plan
+
+- [ ] 1. Foundation: platform types, plugin contract, fixtures and test harness
+- [ ] 1.1 Split the platform type and retype the core closed tables
+  - Introduce the built-in platform set (today's nine names, same order as the existing platform list), a branded plugin platform name, and a narrowing check for built-in names
+  - Retype to the built-in set: the sync-all platform list, the daemon's adapter factory table, host requirements, and the local-only and legacy env-var account tables
+  - Until the registry exists, host-requirement and configured lookups for a non-built-in name throw "unknown platform" (2.3 replaces this)
+  - The tests of these modules pass unchanged (the whole-project typecheck is the gate of 1.2)
+  - _Requirements: 4.1_
+- [ ] 1.2 Retype the remaining platform consumers
+  - Notify `open_links` and triage `platform:` tables become built-in only (behaviour unchanged); every other consumer of the platform type compiles against the widened type, adding a built-in narrowing branch wherever a value indexes a built-in table
+  - Typecheck passes for the whole project and the full existing test suite passes unchanged
+  - _Requirements: 4.1_
+- [ ] 1.3 Write the plugin contract module
+  - Self-contained module with the contract version, supported versions, host requirement values, chat and message shapes, archive operations, plugin adapter, adapter context and plugin object, exactly as in the design
+  - A type-level test asserts the contract's chat type, message type and insert outcome value sets equal the archive's
+  - The contract module has no imports and the type-level test passes
+  - _Requirements: 2.1, 2.2, 2.3_
+- [ ] 1.4 Create the plugin fixtures and the shared test harness
+  - Fixtures are CommonJS `index.js` folders with a type-only contract reference, loadable in vitest and in `tsx` child processes; unit tests may inject the require function instead
+  - Valid echo plugin (platform `echo-test`, network requirement, configured when an env flag is set) writing one chat and a fixed message set on backfill and incremental sync, with a default poll interval
+  - Broken fixtures: bad contract version, missing adapter factory, throws when loaded, built-in platform name, invalid name, duplicate of echo-test, macOS-only, and fails-on-sync (loads fine, throws during backfill and incremental sync)
+  - Shared helper that creates a temporary run directory with a temporary archive and a `khipu.plugins.json`, usable by in-process tests and by spawned child processes
+  - A smoke test loads every fixture module and builds a run directory with the helper
+  - _Requirements: 9.3_
+
+- [ ] 2. Core: plugin list, loader, registry and adapter wrapper
+- [ ] 2.1 Read and validate the plugin list file
+  - Resolve `khipu.plugins.json` with the same rule as the other data files beside the archive (env override `KHIPU_PLUGINS_CONFIG`) and register it among the known data files
+  - Report absent file, malformed or unreadable file, and non-string entries as errors without throwing; resolve relative folders against the file's directory
+  - Add the file to `.gitignore`
+  - Unit tests show: absent file yields no plugins and no warning; relative and absolute folders resolve; each bad entry yields one error naming the file and reason
+  - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.6_
+- [ ] 2.2 Load plugin folders and build the load report
+  - Load each listed folder in list order with injectable require and folder-exists functions; catch every load error
+  - Validate the exported plugin (required parts, host requirement value, contract version, name pattern, built-in name conflict, duplicate name keeping the first) and record one skip reason per failure
+  - Under the server deployment profile load nothing and mark the report as ignored by profile; never fetch anything over the network
+  - Provide human-readable skip descriptions and a one-time startup log of the report (including the single "ignored in the server deployment" line when a list exists)
+  - Unit tests over every fixture produce the expected loaded set and skip reasons
+  - _Requirements: 1.4, 1.5, 2.4, 2.5, 3.2, 4.2, 4.3, 4.4, 4.5, 8.1, 8.3_
+- [ ] 2.3 Build the platform registry and route capability lookups to it
+  - Per-process memoized registry over built-in platforms and the load report: all platforms (built-ins in existing order, then plugins in list order), plugin platforms, name parsing, plugin lookup; a test-only reset and a constructor taking injected loader inputs
+  - Host-requirement and configured lookups for plugin platforms go to the registry; a plugin platform is configured when the plugin says so OR the account config lists an account for it
+  - Unit tests show gating returns run, unsupported and not-configured for the echo and macOS-only fixtures, and that a config-file account alone makes a plugin configured
+  - _Requirements: 3.1, 4.1, 5.3, 5.4, 5.5_
+- [ ] 2.4 Wrap plugin adapters into internal sync adapters
+  - Build an adapter factory for a plugin platform that hands the plugin archive operations bound to the open database, the platform and the account, mapping contract fields to archive chat and message records
+  - Create the plugin adapter once per internal adapter, expose its default poll interval, and let plugin errors propagate to the existing runner and daemon handling
+  - Unit tests on an in-memory archive show echo-test chats and messages stored with the plugin platform and account, and a second run inserting no duplicates
+  - _Requirements: 2.2, 5.7_
+
+- [ ] 3. Integration: sync paths, status, doctor and CLI filters
+- [ ] 3.1 Add the plugin sync entry and route `khipu sync` to it
+  - Runnable entry that takes a plugin platform name and the usual flags, loads the registry, refuses an unknown or skipped name with its reason (exit 1), gates the platform with the usual skip messages (exit 0), and runs the existing sync entrypoint with the wrapped factory; accounts from the account config, else one `default` account
+  - `khipu sync <name>` and `<name>@<account>` accept loaded plugin names and spawn this entry; built-in commands never load plugin code; help text lists loaded plugin platforms
+  - Tests in their own file run real child processes against a helper run directory: first run backfills and stores echo-test messages, second run is incremental with no duplicates, `--force` runs a full backfill, `@acct` uses that account, an unknown name keeps today's error
+  - _Requirements: 3.3, 5.1, 5.5_
+- [ ] 3.2 Include plugin platforms in sync all and the daemon
+  - Sync all runs each loaded plugin platform through the plugin sync entry after the built-ins, with the same gating and flag forwarding, and continues when a plugin exits non-zero
+  - The daemon logs the load report once, then appends wrapped plugin adapters after the built-ins; a plugin platform with no config accounts runs one `default` account; the interval env var name maps hyphens to underscores
+  - Tests in their own file show the plugin runs after the built-ins, the fails-on-sync fixture does not stop the others, a plugin with no config accounts runs in the daemon as `default`, and `WATCH_INTERVAL_ECHO_TEST_MS` overrides the plugin default
+  - _Requirements: 3.2, 3.3, 5.2, 5.3, 5.4, 5.5, 5.7_
+- [ ] 3.3 (P) Show plugin platforms in sync status
+  - The sync status view iterates all registry platforms so plugin platforms and their accounts show their last sync time, never-synced state, or newest-message fallback like built-ins
+  - Tests in their own file seed echo-test messages through the adapter wrapper and set the sync state with the existing sync-state setter (no dependency on the sync entry) and show the status output lists echo-test with its sync time
+  - _Boundary: khipu-sync-status_
+  - _Requirements: 5.6_
+- [ ] 3.4 (P) Report plugins in `khipu doctor`
+  - New plugin check: one info line when no list exists, an info line when the server profile ignores a present list, an ok finding per loaded plugin (folder, platform, contract version), a warning per skipped entry with a fix
+  - The unknown config key check accepts loaded plugin names; archive checks iterate all registry platforms
+  - Tests cover each finding kind and show a skipped plugin is a warning, not an error; no change to the shared database modules
+  - _Boundary: PluginChecks, doctor_
+  - _Requirements: 7.1, 7.2, 7.3_
+- [ ] 3.5 (P) Accept plugin and archived platforms in CLI filters
+  - The CLI platform filter takes a known-platforms set; both CLI callers (query CLI and `khipu list`) build it from built-in names, loaded plugin names and a new read-only query for platforms present in the archive; unknown names keep today's error and message
+  - Tests in their own file: `--platform echo-test` is accepted with the plugin listed, and still accepted after the plugin is removed while its messages remain in the archive; `--platform nope` errors as before
+  - _Boundary: cli-filters, cli, khipu-list, db-readonly_
+  - _Requirements: 6.2, 6.3, 6.4_
+
+- [ ] 4. Validation and documentation
+- [ ] 4.1 Surface parity and failure isolation end to end
+  - Seed echo-test data through a real plugin sync; MCP handlers, CLI and web routes return the same chats and messages, including full-text search; the web UI shows the neutral letter icon for echo-test
+  - With the fails-on-sync and throws-on-load fixtures listed alongside echo-test, built-in sync and the echo-test sync still succeed, and archived echo-test data stays queryable after echo-test is removed from the list
+  - Parity and isolation tests pass and the full suite passes under Node 24
+  - _Requirements: 3.2, 3.3, 3.4, 6.1, 6.2, 6.5_
+- [ ] 4.2 Write the plugin docs and update steering
+  - Operator guide: list, check (`khipu doctor`) and remove a plugin; server deployment ignores plugins; plugins are trusted code with full archive access
+  - Author guide: contract and version, host requirements, account credentials, the configured rule and the default account rule, archive operations, interval override, how load and sync failures are reported, native-module Node ABI note
+  - Steering structure and tech files describe the plugins directory and the widened platform type
+  - The docs exist and contain no WeChat-specific code, key extraction steps or decryption details
+  - _Requirements: 8.2, 9.1, 9.2, 9.4_
