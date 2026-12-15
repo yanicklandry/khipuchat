@@ -8,6 +8,7 @@ import { DeploymentConfigError, detectHostCapabilities, type HostCapabilities } 
 import { BUILTIN_PLATFORMS, isBuiltinPlatform, type BuiltinPlatform, type Platform, type PluginPlatform } from '../platforms/types'
 import type { KhipuPlugin } from './contract'
 import { loadPlugins, type LoadedPlugin, type LoadReport, type LoaderDeps } from './loader'
+import { withRunDirEnv } from './run-dir-env'
 
 export interface PlatformRegistry {
   readonly report: LoadReport
@@ -60,18 +61,20 @@ function hostForLoading(env: NodeJS.ProcessEnv): HostCapabilities {
   }
 }
 
-/** A registry for a given env and folder, host from that env; not the process registry. */
+/**
+ * A registry for a given env and folder, host from that env plus the folder's .env;
+ * not the process registry.
+ */
 export function createPlatformRegistryForEnv(env: NodeJS.ProcessEnv, cwd: string): PlatformRegistry {
-  return createPlatformRegistry({ env, cwd, host: hostForLoading(env) })
+  const seen = withRunDirEnv(env, cwd)
+  return createPlatformRegistry({ env: seen, cwd, host: hostForLoading(seen) })
 }
 
 let current: PlatformRegistry | null = null
 
-/** The process registry, built on first use from process.env and the current folder. */
+/** The process registry, built on first use from process.env, .env and the current folder. */
 export function getPlatformRegistry(): PlatformRegistry {
-  if (current === null) {
-    current = createPlatformRegistry({ env: process.env, cwd: process.cwd(), host: hostForLoading(process.env) })
-  }
+  if (current === null) current = createPlatformRegistryForEnv(process.env, process.cwd())
   return current
 }
 

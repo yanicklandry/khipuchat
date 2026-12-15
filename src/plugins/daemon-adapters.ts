@@ -7,7 +7,7 @@ import type { HostCapabilities } from '../deployment'
 import { describeSkip, gatePlatform } from '../platform-capabilities'
 import type { PlatformAdapter } from '../platforms/types'
 import { pluginAdapterFactory } from './adapter-wrapper'
-import { sanitizeForLog } from './loader'
+import { errorMessage } from './loader'
 import type { PlatformRegistry } from './platform-registry'
 
 export interface PluginDaemonDeps {
@@ -34,10 +34,16 @@ export function pluginDaemonAdapters(deps: PluginDaemonDeps): PlatformAdapter[] 
         adapters.push(factory('default', { name: 'default', fields: {} }))
         continue
       }
-      for (const account of accounts) adapters.push(factory(account, deps.accounts.credentialsFor(platform, account)))
+      // Each account on its own: one account's problem does not stop its siblings.
+      for (const account of accounts) {
+        try {
+          adapters.push(factory(account, deps.accounts.credentialsFor(platform, account)))
+        } catch (err) {
+          deps.error(`[${platform}/${account}] plugin account not started: ${errorMessage(err)}`)
+        }
+      }
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err)
-      deps.error(`[${platform}] plugin not started: ${sanitizeForLog(message)}`)
+      deps.error(`[${platform}] plugin not started: ${errorMessage(err)}`)
     }
   }
   return adapters

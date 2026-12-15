@@ -314,7 +314,8 @@ describe('gate module imports', () => {
   })
 
   it('keeps the plugin registry chain free of platform adapters and serial sync', () => {
-    expect(runtimeImports('plugins/platform-registry.ts').sort()).toEqual(['../deployment', '../platforms/types', './loader'])
+    expect(runtimeImports('plugins/platform-registry.ts').sort()).toEqual(['../deployment', '../platforms/types', './loader', './run-dir-env'])
+    expect(runtimeImports('plugins/run-dir-env.ts').sort()).toEqual(['dotenv', 'node:fs', 'node:path'])
     expect(runtimeImports('plugins/loader.ts').sort()).toEqual([
       '../platforms/types',
       './contract',

@@ -340,6 +340,10 @@ export function resolveCommand(argv: readonly string[], deps?: ResolveDeps): Com
       if (!PLATFORM_SET.has(platform) && !plugin) return unknownPlatform(platform, deps)
 
       const configuredAccounts = deps?.listAccounts(platform) ?? []
+      // A plugin with no listed account syncs as `default`, which `khipu sync` status shows.
+      if (plugin && account === 'default' && configuredAccounts.length === 0) {
+        return { kind: 'run', script: SYNC_ENTRY, args: [platform, ...rest] }
+      }
       if (!configuredAccounts.includes(account)) {
         // An unsupported host is why no account can work here, so it is the error to report.
         const refusal = deps?.hostRefusal?.(platform as Platform)

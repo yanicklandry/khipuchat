@@ -56,7 +56,7 @@ A plugin that fails to load is skipped with a warning, and everything else keeps
 | does not export a valid plugin | a required field or function is missing |
 | contract version is not supported | `apiVersion` is not one this khipuchat supports |
 | platform name is invalid | `platform` is not lowercase letters, digits and hyphens starting with a letter |
-| built-in platform or reserved name | `platform` is a built-in platform name, or the reserved name `all` |
+| built-in platform or reserved name | `platform` is a built-in platform name, or a reserved name (`all`, `constructor`) |
 | already used | an earlier entry in the list uses the same platform name; the first one wins |
 
 A malformed `khipu.plugins.json` is reported the same way and no plugin loads. An entry that is not a non-empty string is reported and the other entries still load.
@@ -71,7 +71,7 @@ Remove its entry from `khipu.plugins.json` (or delete the file to remove them al
 
 A plugin account is configured in one of two ways:
 
-- **Environment only.** If the plugin's `isConfigured(env)` returns true and `khipu.config.json` lists no account for it, khipuchat syncs one account named `default`.
+- **Environment only.** If the plugin's `isConfigured(env)` returns true and `khipu.config.json` lists no account for it, khipuchat syncs one account named `default` (`khipu sync my-platform` or `khipu sync my-platform@default`). The environment includes the `.env` file of the folder you run khipu from, as for built-in platforms.
 - **Account registry.** List accounts under the plugin's platform name in `khipu.config.json`, as for built-in platforms. Each entry needs a `name`; the other fields are passed to the plugin as credentials, and a value that starts with `$` is read from the environment:
 
   ```json
@@ -88,7 +88,7 @@ A plugin with neither is skipped with the usual "not configured" line.
 
 ### Daemon interval
 
-The sync daemon polls each plugin account on an interval: the plugin's own `pollIntervalMs` if it sets one, otherwise the daemon default. Override it with `WATCH_INTERVAL_<NAME>_MS`, where `<NAME>` is the platform name in uppercase with hyphens replaced by underscores. For `my-platform`, that is `WATCH_INTERVAL_MY_PLATFORM_MS=600000`.
+The sync daemon polls each plugin account on an interval: the plugin's own `pollIntervalMs` if it sets one (a whole number of milliseconds from 1000 up to 2147483647, about 24.8 days; a value outside that range is ignored), otherwise the daemon default. Override it with `WATCH_INTERVAL_<NAME>_MS`, where `<NAME>` is the platform name in uppercase with hyphens replaced by underscores. For `my-platform`, that is `WATCH_INTERVAL_MY_PLATFORM_MS=600000`.
 
 ### Triage and notifications
 
@@ -130,7 +130,7 @@ The test fixture [`tests/fixtures/plugins/echo`](../tests/fixtures/plugins/echo/
 | Field | Meaning |
 |---|---|
 | `apiVersion` | The contract version the plugin is written against. This khipuchat supports version `1`. A change to any shape in the contract gets a new version. |
-| `platform` | The platform name stored with every chat: lowercase letters, digits and hyphens, starting with a letter. It must not be a built-in name (`telegram`, `imessage`, `discord`, `slack`, `email`, `whatsapp`, `signal`, `facebook`, `zalo`) or `all`. |
+| `platform` | The platform name stored with every chat: lowercase letters, digits and hyphens, starting with a letter. It must not be a built-in name (`telegram`, `imessage`, `discord`, `slack`, `email`, `whatsapp`, `signal`, `facebook`, `zalo`), `all` or `constructor`. |
 | `requirement` | What the host must provide: `network` (runs anywhere), `local-session` (needs a desktop session on the local install) or `macos` (needs a Mac). A host that cannot meet it skips the plugin with the usual line. |
 | `isConfigured(env)` | Whether the environment holds enough to sync a `default` account. Keep it fast and free of side effects. A throw counts as false. |
 | `createAdapter(context)` | Builds the adapter for one account. |
@@ -154,7 +154,7 @@ The archive is usable only while `runBackfill` or `syncIncremental` runs; a call
 ### How failures are reported
 
 - **Load failures** (see the table above) are printed as `[plugins] skipped: ...` lines at the start of `khipu sync all`, the sync daemon and the `khipu sync` status, and shown by `khipu doctor`. The plugin does not run; nothing else is affected.
-- **Sync failures**: an error thrown by `createAdapter`, `runBackfill` or `syncIncremental` fails that account's sync, with the message prefixed by `[<platform>/<account>]`. `khipu sync <name>` exits 1. `khipu sync all` and the daemon log it and go on with the other platforms; the daemon retries on the next interval.
+- **Sync failures**: an error thrown by `createAdapter`, `runBackfill` or `syncIncremental` fails that account's sync. Its message is logged on one line, with control characters replaced by spaces. `khipu sync <name>` exits 1. `khipu sync all` and the daemon log it and go on with the other platforms; the daemon retries on the next interval.
 
 Each plugin sync in `khipu sync all` runs in its own child process, so a crash there stops only that plugin.
 

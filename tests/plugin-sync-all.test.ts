@@ -135,7 +135,7 @@ describe('daemon plugin adapters', () => {
     }
     const adapters = pluginDaemonAdapters({ platforms, accounts, env: { ECHO_TEST_CONFIGURED: '1' }, host: LOCAL_MAC, ...io })
     expect(adapters.map((a) => a.platform)).toEqual(['echo-test'])
-    expect(lines.error).toEqual(['[fails-on-sync-test] plugin not started: bad credentials'])
+    expect(lines.error).toEqual(['[fails-on-sync-test/x] plugin account not started: bad credentials'])
   })
 
   it('a failing plugin cycle does not stop the echo cycle', async () => {

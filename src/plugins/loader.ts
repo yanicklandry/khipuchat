@@ -11,7 +11,9 @@ import { readPluginList } from './plugin-list-file'
 export const PLUGIN_NAME_PATTERN = /^[a-z][a-z0-9-]*$/
 
 /** Names a plugin cannot take besides the built-in platforms: `khipu sync all` is a command. */
-const RESERVED_NAMES: ReadonlySet<string> = new Set(['all'])
+// `all` is the `khipu sync all` keyword; `constructor` would hit Object.prototype in
+// platform-keyed lookups (labels, icons).
+const RESERVED_NAMES: ReadonlySet<string> = new Set(['all', 'constructor'])
 
 const HOST_REQUIREMENTS: readonly HostRequirement[] = ['macos', 'local-session', 'network']
 
@@ -73,13 +75,26 @@ export function sanitizeForLog(text: string, max = MAX_DETAIL): string {
   return flat.length > max ? `${flat.slice(0, max)}...` : flat
 }
 
-function errorDetail(err: unknown): string {
-  if (err instanceof Error) return sanitizeForLog(`${err.name}: ${err.message}`)
+/**
+ * A thrown value's message as one safe log line. Never throws, whatever the value
+ * (a non-string message, a throwing getter or toString).
+ */
+export function errorMessage(err: unknown): string {
   try {
-    return sanitizeForLog(String(err))
+    const text = err instanceof Error ? String(err.message) : String(err)
+    return sanitizeForLog(text)
   } catch {
     return 'unprintable error'
   }
+}
+
+function errorDetail(err: unknown): string {
+  try {
+    if (err instanceof Error) return sanitizeForLog(`${String(err.name)}: ${String(err.message)}`)
+  } catch {
+    // fall through to the plain form
+  }
+  return errorMessage(err)
 }
 
 /** The exported plugin object: `module.exports = plugin` or a `default` export. */
@@ -100,28 +115,34 @@ function validateShape(candidate: unknown): Validation {
     return { ok: false, reason: { kind: 'invalid-export', missing: ['plugin object'] } }
   }
   const value = candidate as Record<string, unknown>
+  // Each property is read once: a getter cannot pass the check and then change.
+  const apiVersion = value['apiVersion']
+  const name = value['platform']
+  const requirement = value['requirement']
+  const isConfigured = value['isConfigured']
+  const createAdapter = value['createAdapter']
   const missing: string[] = []
-  if (typeof value['apiVersion'] !== 'number' || !Number.isInteger(value['apiVersion'])) missing.push('apiVersion')
-  if (typeof value['platform'] !== 'string') missing.push('platform')
-  if (!HOST_REQUIREMENTS.includes(value['requirement'] as HostRequirement)) missing.push('requirement')
-  if (typeof value['isConfigured'] !== 'function') missing.push('isConfigured')
-  if (typeof value['createAdapter'] !== 'function') missing.push('createAdapter')
-  if (missing.length > 0) return { ok: false, reason: { kind: 'invalid-export', missing } }
+  if (typeof apiVersion !== 'number' || !Number.isInteger(apiVersion)) missing.push('apiVersion')
+  if (typeof name !== 'string') missing.push('platform')
+  if (!HOST_REQUIREMENTS.includes(requirement as HostRequirement)) missing.push('requirement')
+  if (typeof isConfigured !== 'function') missing.push('isConfigured')
+  if (typeof createAdapter !== 'function') missing.push('createAdapter')
+  if (missing.length > 0 || typeof apiVersion !== 'number' || typeof name !== 'string') {
+    return { ok: false, reason: { kind: 'invalid-export', missing } }
+  }
 
-  const apiVersion = value['apiVersion'] as number
   if (!SUPPORTED_PLUGIN_API_VERSIONS.includes(apiVersion)) {
     return { ok: false, reason: { kind: 'unsupported-version', declared: apiVersion, supported: SUPPORTED_PLUGIN_API_VERSIONS } }
   }
-  const name = value['platform'] as string
   if (!PLUGIN_NAME_PATTERN.test(name)) return { ok: false, reason: { kind: 'invalid-name', name } }
   if (isBuiltinPlatform(name) || RESERVED_NAMES.has(name)) return { ok: false, reason: { kind: 'builtin-conflict', name } }
   // A frozen snapshot: later changes to the plugin's own object cannot rename it.
   const plugin: KhipuPlugin = Object.freeze({
     apiVersion,
     platform: name,
-    requirement: value['requirement'] as HostRequirement,
-    isConfigured: (value['isConfigured'] as KhipuPlugin['isConfigured']).bind(candidate),
-    createAdapter: (value['createAdapter'] as KhipuPlugin['createAdapter']).bind(candidate),
+    requirement: requirement as HostRequirement,
+    isConfigured: (isConfigured as KhipuPlugin['isConfigured']).bind(candidate),
+    createAdapter: (createAdapter as KhipuPlugin['createAdapter']).bind(candidate),
   })
   return { ok: true, plugin }
 }

@@ -10,8 +10,9 @@ import { describeSkip as describeGateSkip, gatePlatform } from '../platform-capa
 import { runSyncEntrypoint } from '../sync-runner'
 import type { PluginPlatform } from '../platforms/types'
 import { pluginAdapterFactory } from './adapter-wrapper'
-import { describeSkip } from './loader'
-import { getPlatformRegistry, type PlatformRegistry } from './platform-registry'
+import { describeSkip, errorMessage } from './loader'
+import { initPlatformRegistry, type PlatformRegistry } from './platform-registry'
+import { withRunDirEnv } from './run-dir-env'
 
 export interface PluginSyncIo {
   readonly out: (line: string) => void
@@ -60,11 +61,13 @@ export function checkPluginPlatform(
 
 async function main(argv: readonly string[]): Promise<number> {
   const io: PluginSyncIo = { out: (line) => console.log(line), err: (line) => console.error(line) }
-  const registry = getPlatformRegistry()
-  const check = checkPluginPlatform(argv[0], registry, process.env, io)
+  // The run directory's .env counts, as for built-ins: the profile and the plugin's settings.
+  const env = withRunDirEnv(process.env, process.cwd())
+  const registry = initPlatformRegistry(env)
+  const check = checkPluginPlatform(argv[0], registry, env, io)
   if (check.kind === 'exit') return check.code
   const db = initDb(resolveDbPathOrExit())
-  const factory = pluginAdapterFactory(check.platform, registry.pluginFor(check.platform), process.env)
+  const factory = pluginAdapterFactory(check.platform, registry.pluginFor(check.platform), env)
   await runSyncEntrypoint(check.platform, factory, db, argv)
   return 0
 }
@@ -73,7 +76,7 @@ if (require.main === module) {
   main(process.argv.slice(2))
     .then((code) => process.exit(code))
     .catch((err: unknown) => {
-      console.error(err instanceof Error ? err.message : err)
+      console.error(errorMessage(err))
       process.exit(1)
     })
 }
