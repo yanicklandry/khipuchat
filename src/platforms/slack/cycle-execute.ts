@@ -1,8 +1,10 @@
 /**
  * Executes one cycle plan within the time budget: due polls (watched first), first
- * reads of new conversations, then history import with what is left of the budget.
+ * reads of new conversations, late-reply scans of the conversations just polled, then
+ * history import with what is left of the budget.
  */
-import { importHistory, initializeConversation, makeStoreMessage, pollConversation, type ChannelSyncDeps, type PollOutcome } from './channel-sync'
+import { importHistory, initializeConversation, makeStoreMessage, pollConversation, scanConversation, type ChannelSyncDeps, type PollOutcome } from './channel-sync'
+import { scanDue } from './thread-scan'
 import type { SlackClient } from './client'
 import type { ConversationDirectory } from './conversations'
 import type { CycleContext } from './cycle'
@@ -61,20 +63,11 @@ export async function executePlan(input: ExecuteInput): Promise<ExecuteResult> {
   let stop: SlackFailure | null = null
   const touched = new Set<number>()
 
-  const run = async (id: string, op: (view: ConversationView) => Promise<PollOutcome>): Promise<void> => {
-    const view = fresh(id)
-    if (view === null) return
-    if (outOfTime || stop !== null || (deadline !== null && clock.now() >= deadline)) {
-      outOfTime = true
-      deferred++
-      return
-    }
-    historyCalls++
-    const outcome = await op(view)
-    polled++
+  /** Adds an outcome to the cycle totals; an auth or restricted failure stops the cycle. */
+  const applyOutcome = (view: ConversationView, outcome: PollOutcome): void => {
     if (outcome.kind === 'stop') { stop = outcome.failure; return }
     if (outcome.kind === 'skipped') {
-      directory.logOnce(`skip:${id}`, `[slack/${account}] skipped ${view.name ?? id}: ${describeFailure(outcome.failure)}`)
+      directory.logOnce(`skip:${view.id}`, `[slack/${account}] skipped ${view.name ?? view.id}: ${describeFailure(outcome.failure)}`)
       return
     }
     if (outcome.stored > 0) touched.add(view.state.chatId)
@@ -84,9 +77,39 @@ export async function executePlan(input: ExecuteInput): Promise<ExecuteResult> {
       if (outcome.failure.kind === 'deadline') outOfTime = true
     }
   }
+  const timeLeft = (): boolean => !outOfTime && stop === null && (deadline === null || clock.now() < deadline)
 
-  for (const item of plan.poll) await run(item.channelId, (v) => pollConversation(deps, v, deadline))
+  const run = async (id: string, op: (view: ConversationView) => Promise<PollOutcome>): Promise<PollOutcome | null> => {
+    const view = fresh(id)
+    if (view === null) return null
+    if (!timeLeft()) {
+      outOfTime = true
+      deferred++
+      return null
+    }
+    historyCalls++
+    const outcome = await op(view)
+    polled++
+    applyOutcome(view, outcome)
+    return outcome
+  }
+
+  // Conversations read completely in this cycle, with their read time before it: candidates for the late-reply scan.
+  const scanQueue: Array<{ readonly id: string; readonly previousReadAt: number | null }> = []
+  for (const item of plan.poll) {
+    const previousReadAt = fresh(item.channelId)?.state.lastPolledAt ?? null
+    const outcome = await run(item.channelId, (v) => pollConversation(deps, v, deadline))
+    if (outcome?.kind === 'ok') scanQueue.push({ id: item.channelId, previousReadAt })
+  }
   for (const item of plan.initialize) await run(item.channelId, (v) => initializeConversation(deps, v, deadline))
+  // Late-reply scans use only the time left after every due read (revision 2026-12-15, 5.2).
+  for (const item of scanQueue) {
+    if (!timeLeft()) break
+    const view = fresh(item.id)
+    if (view === null || !scanDue(deps, item.id, clock.now())) continue
+    historyCalls++
+    applyOutcome(view, await scanConversation(deps, view, item.previousReadAt, deadline))
+  }
   const pages = mode === 'one-shot' ? undefined : settings.backfillPagesPerCycle
   // One-shot runs import the full history, including conversations initialized just now.
   const backfill = mode === 'one-shot' ? planCycle(views(), settings, clock.now(), mode).backfill : plan.backfill

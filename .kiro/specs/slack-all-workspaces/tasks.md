@@ -234,3 +234,20 @@
   - Static test that Slack modules and the account health store import no Beeper module, no event store or event bus module, and no notifier module; the two schema modules import only types; no Slack module calls the platform last-synced writer
   - A full fake cycle with captured logs, health rows, and status output contains neither the token nor the cookie
   - _Requirements: 3.12, 10.1, 10.5_
+
+- [x] 9. Revision 2026-12-15: late first replies (design "Revision 2026-12-15")
+- [x] 9.1 Add the late-reply scan settings and state
+  - `SLACK_THREAD_SCAN_MS` (default 120000) and `SLACK_THREAD_SCAN_PAGES` (default 1) in settings and the Slack guide; the `slack_thread_scan` table in the Slack schema module; store methods to read and save scan progress and to settle a deleted thread
+  - Tests: settings defaults, docs list every setting, schema creates the table
+  - _Requirements: 5.2, 5.3_
+
+- [x] 9.2 Implement the scan and run it after the cycle's reads
+  - One bounded history read per scan: the newest page of the thread window every scan interval, else the next older pages of a pass through the window; record parents through the shared thread recorder and fetch the pending threads under the re-check cap
+  - The cycle scans conversations whose read completed, only after every due read and first read, with the budget left
+  - Replies at or before the conversation's read before its first scan are stored as history; deleted threads stop being retried even while their parent is listed; failures other than deadline and rate limit wait the scan interval
+  - Tests in a thread scan test file and the cycle test file with the fake Slack API: a late first reply is stored as a new message, cadence, a long window walked page by page while the newest page is still read on time, history baseline including a new reply in a tracked thread, re-check cap, deleted thread, rate limit and other failures, scans after every due read
+  - _Requirements: 5.2, 5.6, 5.7, 6.1_
+
+- [x] 9.3 Replace the end-to-end thread workaround with a real late reply
+  - The end-to-end scenario reads a parent with no replies, then a first reply is posted minutes later and must be stored within the watched cadence as a new-message event; the test fails without 9.2
+  - _Requirements: 5.2_
