@@ -34,7 +34,7 @@ Outside the 7:
 | slack thread replies posted after the parent was read (slack-all-workspaces req 5.2) | L | done: PR #26 | none |
 | quarantine a chat that fails on every sync (message-events follow-up, PR #23) | M | done: PR #28 | none |
 | action runner: commands left running when the daemon crashes | N | done: PR #27 | none |
-| daemon SIGABRT (`mutex lock failed`) when it stops | O | started on master; whichever plugin-system branch merges later takes master in | none |
+| daemon SIGABRT (`mutex lock failed`) when it stops | O | proposed, not started | owner starts the lane card |
 
 ## What the owner needs to do
 
