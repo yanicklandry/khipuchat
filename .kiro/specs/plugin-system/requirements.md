@@ -48,7 +48,7 @@ The plugin system lets an operator add a messaging platform to khipuchat without
 **Objective:** As an operator, I want a broken plugin to never break the rest of khipuchat, so that my built-in platforms keep syncing.
 
 #### Acceptance Criteria
-1. When the sync, sync all, background daemon, sync status, doctor, MCP server, CLI or web UI starts, the khipuchat system shall load every valid plugin in the plugin list.
+1. When the sync, sync all, background daemon, sync status, doctor or a CLI command that takes a platform name starts, the khipuchat system shall load every valid plugin in the plugin list. The MCP server and the web UI serve plugin messages from the archive and do not run plugin code (refined during design, 2026-12-15).
 2. If a plugin folder is missing or the plugin fails while loading, the khipuchat system shall skip that plugin, log a warning naming the plugin and the error, and continue starting.
 3. If a plugin platform fails during a sync run, the khipuchat system shall record the failure for that platform and continue with the other platforms, the same way it handles a built-in platform failure.
 4. While a plugin is skipped, the khipuchat system shall keep serving messages that platform already archived.
