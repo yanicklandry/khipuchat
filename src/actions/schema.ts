@@ -36,6 +36,8 @@ export function applyActionsSchema(db: Database.Database): void {
       config_version         TEXT    NOT NULL,
       report_state           TEXT    NOT NULL DEFAULT 'none' CHECK (report_state IN ('none', 'pending', 'sent')),
       report_notification_id INTEGER,
+      proc_pgid              INTEGER,
+      proc_start             TEXT,
       created_at             INTEGER NOT NULL,
       updated_at             INTEGER NOT NULL
     );
@@ -46,4 +48,8 @@ export function applyActionsSchema(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_action_runs_report ON action_runs(report_state) WHERE report_state = 'pending';
     CREATE INDEX IF NOT EXISTS idx_action_runs_created ON action_runs(created_at);
   `)
+  // Added after the first release: the command's process group and start identity (orphans.ts).
+  const columns = new Set((db.pragma('table_info(action_runs)') as { name: string }[]).map((c) => c.name))
+  if (!columns.has('proc_pgid')) db.exec('ALTER TABLE action_runs ADD COLUMN proc_pgid INTEGER')
+  if (!columns.has('proc_start')) db.exec('ALTER TABLE action_runs ADD COLUMN proc_start TEXT')
 }

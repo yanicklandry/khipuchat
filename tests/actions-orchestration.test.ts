@@ -7,6 +7,8 @@ import { createReporter } from '../src/actions/reporter'
 import { createRunService, type RunService } from '../src/actions/run-service'
 import { getRun, insertRun } from '../src/actions/run-store'
 import type { RegistrySource } from '../src/actions/registry'
+import { createOrphanReaper } from '../src/actions/orphans'
+import type { ProcessTable } from '../src/actions/proc'
 import { createSweeper } from '../src/actions/sweeper'
 import { createWorker } from '../src/actions/worker'
 import { insertApproval } from '../src/notify/approvals'
@@ -136,9 +138,11 @@ describe('worker (Req 4.11, 6.3, 12.1, 12.2)', () => {
 
 describe('sweeper (Req 4.8, 8.3, 8.5, 12.6, 12.7)', () => {
   const OWN = `daemon:host-a:${process.pid}:beef`
-  const sweeper = (over: { isAlive?: (pid: number) => boolean } = {}) => createSweeper({ db, registry, nowS: clock.nowS, log: lg, executor: OWN, ...over })
+  const sweeper = () => createSweeper({ db, registry, nowS: clock.nowS, log: lg, executor: OWN })
+  const noProcesses: ProcessTable = { identify: () => Promise.resolve(null), groupExists: () => false, signalGroup: () => false }
+  const reaper = (isAlive: (pid: number) => boolean) => createOrphanReaper({ db, registry, nowS: clock.nowS, log: lg, executor: OWN, table: noProcesses, isAlive })
 
-  it('interrupts this daemon\'s earlier running rows and dead daemons\' rows on this host, never re-executing them', () => {
+  it('interrupts this daemon\'s earlier running rows and dead daemons\' rows on this host, never re-executing them', async () => {
     const ids = ['T-1', 'T-2', 'T-3', 'T-4', 'T-5'].map((t) => svc.createFromCli('example-report', { transaction_id: t }, 'queue').id)
     const set = (id: number, executor: string): void => { db.prepare("UPDATE action_runs SET status = 'running', executor = ? WHERE id = ?").run(executor, id) }
     const [previousLife, dead, alive, otherContainer, current] = ids
@@ -148,8 +152,8 @@ describe('sweeper (Req 4.8, 8.3, 8.5, 12.6, 12.7)', () => {
     // Another container on the same volume: same pid as ours, but its pids mean nothing here (review finding 1).
     set(otherContainer, `daemon:host-b:${process.pid}:0004`)
     set(current, OWN)
-    expect(sweeper({ isAlive: (pid) => pid === 424242 }).interruptOwnRunning()).toBe(2)
-    expect(getRun(db, previousLife)).toMatchObject({ status: 'interrupted', status_reason: 'daemon_restart', report_state: 'pending' })
+    expect(await reaper((pid) => pid === 424242).reapStartup()).toBe(2)
+    expect(getRun(db, previousLife)).toMatchObject({ status: 'interrupted', status_reason: 'daemon_restart', status_detail: 'no process recorded', report_state: 'pending' })
     expect(getRun(db, dead)?.status).toBe('interrupted')
     for (const id of [alive, otherContainer, current]) expect(getRun(db, id)?.status).toBe('running')
   })

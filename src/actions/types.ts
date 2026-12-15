@@ -103,6 +103,10 @@ export interface ActionRun {
   readonly config_version: string
   readonly report_state: ReportState
   readonly report_notification_id: number | null
+  /** the command's process group (its leader's pid) while a daemon runs it; never shown in reports */
+  readonly proc_pgid: number | null
+  /** the leader's start identity (proc.ts), so a reused pid is never mistaken for the command */
+  readonly proc_start: string | null
   readonly created_at: number
   readonly updated_at: number
 }

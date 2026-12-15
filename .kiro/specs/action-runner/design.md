@@ -1,5 +1,7 @@
 # Design Document: action-runner
 
+**Revision 2026-12-15 (lane action-orphan-commands, follow-up of PR #25)**: Requirement 8.3 now also stops the command a crashed daemon left running. Two layers: (1) the executor starts a parent-death watchdog next to each command (`src/actions/proc.ts`: a detached `node -e` process holding a pipe from the daemon; end of the pipe without `done` => SIGTERM then SIGKILL to the command's group; it exits once the group is gone); (2) `action_runs` gains `proc_pgid` and `proc_start` (added by `ALTER TABLE` in `schema.ts` when missing), the worker records them once the started process is identified as its own child leading its own group, and the new orphan reaper (`src/actions/orphans.ts`) replaces `sweeper.interruptOwnRunning`: at startup it takes over (guarded `executor` swap, one process wins) each running row of an earlier or dead daemon on this host, signals the recorded group only when the leader's start identity still matches, and completes the row `interrupted daemon_restart` with a fixed detail (`command stopped`, `command had already ended`, `process id reused, nothing stopped`, ...). Same-host daemon rows past timeout + 60 s go through the same check (`interrupted lost`); the sweeper's overdue check keeps only other executors. `child_process` is allowed in `proc.ts` besides `executor.ts` (spawn without shell, `/bin/ps` and the watchdog only). Coverage by platform and the uncovered cases are in `docs/ACTIONS.md`.
+
 ## Overview
 **Purpose**: This feature turns an allowlisted suggested action into a safely executed, logged, and reported run. It owns the operator's action registry (`khipu.actions.json`), implements the two seams that triage-agent and notifier reserved for it (the action catalog and the "Do it" offer) and exports them through one composition function (`composeActionSeams({ env })`) that message-events' shared daemon wiring (`composeSharedWiring(env)` in `src/daemon-wiring.ts`) places in `DaemonSharedWiring` for triage and notifier, consumes the verdict feed and the approval feed as the consumer `action-runner`, executes each run's preconfigured command without a shell under a timeout, records every run in `action_runs`, and reports results through `queueNotification`.
 
@@ -826,7 +828,7 @@ export function createWorker(deps: WorkerDeps): Worker
 
 ```typescript
 export interface Sweeper {
-  interruptOwnRunning(): number            // startup: running rows with executor 'daemon' => interrupted daemon_restart (8.3)
+  interruptOwnRunning(): number            // startup: running rows with executor 'daemon' => interrupted daemon_restart (8.3). Revision 2026-12-15: moved to OrphanReaper.reapStartup (orphans.ts), which first stops the recorded command when it is still ours
   expireOffers(): number                   // awaiting rows with suggested_at + offerMaxAgeS < now => expired offer_expired (4.8)
   expireUnclaimedLaptop(): number          // queued laptop rows with queued_at + laptopClaimTtlS < now (server profile) => expired not_claimed (12.6)
   interruptOverdue(): number               // running rows with started_at + timeout_s + 60 < now, executor not 'daemon' => interrupted lost (12.7)
@@ -988,6 +990,8 @@ CREATE TABLE IF NOT EXISTS action_runs (
   config_version         TEXT    NOT NULL,
   report_state           TEXT    NOT NULL DEFAULT 'none' CHECK (report_state IN ('none', 'pending', 'sent')),
   report_notification_id INTEGER,
+  proc_pgid              INTEGER,            -- revision 2026-12-15: the command's process group
+  proc_start             TEXT,               -- revision 2026-12-15: its leader's start identity
   created_at             INTEGER NOT NULL,
   updated_at             INTEGER NOT NULL
 );

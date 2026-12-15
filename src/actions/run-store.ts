@@ -125,3 +125,18 @@ export function complete(db: Database.Database, id: number, executor: string, do
 }
 
 export { toRun, type Row as RunRow }
+
+/** Records the process group and leader identity of a run this executor is running (orphans.ts). */
+export function recordProcess(db: Database.Database, id: number, executor: string, pgid: number, start: string, nowS: number): boolean {
+  return db.prepare(`UPDATE action_runs SET proc_pgid = ?, proc_start = ?, updated_at = ?
+    WHERE id = ? AND status = 'running' AND executor = ?`).run(pgid, start.slice(0, 200), nowS, id, executor).changes > 0
+}
+
+/**
+ * Takes over a running row left by another executor, so exactly one process stops its command
+ * and records it; false when the row is no longer running under `fromExecutor`.
+ */
+export function takeOverRunning(db: Database.Database, id: number, fromExecutor: string, toExecutor: string, nowS: number): boolean {
+  return db.prepare(`UPDATE action_runs SET executor = ?, updated_at = ? WHERE id = ? AND status = 'running' AND executor = ?`)
+    .run(toExecutor, nowS, id, fromExecutor).changes > 0
+}
