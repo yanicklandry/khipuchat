@@ -101,7 +101,10 @@ export function recordThreads(deps: ThreadSyncDeps, channelId: string, page: rea
       account: deps.account, channelId, threadTs,
       latestReplyTs: maxTs(stored?.latestReplyTs ?? null, latest),
       fetchedReplyTs: stored?.fetchedReplyTs ?? null,
-      lastActivityAt: Math.max(stored?.lastActivityAt ?? 0, tsToEpochSeconds(latest ?? threadTs)),
+      // A settled thread (deleted in Slack) stays inactive until a newer reply shows up.
+      lastActivityAt: stored !== null && (latest === null || (stored.latestReplyTs !== null && compareTs(latest, stored.latestReplyTs) <= 0))
+        ? stored.lastActivityAt
+        : Math.max(stored?.lastActivityAt ?? 0, tsToEpochSeconds(latest ?? threadTs)),
     }
     deps.store.upsertThread(merged)
     recorded.set(threadTs, deps.store.getThread(deps.account, channelId, threadTs) ?? merged)
@@ -133,6 +136,22 @@ export async function recheckActiveThreads(
     threads.push(t)
   }
   for (const thread of threads) {
+    if (acc.stop !== null) break
+    await fetchThread(deps, thread, chatId, deadline, acc)
+  }
+  return result(acc)
+}
+
+/**
+ * Fetches up to maxThreadChecks threads with known replies not fetched yet, most recently
+ * active first, without the blind re-check of other active threads. Used after a late-reply
+ * scan has marked threads as pending.
+ */
+export async function fetchPendingThreads(
+  deps: ThreadSyncDeps, channelId: string, chatId: number, deadline: number | null,
+): Promise<ThreadSyncOutcome> {
+  const acc: Acc = { checked: 0, stored: 0, failed: [], handled: [], stop: null }
+  for (const thread of deps.store.listPendingThreads(deps.account, channelId, deps.settings.maxThreadChecks)) {
     if (acc.stop !== null) break
     await fetchThread(deps, thread, chatId, deadline, acc)
   }

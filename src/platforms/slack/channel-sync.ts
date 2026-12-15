@@ -8,7 +8,7 @@ import type { SlackClient } from './client'
 import { isBotMessage, mapMessage, senderNameFor } from './mapping'
 import type { ConversationView } from './scheduler'
 import { scanThreads } from './thread-scan'
-import { recheckActiveThreads, syncThreadsForPage, type ThreadSyncDeps, type ThreadSyncOutcome } from './threads'
+import { fetchPendingThreads, recheckActiveThreads, syncThreadsForPage, type ThreadSyncDeps, type ThreadSyncOutcome } from './threads'
 import { compareTs } from './ts'
 import type { MessageBatch, SlackFailure, SlackIdentity, SlackMessage } from './types'
 
@@ -53,28 +53,13 @@ async function storeBatch(deps: ChannelSyncDeps, view: ConversationView, batch: 
   return stored
 }
 
-/**
- * Threads of the page, then (incremental reads only) the late-reply scan of recent
- * parents and a re-check of pending and recently active threads. Parents the scan just
- * saw without new replies are not re-checked.
- */
+/** Threads of the page, then a re-check of other recently active threads (incremental reads only). */
 async function syncThreads(
   deps: ChannelSyncDeps, view: ConversationView, batch: MessageBatch, deadline: number | null, recheck: boolean,
 ): Promise<ThreadSyncOutcome> {
   const page = await syncThreadsForPage(deps, view.id, view.state.chatId, batch.messages, deadline)
   if (!recheck || page.stop !== null) return page
-  const skip = new Set(page.handled)
-  // A read that stopped early leaves a backlog: newer messages come before the scan.
-  const scan = batch.complete ? await scanThreads(deps, view.id, deadline) : { kind: 'not_due' as const }
-  if (scan.kind === 'failed') {
-    // auth and restricted end the cycle; deadline and rate limit end this poll. Other
-    // failures (one conversation, transient) leave the scan for the next poll.
-    const k = scan.failure.kind
-    if (k === 'auth' || k === 'restricted' || k === 'deadline' || k === 'rate_limited') return { ...page, stop: scan.failure }
-  } else if (scan.kind === 'scanned') {
-    for (const ts of scan.fresh) skip.add(ts)
-  }
-  const again = await recheckActiveThreads(deps, view.id, view.state.chatId, deps.now(), deadline, skip)
+  const again = await recheckActiveThreads(deps, view.id, view.state.chatId, deps.now(), deadline, new Set(page.handled))
   return {
     checked: page.checked + again.checked,
     stored: page.stored + again.stored,
@@ -194,4 +179,25 @@ export async function importHistory(
     if (batch.newestTs !== null) deps.store.setCursor(deps.account, view.id, batch.newestTs, view.state.lastPolledAt ?? deps.now())
     return afterThreads(threads, stored, null)
   })
+}
+
+/**
+ * Late-reply scan of one conversation polled in this cycle (revision 2026-12-15, 5.2),
+ * then a fetch of the threads it found with new replies, under maxThreadChecks.
+ * `previousReadAt` is the conversation's read time before this cycle's poll (epoch ms).
+ * Never moves the read position.
+ */
+export async function scanConversation(
+  deps: ChannelSyncDeps, view: ConversationView, previousReadAt: number | null, deadline: number | null,
+): Promise<PollOutcome> {
+  const scan = await scanThreads(deps, view.id, deps.now(), previousReadAt, deadline)
+  if (scan.kind === 'not_due') return { kind: 'ok', stored: 0, threadsChecked: 0 }
+  if (scan.kind === 'failed') {
+    const f = scan.failure
+    if (f.kind === 'auth' || f.kind === 'restricted') return { kind: 'stop', failure: f }
+    if (f.kind === 'deadline' || f.kind === 'rate_limited') return { kind: 'partial', stored: 0, failure: f }
+    return { kind: 'skipped', failure: f }
+  }
+  const threads = await fetchPendingThreads(deps, view.id, view.state.chatId, deadline)
+  return afterThreads(threads, 0, null)
 }

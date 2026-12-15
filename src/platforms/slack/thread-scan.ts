@@ -3,25 +3,26 @@
  *
  * An incremental read only returns messages newer than the read position, so a parent
  * that had no replies when it was read never shows up again, and its first replies were
- * never fetched. The scan re-reads the conversation's history inside the thread window,
- * a bounded number of pages per poll and at most once per threadScanMs, and records
- * every parent whose latest reply moved. It fetches no replies itself: threads with new
- * replies become pending, and the poll's re-check fetches them under maxThreadChecks.
+ * never fetched. The scan re-reads the conversation's history inside the thread window
+ * and records every parent whose latest reply moved; those threads become pending and
+ * are fetched under maxThreadChecks.
  *
- * Parents seen by the scan have fresh reply data, so the re-check does not need to ask
- * Slack about them blindly: the scan returns them for the re-check to skip.
+ * Each scan makes one bounded history read (threadScanPages pages):
+ * - the newest page of the window, when threadScanMs has passed since the last one
+ *   (a fresh parent's first reply is found within about threadScanMs), or else
+ * - the next older pages of a pass through the rest of the window, resumed from
+ *   before_ts, so busy channels are covered over several cycles.
+ * The cycle runs scans only after every due poll and first read, with the time left
+ * (see cycle-execute), so they never delay watched conversations.
  */
-import type { ThreadState } from './state-store'
-import { threadHasNewReplies } from './state-store'
-import { recordThreads, type ThreadSyncDeps } from './threads'
 import { compareTs } from './ts'
+import { recordThreads, type ThreadSyncDeps } from './threads'
 import type { SlackFailure } from './types'
 
 export type ThreadScanOutcome =
   | { readonly kind: 'not_due' }
-  /** `fresh` = recorded threads without new replies (the re-check may skip them) */
-  | { readonly kind: 'scanned'; readonly recorded: number; readonly fresh: ReadonlySet<string>; readonly passDone: boolean }
-  /** the history read failed; the scan resumes from the same position next time */
+  | { readonly kind: 'scanned'; readonly recorded: number; readonly head: boolean }
+  /** the history read failed; deadline and rate limit leave the scan due, other failures wait threadScanMs */
   | { readonly kind: 'failed'; readonly failure: SlackFailure }
 
 /** Slack ts of an epoch ms time, at whole seconds. */
@@ -29,50 +30,54 @@ function tsOf(epochMs: number): string {
   return `${Math.floor(epochMs / 1000)}.000000`
 }
 
+/** True when a scan of this conversation would read something now. */
+export function scanDue(deps: ThreadSyncDeps, channelId: string, now: number): boolean {
+  const state = deps.store.getThreadScan(deps.account, channelId)
+  if (state === null || state.scannedAt === null || now - state.scannedAt >= deps.settings.threadScanMs) return true
+  return state.beforeTs !== null
+}
+
 /**
- * Scans one conversation for parents with new replies when a pass is in progress or the
- * last pass is older than threadScanMs. The first scan of a conversation sets its
- * baseline: replies posted before it were missed history, not new messages.
+ * Scans one conversation. The first scan stores the baseline: the conversation's read
+ * before it (`previousReadAt`, epoch ms), or now. Replies at or before the baseline were
+ * missed by earlier versions and are stored as history; later replies are new messages.
  */
 export async function scanThreads(
-  deps: ThreadSyncDeps & { readonly now: () => number }, channelId: string, deadline: number | null,
+  deps: ThreadSyncDeps, channelId: string, now: number, previousReadAt: number | null, deadline: number | null,
 ): Promise<ThreadScanOutcome> {
   const { store, account, settings } = deps
-  const now = deps.now()
   const state = store.getThreadScan(account, channelId)
-  const inPass = state !== null && state.beforeTs !== null
-  if (!inPass && state?.scannedAt != null && now - state.scannedAt < settings.threadScanMs) return { kind: 'not_due' }
-
-  const baselineTs = state?.baselineTs ?? tsOf(now)
+  const baselineTs = state?.baselineTs ?? tsOf(previousReadAt ?? now)
+  const headDue = state === null || state.scannedAt === null || now - state.scannedAt >= settings.threadScanMs
   const windowStart = tsOf(now - settings.threadWindowMs)
-  const before = inPass ? state.beforeTs! : undefined
-  if (before !== undefined && compareTs(before, windowStart) <= 0) {
-    // The window moved past the resume position: the pass is complete.
-    finishPass(deps, channelId, baselineTs, now)
-    return { kind: 'scanned', recorded: 0, fresh: new Set(), passDone: true }
+  let beforeTs = state?.beforeTs ?? null
+  if (beforeTs !== null && compareTs(beforeTs, windowStart) <= 0) beforeTs = null
+  if (!headDue && beforeTs === null) {
+    if (state !== null && state.beforeTs !== null) store.saveThreadScan({ ...state, beforeTs: null })
+    return { kind: 'not_due' }
   }
+  const scannedAt = state?.scannedAt ?? null
+  const save = (before: string | null, at: number | null): void =>
+    store.saveThreadScan({ account, channelId, baselineTs, beforeTs: before, scannedAt: at })
 
   const maxPages = Math.max(1, settings.threadScanPages)
-  const res = await deps.client.fetchHistory(channelId, { oldest: windowStart, latest: before, maxPages }, deadline)
+  const latest = headDue ? undefined : beforeTs!
+  const res = await deps.client.fetchHistory(channelId, { oldest: windowStart, latest, maxPages }, deadline)
   if (!res.ok) {
-    // Keep the baseline from the first attempt so a later success does not move it.
-    if (state === null) store.saveThreadScan({ account, channelId, baselineTs, beforeTs: null, scannedAt: null })
+    const retrySoon = res.failure.kind === 'deadline' || res.failure.kind === 'rate_limited'
+    // Other failures (one conversation, transient, api) wait threadScanMs instead of costing a call every poll.
+    save(beforeTs, retrySoon || !headDue ? scannedAt : now)
     return { kind: 'failed', failure: res.failure }
   }
   const batch = res.value
-  const recorded: ThreadState[] = recordThreads(deps, channelId, batch.messages)
-  const fresh = new Set(recorded.filter((t) => !threadHasNewReplies(t)).map((t) => t.threadTs))
-  if (batch.complete || batch.oldestTs === null) {
-    finishPass(deps, channelId, baselineTs, now)
-    return { kind: 'scanned', recorded: recorded.length, fresh, passDone: true }
+  const recorded = recordThreads(deps, channelId, batch.messages).length
+  const reachedStart = batch.complete || batch.oldestTs === null
+  if (headDue) {
+    // A head read that covered the window ends any pass; otherwise a pass continues (or starts) below it.
+    const below = beforeTs === null || batch.oldestTs === null || compareTs(batch.oldestTs, beforeTs) < 0 ? batch.oldestTs : beforeTs
+    save(reachedStart ? null : below, now)
+  } else {
+    save(reachedStart ? null : batch.oldestTs, scannedAt)
   }
-  store.saveThreadScan({ account, channelId, baselineTs, beforeTs: batch.oldestTs, scannedAt: state?.scannedAt ?? null })
-  return { kind: 'scanned', recorded: recorded.length, fresh, passDone: false }
-}
-
-/** Ends a pass: the next one starts at the newest message after threadScanMs; idle fetched threads are pruned. */
-function finishPass(deps: ThreadSyncDeps, channelId: string, baselineTs: string, now: number): void {
-  deps.store.saveThreadScan({ account: deps.account, channelId, baselineTs, beforeTs: null, scannedAt: now })
-  // Rows idle for twice the window are no longer re-checked or scanned; a later read re-records them.
-  deps.store.pruneThreads(deps.account, channelId, Math.floor((now - 2 * deps.settings.threadWindowMs) / 1000))
+  return { kind: 'scanned', recorded, head: headDue }
 }

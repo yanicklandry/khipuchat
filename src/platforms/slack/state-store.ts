@@ -44,7 +44,7 @@ export interface ThreadScanState {
   readonly baselineTs: string
   /** resume position of a pass in progress; null => the next pass starts at the newest message */
   readonly beforeTs: string | null
-  /** epoch ms of the last completed pass */
+  /** epoch ms of the last read of the window's newest page (or of a failed attempt) */
   readonly scannedAt: number | null
 }
 
@@ -76,8 +76,6 @@ export interface SlackStateStore {
   getThread(account: string, channelId: string, threadTs: string): ThreadState | null
   /** A thread Slack no longer has: marks its known replies fetched and its activity as none, so it is neither retried nor re-checked. */
   settleThread(account: string, channelId: string, threadTs: string): void
-  /** Deletes fully fetched threads idle since before sinceEpochSec; returns the count. */
-  pruneThreads(account: string, channelId: string, sinceEpochSec: number): number
   getThreadScan(account: string, channelId: string): ThreadScanState | null
   saveThreadScan(s: ThreadScanState): void
 }
@@ -230,20 +228,6 @@ export function createSlackStateStore(db: Database.Database): SlackStateStore {
     settleThread(account, channelId, threadTs) {
       db.prepare('UPDATE slack_threads SET fetched_reply_ts = latest_reply_ts, last_activity_at = 0 WHERE account = ? AND channel_id = ? AND thread_ts = ?')
         .run(account, channelId, threadTs)
-    },
-    pruneThreads(account, channelId, sinceEpochSec) {
-      const rows = db.prepare('SELECT * FROM slack_threads WHERE account = ? AND channel_id = ? AND last_activity_at < ?')
-        .all(account, channelId, sinceEpochSec) as ThreadRow[]
-      const del = db.prepare('DELETE FROM slack_threads WHERE account = ? AND channel_id = ? AND thread_ts = ?')
-      let deleted = 0
-      db.transaction(() => {
-        for (const t of rows.map(toThread)) {
-          // Threads with replies still to fetch stay until they are fetched (5.6).
-          if (threadHasNewReplies(t)) continue
-          deleted += del.run(account, channelId, t.threadTs).changes
-        }
-      })()
-      return deleted
     },
     getThreadScan(account, channelId) {
       const row = db.prepare('SELECT * FROM slack_thread_scan WHERE account = ? AND channel_id = ?')

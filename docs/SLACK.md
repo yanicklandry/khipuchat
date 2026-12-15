@@ -106,8 +106,8 @@ Each setting can be set per account as a field of its `khipu.config.json` entry,
 | `SLACK_ACTIVE_WINDOW_DAYS` | 7 | How recent the last message must be for a conversation to count as active |
 | `SLACK_THREAD_WINDOW_DAYS` | 7 | How long threads are re-checked for new replies |
 | `SLACK_MAX_THREAD_CHECKS` | 20 | Threads re-checked per conversation read |
-| `SLACK_THREAD_SCAN_MS` | 120000 | Least time between two scans of a conversation's recent messages for threads that got their first replies after the message was read (2 minutes; a conversation is scanned at most once per read) |
-| `SLACK_THREAD_SCAN_PAGES` | 1 | History pages (200 messages each) one scan reads per conversation read; a longer thread window continues on the next read |
+| `SLACK_THREAD_SCAN_MS` | 120000 | How often the newest messages of a conversation are read again to find threads whose first reply came after the message was read (2 minutes; at most once per read of the conversation, with the time left after the reads) |
+| `SLACK_THREAD_SCAN_PAGES` | 1 | History pages (200 messages each) one scan reads; older messages of the thread window are scanned a few pages per cycle |
 | `SLACK_CONVERSATION_REFRESH_MS` | 1800000 | How often the conversation list is refreshed (30 minutes) |
 | `SLACK_AUTH_CHECK_MS` | 1800000 | How often the credentials are checked with Slack (30 minutes) |
 | `SLACK_REAUTH_RECHECK_MS` | 3600000 | How often an account needing re-authentication is re-checked (1 hour) |

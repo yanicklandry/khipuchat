@@ -54,11 +54,11 @@ export function applySlackSchema(db: Database.Database): void {
     CREATE TABLE IF NOT EXISTS slack_thread_scan (
       account     TEXT    NOT NULL,
       channel_id  TEXT    NOT NULL,
-      -- replies with a ts at or before this one predate the first scan: stored as history
+      -- replies at or before this ts (the read before the first scan) were missed history
       baseline_ts TEXT    NOT NULL,
-      -- resume position of a scan pass in progress; NULL => the next pass starts at the newest message
+      -- resume position of the pass through older pages; NULL => no pass in progress
       before_ts   TEXT,
-      scanned_at  INTEGER, -- epoch ms of the last completed pass
+      scanned_at  INTEGER, -- epoch ms of the last read of the window's newest page
       PRIMARY KEY (account, channel_id)
     );
   `)
