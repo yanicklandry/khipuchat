@@ -1,11 +1,13 @@
 // Runs one invocation without a shell, in its own process group, under a timeout, with bounded
 // output (Req 7.2, 7.5, 7.6, 7.8, 7.9, 11.2). Never throws; every outcome maps to a completion.
+// A watchdog next to the command stops its group if this process dies first (proc.ts).
 import { spawn as nodeSpawn } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import type { Invocation } from './invocation'
 import { parseResultLines, TailBuffer, type ResultLines } from './output'
+import { startWatchdog, type StartWatchdog, type Watchdog } from './proc'
 import { TAIL_MAX, type Completion } from './run-store'
 
 export type ExecOutcome =
@@ -24,6 +26,10 @@ export interface ExecOptions {
   readonly closeGraceMs?: number
   readonly spawnImpl?: typeof nodeSpawn
   readonly nowMs?: () => number
+  /** called once with the command's pid (also its process group id) right after it started */
+  readonly onSpawn?: (pid: number) => void
+  /** parent-death watchdog: default startWatchdog for real spawns, none with a spawnImpl; null disables it */
+  readonly watchdog?: StartWatchdog | null
 }
 export type Execute = (invocation: Invocation, options: ExecOptions) => Promise<ExecOutcome>
 
@@ -63,10 +69,12 @@ export const executeInvocation: Execute = (invocation, options) => {
   return new Promise<ExecOutcome>((resolve) => {
     let ending: 'timed_out' | 'aborted' | null = null
     let settled = false
+    let dog: Watchdog | null = null
     const timers: NodeJS.Timeout[] = []
     const finish = (outcome: ExecOutcome): void => {
       if (settled) return
       settled = true
+      dog?.release()
       for (const t of timers) clearTimeout(t)
       options.signal?.removeEventListener('abort', onAbort)
       cleanup()
@@ -81,6 +89,11 @@ export const executeInvocation: Execute = (invocation, options) => {
     } catch (e) {
       finish({ kind: 'spawn_failed', reason: 'spawn_failed', detail: (e as NodeJS.ErrnoException).code ?? 'error' })
       return
+    }
+    if (child.pid !== undefined) {
+      const start = options.watchdog === undefined ? (options.spawnImpl === undefined ? startWatchdog : null) : options.watchdog
+      try { dog = start?.(child.pid, { graceMs: options.killGraceMs ?? 5000 }) ?? null } catch { dog = null }
+      try { options.onSpawn?.(child.pid) } catch { /* recording is best effort */ }
     }
     const stop = (why: 'timed_out' | 'aborted'): void => {
       if (ending !== null || settled) return

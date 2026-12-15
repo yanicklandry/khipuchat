@@ -86,12 +86,13 @@ describe('startActionRunner (Req 1.11, 8.3, 8.4, 8.6, 11.1 to 11.4)', () => {
     ])
   })
 
-  it('interrupts its own earlier running rows at start (no re-execution)', () => {
+  it('interrupts its own earlier running rows at start (no re-execution)', async () => {
     const first = start()
     db.prepare(`INSERT INTO action_runs (action_id, params_json, params_hash, source, status, approved_by, approved_at, target_host, executor, timeout_s, config_version, report_state, created_at, updated_at)
       VALUES ('example-report', '{}', 'h', 'cli', 'running', 'cli', 1, 'server', ?, 60, 'x', 'none', 1, 1)`).run(`daemon:${os.hostname()}:999999:ab12`)
-    void first.runtime?.stop()
-    start()
+    await first.runtime?.stop()
+    const second = start()
+    await second.runtime?.runPending(clock.nowMs() + 1000)
     expect(db.prepare('SELECT status, status_reason FROM action_runs').get()).toEqual({ status: 'interrupted', status_reason: 'daemon_restart' })
   })
 

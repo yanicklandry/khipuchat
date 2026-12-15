@@ -2,10 +2,12 @@
 // in flight; the claimed run is re-checked against the current definition before it executes.
 import type Database from 'better-sqlite3-multiple-ciphers'
 import type { Execute } from './executor'
+import { systemProcessTable, type ProcessTable } from './proc'
 import { buildInvocation } from './invocation'
 import { validateParams } from './params-schema'
 import type { RegistrySource } from './registry'
 import { claimNextQueued } from './run-queries'
+import { recordProcess } from './run-store'
 import type { RunService } from './run-service'
 import { executesHere } from './settings'
 import type { ActionRun, RunsOn } from './types'
@@ -21,6 +23,10 @@ export interface WorkerDeps {
   readonly nowS: () => number
   readonly log: (line: string) => void
   readonly killGraceMs?: number
+  /** identifies the started command so a later daemon can stop it safely; default the system table */
+  readonly table?: ProcessTable
+  /** false: no parent-death watchdog (tests of the startup reaper) */
+  readonly watchdog?: boolean
 }
 export interface Worker {
   /** claims and starts the next run when idle; true when a run started */
@@ -37,6 +43,16 @@ const errName = (err: unknown): string => (err instanceof Error ? err.name : 'er
 export function createWorker(deps: WorkerDeps): Worker {
   let current: Promise<void> | null = null
   let controller: AbortController | null = null
+  const table = deps.table ?? systemProcessTable()
+
+  /** Records the command's group and start identity once it is known to be our own child, the leader of its own group. */
+  async function recordStarted(runId: number, pid: number): Promise<void> {
+    try {
+      const id = await table.identify(pid)
+      if (id === null || id.ppid !== process.pid || id.pgid !== pid) return
+      recordProcess(deps.db, runId, deps.executor, pid, id.start, deps.nowS())
+    } catch (err) { deps.log(`[actions] run ${runId} could not record its process: ${errName(err)}`) }
+  }
 
   async function run(claimed: ActionRun, signal: AbortSignal): Promise<void> {
     const { executor } = deps
@@ -48,7 +64,10 @@ export function createWorker(deps: WorkerDeps): Worker {
       if (!check.ok) { deps.service.failClaimed(claimed.id, executor, 'invalid_params', check.failing.join(', ')); return }
       const built = buildInvocation(def, check.params, { runId: claimed.id, processEnv: deps.processEnv, platform: process.platform })
       if (!built.ok) { deps.service.failClaimed(claimed.id, executor, 'option_like_value', built.failing.join(', ')); return }
-      const outcome = await deps.execute(built.invocation, { runId: claimed.id, timeoutS: claimed.timeout_s > 0 ? Math.min(claimed.timeout_s, def.timeoutS) : def.timeoutS, signal, killGraceMs: deps.killGraceMs })
+      const outcome = await deps.execute(built.invocation, {
+        runId: claimed.id, timeoutS: claimed.timeout_s > 0 ? Math.min(claimed.timeout_s, def.timeoutS) : def.timeoutS, signal, killGraceMs: deps.killGraceMs,
+        onSpawn: (pid) => { void recordStarted(claimed.id, pid) }, ...(deps.watchdog === false ? { watchdog: null } : {}),
+      })
       deps.service.finalize(claimed.id, executor, outcome)
     } catch (err) {
       deps.log(`[actions] run ${claimed.id} worker error: ${errName(err)}`)

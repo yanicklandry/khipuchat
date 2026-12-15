@@ -106,7 +106,7 @@ const run = (over: Partial<ActionRun> = {}): ActionRun => ({
   decision_outcome: 'llm', approval_id: 4, notification_id: 5, policy: 'ask-first', approved_by: 'telegram', approved_at: NOW_S, suggested_at: NOW_S,
   target_host: 'server', executor: 'daemon:1', status: 'succeeded', status_reason: null, status_detail: null, exit_code: 0, timeout_s: 300,
   queued_at: NOW_S, started_at: NOW_S, finished_at: NOW_S, duration_ms: 12_300, stdout_tail: 'T-SECRET-VALUE stdout', stderr_tail: 'stderr text',
-  result_url: 'https://example.test/r', result_summary: 'Report ready', config_version: 'abc', report_state: 'pending', report_notification_id: null,
+  result_url: 'https://example.test/r', result_summary: 'Report ready', config_version: 'abc', report_state: 'pending', report_notification_id: null, proc_pgid: null, proc_start: null,
   created_at: NOW_S, updated_at: NOW_S, ...over,
 })
 
