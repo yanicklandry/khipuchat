@@ -105,6 +105,7 @@ export const KNOWN_DATA_FILES: readonly {
   { name: 'khipu.triage.json', envVar: 'KHIPU_TRIAGE_CONFIG', owner: 'triage-agent' },
   { name: 'khipu.notify.json', envVar: 'KHIPU_NOTIFY_CONFIG', owner: 'notifier' },
   { name: 'khipu.actions.json', envVar: 'KHIPU_ACTIONS_CONFIG', owner: 'action-runner' },
+  { name: 'khipu.plugins.json', envVar: 'KHIPU_PLUGINS_CONFIG', owner: 'plugin-system' },
 ]
 
 function isBareFileName(name: string): boolean {

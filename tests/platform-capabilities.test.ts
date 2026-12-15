@@ -309,7 +309,20 @@ describe('gate module imports', () => {
       './account-registry',
       './deployment',
       './platforms/signal/backend-select',
+      './plugins/platform-registry',
     ])
+  })
+
+  it('keeps the plugin registry chain free of platform adapters and serial sync', () => {
+    expect(runtimeImports('plugins/platform-registry.ts').sort()).toEqual(['../deployment', '../platforms/types', './loader'])
+    expect(runtimeImports('plugins/loader.ts').sort()).toEqual([
+      '../platforms/types',
+      './contract',
+      './plugin-list-file',
+      'node:fs',
+      'node:module',
+    ])
+    expect(runtimeImports('plugins/plugin-list-file.ts').sort()).toEqual(['../db-path', 'node:fs', 'node:path'])
   })
 
   it('keeps the Signal backend selector free of runtime imports', () => {

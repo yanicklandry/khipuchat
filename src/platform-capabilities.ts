@@ -7,6 +7,7 @@ import { loadRegistry, type AccountRegistry } from './account-registry'
 import { DeploymentConfigError, detectHostCapabilities, type DeploymentProfile, type HostCapabilities } from './deployment'
 import { selectedSignalBackend } from './platforms/signal/backend-select'
 import type { BuiltinPlatform, Platform, PlatformRequirement } from './platforms/types'
+import { getPlatformRegistry, type PlatformRegistry } from './plugins/platform-registry'
 
 function isBuiltin(platform: Platform): platform is BuiltinPlatform {
   return Object.prototype.hasOwnProperty.call(PLATFORM_REQUIREMENTS, platform)
@@ -47,10 +48,17 @@ export interface GateDeps {
   readonly env?: NodeJS.ProcessEnv
   readonly host?: HostCapabilities
   readonly registry?: AccountRegistry
+  /** Platform registry for plugin platforms; defaults to the process registry. */
+  readonly platforms?: PlatformRegistry
 }
 
-export function requirementFor(platform: Platform, env: NodeJS.ProcessEnv = process.env): PlatformRequirement {
-  if (!isBuiltin(platform)) throw new Error(`unknown platform "${platform}"`)
+export function requirementFor(
+  platform: Platform,
+  env: NodeJS.ProcessEnv = process.env,
+  platforms?: PlatformRegistry,
+): PlatformRequirement {
+  // A plugin platform: its declared requirement (pluginFor throws for an unknown name).
+  if (!isBuiltin(platform)) return (platforms ?? getPlatformRegistry()).pluginFor(platform).requirement
   const requirement = PLATFORM_REQUIREMENTS[platform]
   if (requirement !== 'signal-backend') return requirement
   return selectedSignalBackend(env) === 'cli' ? 'network' : 'local-session'
@@ -73,8 +81,14 @@ export function isConfigured(
   platform: Platform,
   registry?: AccountRegistry,
   env: NodeJS.ProcessEnv = process.env,
+  platforms?: PlatformRegistry,
 ): boolean {
-  if (!isBuiltin(platform)) throw new Error(`unknown platform "${platform}"`)
+  if (!isBuiltin(platform)) {
+    // Same OR rule as the built-ins: the plugin's own check, or an account in khipu.config.json.
+    const plugin = (platforms ?? getPlatformRegistry()).pluginFor(platform)
+    if (pluginSaysConfigured(plugin, env)) return true
+    return (registry ?? loadRegistry(undefined, env)).listAccounts(platform).length > 0
+  }
   if (CONFIGURED_BY_DEFAULT.has(platform)) return true
   // A Beeper token says nothing about the signal-cli backend.
   const signalCli = platform === 'signal' && selectedSignalBackend(env) === 'cli'
@@ -83,13 +97,22 @@ export function isConfigured(
   return (registry ?? loadRegistry(undefined, env)).listAccounts(platform).length > 0
 }
 
+/** A plugin's isConfigured that throws counts as not configured. */
+function pluginSaysConfigured(plugin: { isConfigured(env: NodeJS.ProcessEnv): boolean }, env: NodeJS.ProcessEnv): boolean {
+  try {
+    return plugin.isConfigured(env) === true
+  } catch {
+    return false
+  }
+}
+
 /** Requirement first, then configuration. */
 export function gatePlatform(platform: Platform, deps: GateDeps = {}): GateDecision {
   const env = deps.env ?? process.env
   const host = deps.host ?? detectHostCapabilities(env)
-  const requirement = requirementFor(platform, env)
+  const requirement = requirementFor(platform, env, deps.platforms)
   if (!hostMeets(requirement, host)) return { kind: 'unsupported', requirement, profile: host.profile }
-  return isConfigured(platform, deps.registry, env) ? { kind: 'run' } : { kind: 'not-configured' }
+  return isConfigured(platform, deps.registry, env, deps.platforms) ? { kind: 'run' } : { kind: 'not-configured' }
 }
 
 /** The one log line for a platform that is not started. */
@@ -108,7 +131,7 @@ export function describeSkip(platform: Platform, decision: GateDecision, os: Nod
 export function hostRefusal(platform: Platform, deps: Omit<GateDeps, 'registry'> = {}): string | null {
   const env = deps.env ?? process.env
   const host = deps.host ?? detectHostCapabilities(env)
-  const requirement = requirementFor(platform, env)
+  const requirement = requirementFor(platform, env, deps.platforms)
   if (hostMeets(requirement, host)) return null
   return `khipu sync ${platform}: ${platform} requires ${requirement}, which this host does not provide (deployment: ${host.profile})`
 }

@@ -24,26 +24,26 @@
   - A smoke test loads every fixture module and builds a run directory with the helper
   - _Requirements: 9.3_
 
-- [ ] 2. Core: plugin list, loader, registry and adapter wrapper
-- [ ] 2.1 Read and validate the plugin list file
+- [x] 2. Core: plugin list, loader, registry and adapter wrapper
+- [x] 2.1 Read and validate the plugin list file
   - Resolve `khipu.plugins.json` with the same rule as the other data files beside the archive (env override `KHIPU_PLUGINS_CONFIG`) and register it among the known data files
   - Report absent file, malformed or unreadable file, and non-string entries as errors without throwing; resolve relative folders against the file's directory
   - Add the file to `.gitignore`
   - Unit tests show: absent file yields no plugins and no warning; relative and absolute folders resolve; each bad entry yields one error naming the file and reason
   - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.6_
-- [ ] 2.2 Load plugin folders and build the load report
+- [x] 2.2 Load plugin folders and build the load report
   - Load each listed folder in list order with injectable require and folder-exists functions; catch every load error
   - Validate the exported plugin (required parts, host requirement value, contract version, name pattern, built-in name conflict, duplicate name keeping the first) and record one skip reason per failure
   - Under the server deployment profile load nothing and mark the report as ignored by profile; never fetch anything over the network
   - Provide human-readable skip descriptions and a one-time startup log of the report (including the single "ignored in the server deployment" line when a list exists)
   - Unit tests over every fixture produce the expected loaded set and skip reasons
   - _Requirements: 1.4, 1.5, 2.4, 2.5, 3.2, 4.2, 4.3, 4.4, 4.5, 8.1, 8.3_
-- [ ] 2.3 Build the platform registry and route capability lookups to it
+- [x] 2.3 Build the platform registry and route capability lookups to it
   - Per-process memoized registry over built-in platforms and the load report: all platforms (built-ins in existing order, then plugins in list order), plugin platforms, name parsing, plugin lookup; a test-only reset and a constructor taking injected loader inputs
   - Host-requirement and configured lookups for plugin platforms go to the registry; a plugin platform is configured when the plugin says so OR the account config lists an account for it
   - Unit tests show gating returns run, unsupported and not-configured for the echo and macOS-only fixtures, and that a config-file account alone makes a plugin configured
   - _Requirements: 3.1, 4.1, 5.3, 5.4, 5.5_
-- [ ] 2.4 Wrap plugin adapters into internal sync adapters
+- [x] 2.4 Wrap plugin adapters into internal sync adapters
   - Build an adapter factory for a plugin platform that hands the plugin archive operations bound to the open database, the platform and the account, mapping contract fields to archive chat and message records
   - Create the plugin adapter once per internal adapter, expose its default poll interval, and let plugin errors propagate to the existing runner and daemon handling
   - Unit tests on an in-memory archive show echo-test chats and messages stored with the plugin platform and account, and a second run inserting no duplicates
