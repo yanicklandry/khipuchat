@@ -18,6 +18,7 @@ import { FIXTURES, rawAction, registryFor, SLOW_SCRIPT, tempDir } from './fixtur
 const posix = process.platform === 'darwin' || process.platform === 'linux'
 const ROOT = path.join(__dirname, '..')
 const CRASH_DAEMON = path.join(FIXTURES, 'crash-daemon.ts')
+const BAD_WATCHDOG = path.join(FIXTURES, 'bad-watchdog.ts')
 const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
 const pause = (ms: number): Promise<void> => new Promise((r) => { setTimeout(r, ms) })
 async function until(check: () => boolean, ms: number): Promise<boolean> {
@@ -34,7 +35,8 @@ let dir: string
 let db: Database.Database
 let daemon: ChildProcess | null
 let runner: ActionRunnerHandle | null
-const groups: number[] = []
+/** Groups to clean up, with their leader's identity: never a blind kill of a reused id. */
+const groups: Array<{ pgid: number; start: string }> = []
 const pids: number[] = []
 const slowAction = () => rawAction({
   id: 'slow', command: SLOW_SCRIPT, args: ['${pid_file}'], timeout_s: 120,
@@ -45,8 +47,9 @@ beforeEach(() => { dir = tempDir(); db = initDb(path.join(dir, 'khipuchat.db'));
 afterEach(async () => {
   if (daemon !== null && daemon.exitCode === null && daemon.signalCode === null) { daemon.kill('SIGKILL'); await exited(daemon) }
   await runner?.stop()
-  for (const g of groups) { try { process.kill(-g, 'SIGKILL') } catch { /* gone */ } }
-  for (const p of pids) { try { process.kill(p, 'SIGKILL') } catch { /* gone */ } }
+  const table = systemProcessTable()
+  for (const g of groups) { if ((await table.identify(g.pgid))?.start === g.start) table.signalGroup(g.pgid, 'SIGKILL') }
+  for (const p of pids) { if (alive(p) && (await table.identify(p))?.pgid === groups[0]?.pgid) { try { process.kill(p, 'SIGKILL') } catch { /* gone */ } } }
   db.close()
   fs.rmSync(dir, { recursive: true, force: true })
 })
@@ -63,7 +66,7 @@ async function crashWhileRunning(watchdog: 'on' | 'off') {
   expect(started, stderr).toBe(true)
   const leader = getRun(db, id)?.proc_pgid as number
   const child = Number(fs.readFileSync(pidFile, 'utf8'))
-  groups.push(leader)
+  groups.push({ pgid: leader, start: getRun(db, id)?.proc_start as string })
   pids.push(child)
   expect(alive(leader) && alive(child)).toBe(true)
   daemon.kill('SIGKILL')
@@ -76,9 +79,9 @@ describe.runIf(posix)('commands left behind by a crashed daemon (real fixture pr
     const pidFile = path.join(dir, 'child.pid')
     const child = spawn(SLOW_SCRIPT, [pidFile], { detached: true, stdio: 'ignore' })
     const pid = child.pid as number
-    groups.push(pid)
     const table = systemProcessTable()
     const first = await table.identify(pid)
+    groups.push({ pgid: pid, start: first?.start ?? 'unknown' })
     expect(first).toMatchObject({ pid, ppid: process.pid, pgid: pid })
     expect(first?.start).toMatch(/^(linux|darwin):/)
     expect((await table.identify(pid))?.start).toBe(first?.start)
@@ -111,4 +114,12 @@ describe.runIf(posix)('commands left behind by a crashed daemon (real fixture pr
     expect(log).toContain(`[actions] run ${id} left running by an earlier daemon: command stopped`)
     expect(log.join('\n')).not.toContain(path.join(dir, 'child.pid'))
   }, 30_000)
+
+  it('a watchdog that cannot start (node binary gone) signals nothing and does not crash its process (review finding 1)', async () => {
+    const probe = spawn(process.execPath, ['--import', 'tsx', BAD_WATCHDOG], { cwd: ROOT, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = ''
+    probe.stdout?.on('data', (c: Buffer) => { out += c.toString() })
+    await exited(probe)
+    expect({ code: probe.exitCode, signal: probe.signalCode, out: out.trim() }).toEqual({ code: 0, signal: null, out: 'alive null' })
+  }, 20_000)
 })

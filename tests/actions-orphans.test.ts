@@ -145,6 +145,23 @@ describe('orphan reaper at startup (crash, SIGKILL, supervisor restart)', () => 
     expect(log.filter((l) => l.includes('left running by an earlier daemon'))).toHaveLength(1)
   })
 
+  it('a row it could not record (database busy) stays held by this daemon and is recorded on the next pass, without a second signal (review finding 3)', async () => {
+    const table = fakeTable([leader(4850)])
+    const id = running(DEAD, { pgid: 4850, start: 'linux:boot:ns:485000' })
+    let failOnce = true
+    const flaky = new Proxy(registry, { get(target, key) {
+      if (key === 'current' && failOnce) { failOnce = false; return () => { throw Object.assign(new Error('busy'), { name: 'SqliteError' }) } }
+      return Reflect.get(target, key) as unknown
+    } })
+    const r = createOrphanReaper({ db, registry: flaky, nowS: clock.nowS, nowMs: clock.nowMs, log: (l) => { log.push(l) }, executor: OWN, table, isAlive: () => false, graceMs: 5000, sleep: (ms) => { clock.advance(ms / 1000); return Promise.resolve() } })
+    expect(await r.reapStartup()).toBe(0)
+    expect(getRun(db, id)).toMatchObject({ status: 'running', executor: OWN })
+    expect(log).toContain(`[actions] run ${id} could not be recorded yet: SqliteError`)
+    expect(await r.reapOverdue()).toBe(1)
+    expect(table.signals).toEqual([[4850, 'SIGTERM']])
+    expect(getRun(db, id)).toMatchObject({ status: 'interrupted', status_reason: 'daemon_restart', status_detail: ORPHAN_DETAIL.stopped })
+  })
+
   it('a row another process already took over is skipped (guarded take-over)', () => {
     const id = running(DEAD)
     expect(takeOverRunning(db, id, DEAD, OWN, clock.nowS())).toBe(true)

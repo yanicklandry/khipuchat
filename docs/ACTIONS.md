@@ -230,8 +230,11 @@ out-of-memory kill, `kill -9`, or the supervisor restarting it), two layers stop
    `node`, in its own session) and keeps a pipe open to it. When the daemon dies, the kernel
    closes that pipe; the watchdog sends `SIGTERM` to the command's group, then `SIGKILL` after
    5 seconds. When the run ends normally the daemon tells the watchdog so and it exits. It also
-   exits by itself as soon as the command's group is gone, so it never signals a process group
-   id that was handed to another program later.
+   exits by itself within a second of the command's group being gone, so in practice it never
+   signals a process group id that was handed to another program later (that would need the id
+   to be reused and the daemon to die within that second). If the watchdog cannot start (for
+   example the `node` binary was removed by an upgrade), the command runs without it and the
+   daemon logs nothing worse; the restart check below is then the only layer.
 2. **Restart check.** The daemon records each command's process group and its leader's start
    identity in the run log (`proc_pgid`, `proc_start`). On the next start it looks at runs still
    marked running by an earlier or dead daemon on the same host. It stops the recorded group only
@@ -244,8 +247,9 @@ out-of-memory kill, `kill -9`, or the supervisor restarting it), two layers stop
    - `command group left without its leader, not stopped`: the command exited but a child it
      started still runs; nothing proves that group is still ours, so it is left alone (look with
      `ps -o pid,pgid,command -g <pgid>` and stop it yourself);
-   - `no process recorded`: the crash came within milliseconds of the start, or the run is older
-     than this check.
+   - `no process recorded`: the crash came within milliseconds of the start, the process could
+     not be identified (a `ps` failure, or on a platform other than macOS and Linux), or the run
+     is older than this check.
 
    A run is never started again automatically. When two daemons start at the same time, only one
    takes each run over. A run of another daemon on this host that is still marked running 60
@@ -259,7 +263,8 @@ What is covered where:
 | Daemon crash, `kill -9`, out-of-memory kill of the daemon only | watchdog sends SIGTERM at once, SIGKILL 5 s later | same |
 | Watchdog killed too (`pkill -9 node`, both killed by the OOM killer) | next start stops it after checking its identity | same |
 | Machine reboot, container stop or restart | everything stops with it; the next start records the run | same |
-| A command that leaves its process group (`setsid`, a daemonizing double fork) | not covered, never stopped | not covered |
+| A command, or a child of it, that leaves its process group (`setsid`, a daemonizing double fork, shell job control such as `set -m` or `bash -i`) | not covered, never stopped | not covered |
+| A container whose PID 1 does not reap orphans (no `init: true` or tini) | n/a | after a crash the command's leader can stay a zombie: the restart check reports `command group left without its leader, not stopped` |
 | `khipu action run` in the foreground, the CLI killed | watchdog | watchdog |
 
 Process identity comes from `/bin/ps` (start time to the second, UTC) on macOS and from `/proc`

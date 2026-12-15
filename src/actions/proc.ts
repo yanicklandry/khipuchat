@@ -105,8 +105,9 @@ export function systemProcessTable(platform: NodeJS.Platform = process.platform)
  * The watchdog, run as `node -e WATCHDOG_SCRIPT <pgid> <graceMs> <pollMs>` in its own session.
  * The daemon holds the other end of its stdin. "done" on stdin: the run ended normally, exit.
  * End of stdin without "done": the daemon died (crash, SIGKILL, OOM), so SIGTERM the group,
- * then SIGKILL it after the grace. It also exits as soon as the group is gone, so it never
- * signals a group id the kernel has since given to another process.
+ * then SIGKILL it after the grace. It also exits as soon as it sees the group gone (checked every
+ * pollMs), so signalling a group id the kernel has since given to another process would need the
+ * group to empty, its id to be reused, and the daemon to die, all within one poll interval.
  */
 export const WATCHDOG_SCRIPT = `
 const g = Number(process.argv[1]), grace = Number(process.argv[2]), poll = Number(process.argv[3]);
@@ -151,10 +152,16 @@ export const startWatchdog: StartWatchdog = (pgid, options = {}) => {
       shell: false, detached: true, stdio: ['pipe', 'ignore', 'ignore'], env: {}, windowsHide: true,
     })
   } catch { return null }
-  const stdin = child.stdin
-  if (stdin === null || child.pid === undefined) { try { child.kill('SIGKILL') } catch { /* gone */ } return null }
+  // First, before any return: an unhandled 'error' (ENOENT, EAGAIN, EMFILE) would crash the daemon.
   child.once('error', () => { /* a failed spawn leaves only the reaper */ })
-  stdin.on('error', () => { /* the watchdog already exited */ })
+  const stdin = child.stdin
+  stdin?.on('error', () => { /* the watchdog already exited */ })
+  if (child.pid === undefined) return null
+  if (stdin === null) {
+    // Never child.kill() here: without a pid it would signal pid 0, our own process group.
+    try { process.kill(child.pid, 'SIGKILL') } catch { /* gone */ }
+    return null
+  }
   child.unref()
   ;(stdin as unknown as { unref?: () => void }).unref?.()
   let released = false

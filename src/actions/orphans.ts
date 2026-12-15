@@ -1,8 +1,9 @@
 // Commands left behind by a daemon that died while running them (crash, SIGKILL, OOM, supervisor
 // restart). At startup, and for overdue rows later, the run's recorded process group is stopped
 // only when its leader is still the very process the run started (same pid and start identity),
-// then the row gets a final state. Never re-runs a command. Rows of other hosts or containers
-// are never touched here: their pids mean nothing on this host.
+// then the row gets a final state. Never re-runs a command. Rows of other hosts are never
+// touched here: their pids mean nothing on this host. A container sharing this hostname is
+// treated as this host, but its identities (pid namespace) never match, so nothing is signalled.
 import type Database from 'better-sqlite3-multiple-ciphers'
 import type { ProcessTable } from './proc'
 import { isReportable } from './report-content'
@@ -94,20 +95,34 @@ export function createOrphanReaper(deps: OrphanReaperDeps): OrphanReaper {
     return (await waitGone(pgid, AFTER_KILL_MS)) ? 'killed' : 'survived'
   }
 
+  /** Rows this process took over but could not record yet (database busy): retried on every pass. */
+  const pending = new Map<number, { readonly reason: RunReason; outcome: OrphanOutcome | null }>()
+
   async function reap(run: ActionRun, reason: RunReason): Promise<boolean> {
     // Exactly one process takes the row over; a second daemon starting at the same time skips it.
-    if (run.executor === null || !takeOverRunning(db, run.id, run.executor, deps.executor, deps.nowS())) return false
-    let outcome: OrphanOutcome
-    try { outcome = await stopIfOurs(run) } catch { outcome = 'survived' }
-    const reportable = isReportable({ status: 'interrupted', approved_by: run.approved_by }, deps.registry.current().get(run.action_id))
-    const recorded = complete(db, run.id, deps.executor, {
-      status: 'interrupted', reason, detail: ORPHAN_DETAIL[outcome], exit_code: null, duration_ms: null, stdout_tail: null, stderr_tail: null,
-      result_url: null, result_summary: null, report_state: reportable ? 'pending' : 'none',
-    }, deps.nowS())
-    const done = getRun(db, run.id)
-    if (recorded && done !== null) log(formatRunLogLine(done))
-    log(`[actions] run ${run.id} left running by an earlier daemon: ${ORPHAN_DETAIL[outcome]}`)
-    return recorded
+    if (!pending.has(run.id) && (run.executor === null || !takeOverRunning(db, run.id, run.executor, deps.executor, deps.nowS()))) return false
+    const entry = pending.get(run.id) ?? { reason, outcome: null }
+    pending.set(run.id, entry)
+    if (entry.outcome === null) {
+      try { entry.outcome = await stopIfOurs(run) } catch { entry.outcome = 'survived' }
+    }
+    const outcome = entry.outcome
+    try {
+      const reportable = isReportable({ status: 'interrupted', approved_by: run.approved_by }, deps.registry.current().get(run.action_id))
+      const recorded = complete(db, run.id, deps.executor, {
+        status: 'interrupted', reason: entry.reason, detail: ORPHAN_DETAIL[outcome], exit_code: null, duration_ms: null,
+        stdout_tail: null, stderr_tail: null, result_url: null, result_summary: null, report_state: reportable ? 'pending' : 'none',
+      }, deps.nowS())
+      pending.delete(run.id)
+      const done = getRun(db, run.id)
+      if (recorded && done !== null) log(formatRunLogLine(done))
+      log(`[actions] run ${run.id} left running by an earlier daemon: ${ORPHAN_DETAIL[outcome]}`)
+      return recorded
+    } catch (err) {
+      // Still running under this daemon, which holds the one-run guard: retried on the next pass.
+      log(`[actions] run ${run.id} could not be recorded yet: ${err instanceof Error ? err.name : 'error'}`)
+      return false
+    }
   }
 
   async function pass(select: (r: ActionRun) => boolean, reason: RunReason): Promise<number> {
@@ -115,9 +130,12 @@ export function createOrphanReaper(deps: OrphanReaperDeps): OrphanReaper {
     busy = true
     try {
       let n = 0
-      for (const r of listByStatus(db, 'running', SCAN).filter((r) => isLocalDaemonRow(r, deps.executor) && select(r))) {
+      const rows = listByStatus(db, 'running', SCAN).filter((r) =>
+        (r.executor === deps.executor && pending.has(r.id)) || (isLocalDaemonRow(r, deps.executor) && select(r)))
+      for (const r of rows) {
         if (await reap(r, reason)) n += 1
       }
+      for (const id of pending.keys()) if (!rows.some((r) => r.id === id) && getRun(db, id)?.status !== 'running') pending.delete(id)
       return n
     } finally { busy = false }
   }

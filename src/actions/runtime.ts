@@ -106,8 +106,9 @@ export function startActionRunner(o: StartActionRunnerOptions): ActionRunnerHand
   let stopped = false
   const sweep = (): void => {
     step('sweep', () => { sweeper.expireOffers(); sweeper.expireUnclaimedLaptop(); sweeper.interruptOverdue(); sweeper.prune() }, undefined)
+    // Flattened to undefined each time, so the chain never nests across ticks.
     reaping = Promise.all([reaping, step('overdue sweep', () => reaper.reapOverdue(), Promise.resolve(0))
-      .catch((err: unknown) => { log(`[actions] overdue sweep error: ${errName(err)}`) })])
+      .catch((err: unknown) => { log(`[actions] overdue sweep error: ${errName(err)}`) })]).then(() => undefined)
   }
   const intake = (): number => intakes.reduce((n, i) => n + step('intake', () => i.processBatch(), 0), 0)
   const tick = (): void => {
