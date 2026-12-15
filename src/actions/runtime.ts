@@ -20,7 +20,9 @@ import { daemonExecutor, type DecisionInfo } from './run-context'
 import { createRunService } from './run-service'
 import { markRunnerActive, markRunnerInactive } from './runner-state'
 import { resolveActionsSettings } from './settings'
-import { createSweeper } from './sweeper'
+import { createOrphanReaper } from './orphans'
+import { systemProcessTable, type ProcessTable } from './proc'
+import { createSweeper, defaultAlive } from './sweeper'
 import { createWorker } from './worker'
 
 export interface StartActionRunnerOptions {
@@ -38,6 +40,10 @@ export interface StartActionRunnerOptions {
   readonly nowMs?: () => number
   readonly killGraceMs?: number
   readonly isAlive?: (pid: number) => boolean
+  /** default the system process table */
+  readonly processTable?: ProcessTable
+  /** false: no parent-death watchdog next to commands (tests of the startup reaper) */
+  readonly watchdog?: boolean
 }
 export interface ActionRunnerHandle {
   readonly configPath: string
@@ -82,19 +88,26 @@ export function startActionRunner(o: StartActionRunnerOptions): ActionRunnerHand
     createVerdictIntake({ db, registry, service, nowS, log, feed: vFeed }),
     createApprovalIntake({ db, registry, service, nowS, log, feed: aFeed }),
   ]
-  const sweeper = createSweeper({ db, registry, nowS, log, executor, isAlive: o.isAlive })
-  const worker = createWorker({ db, registry, service, execute: o.execute ?? executeInvocation, processEnv: o.env, executor, nowS, log, killGraceMs: o.killGraceMs })
+  const table = o.processTable ?? systemProcessTable()
+  const sweeper = createSweeper({ db, registry, nowS, log, executor })
+  const reaper = createOrphanReaper({ db, registry, nowS, nowMs, log, executor, table, isAlive: o.isAlive ?? defaultAlive, graceMs: o.killGraceMs })
+  const worker = createWorker({ db, registry, service, execute: o.execute ?? executeInvocation, processEnv: o.env, executor, nowS, log, killGraceMs: o.killGraceMs, table, watchdog: o.watchdog })
   const reporter = createReporter({ db, registry, queue: o.queue ?? ((r) => queueNotification(r, db, nowS())), nowS, log })
   const step = <T>(name: string, fn: () => T, none: T): T => {
     try { return fn() } catch (err) { log(`[actions] ${name} error: ${errName(err)}`); return none }
   }
-  step('startup sweep', () => sweeper.interruptOwnRunning(), 0)
+  // Commands a dead daemon left running: stopped (when still ours) and recorded before this
+  // host runs anything new (their rows stay running meanwhile, which holds the one-run guard).
+  let reaping: Promise<unknown> = step('startup sweep', () => reaper.reapStartup(), Promise.resolve(0))
+    .catch((err: unknown) => { log(`[actions] startup sweep error: ${errName(err)}`) })
   markRunnerActive(settings.configPath)
   log(`[actions] started (version ${registry.current().fingerprint ?? 'none'}, ${registry.current().actions.length} actions)`)
 
   let stopped = false
   const sweep = (): void => {
     step('sweep', () => { sweeper.expireOffers(); sweeper.expireUnclaimedLaptop(); sweeper.interruptOverdue(); sweeper.prune() }, undefined)
+    reaping = Promise.all([reaping, step('overdue sweep', () => reaper.reapOverdue(), Promise.resolve(0))
+      .catch((err: unknown) => { log(`[actions] overdue sweep error: ${errName(err)}`) })])
   }
   const intake = (): number => intakes.reduce((n, i) => n + step('intake', () => i.processBatch(), 0), 0)
   const tick = (): void => {
@@ -118,6 +131,7 @@ export function startActionRunner(o: StartActionRunnerOptions): ActionRunnerHand
     configPath: settings.configPath,
     async runPending(deadlineMs: number): Promise<number> {
       let executed = 0
+      await within(reaping, deadlineMs - nowMs())
       while (!stopped && nowMs() < deadlineMs) {
         sweep()
         const records = intake()
@@ -135,6 +149,7 @@ export function startActionRunner(o: StartActionRunnerOptions): ActionRunnerHand
       if (timer !== null) clearTimeout(timer)
       const work = (async (): Promise<void> => {
         await worker.abort()
+        await reaping
         step('report', () => reporter.tick(), 0)
       })()
       stopping = within(work, ACTIONS_STOP_GRACE_MS)
