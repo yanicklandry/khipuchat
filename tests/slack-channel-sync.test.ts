@@ -28,7 +28,8 @@ describe('ChannelSync', () => {
     h.slack.post('T1', 'C1', msg(ts(3)))
     expect(await pollConversation(h.deps, view(), null)).toMatchObject({ kind: 'ok', stored: 1 })
     expect(h.historicalCalls).toBe(1)
-    expect(h.slack.callsOf('conversations.history').at(-1)?.params['oldest']).toBe(ts(2))
+    // The incremental read; the late-reply scan reads the thread window after it.
+    expect(h.slack.callsOf('conversations.history').at(-2)?.params['oldest']).toBe(ts(2))
     expect(view().state.cursorTs).toBe(ts(3))
     expect(messagesOf(h.db, chatId).map((r) => r.is_sender)).toEqual([0, 1, 0])
   })

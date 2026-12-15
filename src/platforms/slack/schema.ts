@@ -49,5 +49,17 @@ export function applySlackSchema(db: Database.Database): void {
       PRIMARY KEY (account, channel_id, thread_ts)
     );
     CREATE INDEX IF NOT EXISTS idx_slack_threads_activity ON slack_threads(account, channel_id, last_activity_at);
+
+    -- Late-reply scan of a conversation's recent parents (revision 2026-12-15).
+    CREATE TABLE IF NOT EXISTS slack_thread_scan (
+      account     TEXT    NOT NULL,
+      channel_id  TEXT    NOT NULL,
+      -- replies with a ts at or before this one predate the first scan: stored as history
+      baseline_ts TEXT    NOT NULL,
+      -- resume position of a scan pass in progress; NULL => the next pass starts at the newest message
+      before_ts   TEXT,
+      scanned_at  INTEGER, -- epoch ms of the last completed pass
+      PRIMARY KEY (account, channel_id)
+    );
   `)
 }

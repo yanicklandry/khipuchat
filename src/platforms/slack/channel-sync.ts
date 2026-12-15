@@ -7,6 +7,7 @@ import { insertMessage } from '../../db'
 import type { SlackClient } from './client'
 import { isBotMessage, mapMessage, senderNameFor } from './mapping'
 import type { ConversationView } from './scheduler'
+import { scanThreads } from './thread-scan'
 import { recheckActiveThreads, syncThreadsForPage, type ThreadSyncDeps, type ThreadSyncOutcome } from './threads'
 import { compareTs } from './ts'
 import type { MessageBatch, SlackFailure, SlackIdentity, SlackMessage } from './types'
@@ -52,13 +53,28 @@ async function storeBatch(deps: ChannelSyncDeps, view: ConversationView, batch: 
   return stored
 }
 
-/** Threads of the page, then a re-check of other recently active threads (incremental reads only). */
+/**
+ * Threads of the page, then (incremental reads only) the late-reply scan of recent
+ * parents and a re-check of pending and recently active threads. Parents the scan just
+ * saw without new replies are not re-checked.
+ */
 async function syncThreads(
   deps: ChannelSyncDeps, view: ConversationView, batch: MessageBatch, deadline: number | null, recheck: boolean,
 ): Promise<ThreadSyncOutcome> {
   const page = await syncThreadsForPage(deps, view.id, view.state.chatId, batch.messages, deadline)
   if (!recheck || page.stop !== null) return page
-  const again = await recheckActiveThreads(deps, view.id, view.state.chatId, deps.now(), deadline, new Set(page.handled))
+  const skip = new Set(page.handled)
+  // A read that stopped early leaves a backlog: newer messages come before the scan.
+  const scan = batch.complete ? await scanThreads(deps, view.id, deadline) : { kind: 'not_due' as const }
+  if (scan.kind === 'failed') {
+    // auth and restricted end the cycle; deadline and rate limit end this poll. Other
+    // failures (one conversation, transient) leave the scan for the next poll.
+    const k = scan.failure.kind
+    if (k === 'auth' || k === 'restricted' || k === 'deadline' || k === 'rate_limited') return { ...page, stop: scan.failure }
+  } else if (scan.kind === 'scanned') {
+    for (const ts of scan.fresh) skip.add(ts)
+  }
+  const again = await recheckActiveThreads(deps, view.id, view.state.chatId, deps.now(), deadline, skip)
   return {
     checked: page.checked + again.checked,
     stored: page.stored + again.stored,
