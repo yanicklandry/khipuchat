@@ -2,7 +2,7 @@
 import type { SlackClient } from './client'
 import type { SlackSettings } from './settings'
 import { threadHasNewReplies, type SlackStateStore, type ThreadState } from './state-store'
-import { maxTs, tsToEpochSeconds } from './ts'
+import { compareTs, maxTs, tsToEpochSeconds } from './ts'
 import type { SlackFailure, SlackMessage } from './types'
 
 export interface ThreadSyncDeps {
@@ -12,6 +12,8 @@ export interface ThreadSyncDeps {
   readonly settings: SlackSettings
   /** name resolution plus mapMessage plus insertMessage; resolves true when the message was new */
   readonly storeMessage: (msg: SlackMessage, chatId: number) => Promise<boolean>
+  /** wraps runIngest('backfill', fn); replies older than the conversation's scan baseline are stored inside it */
+  readonly historical?: <T>(fn: () => Promise<T>) => Promise<T>
 }
 
 export interface ThreadSyncOutcome {
@@ -37,11 +39,18 @@ async function fetchThread(deps: ThreadSyncDeps, thread: ThreadState, chatId: nu
   if (!res.ok) {
     if (STOPPING.has(res.failure.kind)) acc.stop = res.failure
     else acc.failed.push(thread.threadTs)
+    // A deleted thread never comes back: stop retrying it, so it cannot hold a re-check slot forever.
+    if (res.failure.kind === 'conversation' && res.failure.code === 'thread_not_found') {
+      deps.store.settleThread(deps.account, thread.channelId, thread.threadTs)
+    }
     return
   }
+  const baseline = deps.historical === undefined ? null : deps.store.getThreadScan(deps.account, thread.channelId)?.baselineTs ?? null
   // Replies arrive oldest first, so even a partial batch is contiguous after the stored position.
   for (const reply of res.value.messages) {
-    if (await deps.storeMessage(reply, chatId)) acc.stored++
+    const old = baseline !== null && compareTs(reply.ts, baseline) <= 0
+    const stored = old ? await deps.historical!(() => deps.storeMessage(reply, chatId)) : await deps.storeMessage(reply, chatId)
+    if (stored) acc.stored++
   }
   const newest = res.value.newestTs
   const latest = maxTs(thread.latestReplyTs, newest)
@@ -66,7 +75,21 @@ export async function syncThreadsForPage(
   deps: ThreadSyncDeps, channelId: string, chatId: number, page: readonly SlackMessage[], deadline: number | null,
 ): Promise<ThreadSyncOutcome> {
   const acc: Acc = { checked: 0, stored: 0, failed: [], handled: [], stop: null }
-  const due: ThreadState[] = []
+  const due = recordThreads(deps, channelId, page).filter(threadHasNewReplies)
+  for (const thread of due) {
+    if (acc.stop !== null) break
+    await fetchThread(deps, thread, chatId, deadline, acc)
+  }
+  return result(acc)
+}
+
+/**
+ * Records every thread parent of a page (and every thread a broadcast reply points to)
+ * with the latest reply Slack reports, and returns the merged states, one per thread.
+ * Fetches nothing.
+ */
+export function recordThreads(deps: ThreadSyncDeps, channelId: string, page: readonly SlackMessage[]): ThreadState[] {
+  const recorded = new Map<string, ThreadState>()
   for (const msg of page) {
     const isParent = msg.thread_ts === msg.ts && (msg.reply_count ?? 0) > 0
     const isBroadcast = msg.thread_ts !== undefined && msg.thread_ts !== msg.ts
@@ -78,16 +101,15 @@ export async function syncThreadsForPage(
       account: deps.account, channelId, threadTs,
       latestReplyTs: maxTs(stored?.latestReplyTs ?? null, latest),
       fetchedReplyTs: stored?.fetchedReplyTs ?? null,
-      lastActivityAt: Math.max(stored?.lastActivityAt ?? 0, tsToEpochSeconds(latest ?? threadTs)),
+      // A settled thread (deleted in Slack) stays inactive until a newer reply shows up.
+      lastActivityAt: stored !== null && (latest === null || (stored.latestReplyTs !== null && compareTs(latest, stored.latestReplyTs) <= 0))
+        ? stored.lastActivityAt
+        : Math.max(stored?.lastActivityAt ?? 0, tsToEpochSeconds(latest ?? threadTs)),
     }
     deps.store.upsertThread(merged)
-    if (threadHasNewReplies(merged) && !due.some((t) => t.threadTs === threadTs)) due.push(merged)
+    recorded.set(threadTs, deps.store.getThread(deps.account, channelId, threadTs) ?? merged)
   }
-  for (const thread of due) {
-    if (acc.stop !== null) break
-    await fetchThread(deps, thread, chatId, deadline, acc)
-  }
-  return result(acc)
+  return [...recorded.values()]
 }
 
 /**
@@ -114,6 +136,22 @@ export async function recheckActiveThreads(
     threads.push(t)
   }
   for (const thread of threads) {
+    if (acc.stop !== null) break
+    await fetchThread(deps, thread, chatId, deadline, acc)
+  }
+  return result(acc)
+}
+
+/**
+ * Fetches up to maxThreadChecks threads with known replies not fetched yet, most recently
+ * active first, without the blind re-check of other active threads. Used after a late-reply
+ * scan has marked threads as pending.
+ */
+export async function fetchPendingThreads(
+  deps: ThreadSyncDeps, channelId: string, chatId: number, deadline: number | null,
+): Promise<ThreadSyncOutcome> {
+  const acc: Acc = { checked: 0, stored: 0, failed: [], handled: [], stop: null }
+  for (const thread of deps.store.listPendingThreads(deps.account, channelId, deps.settings.maxThreadChecks)) {
     if (acc.stop !== null) break
     await fetchThread(deps, thread, chatId, deadline, acc)
   }

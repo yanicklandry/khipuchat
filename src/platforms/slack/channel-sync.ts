@@ -7,7 +7,8 @@ import { insertMessage } from '../../db'
 import type { SlackClient } from './client'
 import { isBotMessage, mapMessage, senderNameFor } from './mapping'
 import type { ConversationView } from './scheduler'
-import { recheckActiveThreads, syncThreadsForPage, type ThreadSyncDeps, type ThreadSyncOutcome } from './threads'
+import { scanThreads } from './thread-scan'
+import { fetchPendingThreads, recheckActiveThreads, syncThreadsForPage, type ThreadSyncDeps, type ThreadSyncOutcome } from './threads'
 import { compareTs } from './ts'
 import type { MessageBatch, SlackFailure, SlackIdentity, SlackMessage } from './types'
 
@@ -178,4 +179,25 @@ export async function importHistory(
     if (batch.newestTs !== null) deps.store.setCursor(deps.account, view.id, batch.newestTs, view.state.lastPolledAt ?? deps.now())
     return afterThreads(threads, stored, null)
   })
+}
+
+/**
+ * Late-reply scan of one conversation polled in this cycle (revision 2026-12-15, 5.2),
+ * then a fetch of the threads it found with new replies, under maxThreadChecks.
+ * `previousReadAt` is the conversation's read time before this cycle's poll (epoch ms).
+ * Never moves the read position.
+ */
+export async function scanConversation(
+  deps: ChannelSyncDeps, view: ConversationView, previousReadAt: number | null, deadline: number | null,
+): Promise<PollOutcome> {
+  const scan = await scanThreads(deps, view.id, deps.now(), previousReadAt, deadline)
+  if (scan.kind === 'not_due') return { kind: 'ok', stored: 0, threadsChecked: 0 }
+  if (scan.kind === 'failed') {
+    const f = scan.failure
+    if (f.kind === 'auth' || f.kind === 'restricted') return { kind: 'stop', failure: f }
+    if (f.kind === 'deadline' || f.kind === 'rate_limited') return { kind: 'partial', stored: 0, failure: f }
+    return { kind: 'skipped', failure: f }
+  }
+  const threads = await fetchPendingThreads(deps, view.id, view.state.chatId, deadline)
+  return afterThreads(threads, 0, null)
 }

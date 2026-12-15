@@ -136,17 +136,25 @@ describe('Slack end-to-end daemon scenario', () => {
     }
     expect(texts(w.db, 'CACMERND1').length).toBeGreaterThan(afterFirst)
 
-    // A thread: the parent with a first reply, a later reply some minutes later.
-    // (A parent first read with no reply is not tracked yet: open item in the PR.)
+    // A thread that starts late (5.2): the parent is read while nobody has replied yet,
+    // so no later history read returns it. The first reply, posted minutes later, is
+    // found by the late-reply scan within the watched cadence and reaches the event
+    // stream as a new message; a second reply follows the tracked thread.
     const parent = nowTs(w.clock)
     w.slack.post('TACME', 'CACMEOPS1', msg(parent, 'thread-parent'))
-    w.slack.post('TACME', 'CACMEOPS1', msg(nowTs(w.clock), 'thread-first'), parent)
     await round(w)
+    expect(texts(w.db, 'CACMEOPS1')).toContain('thread-parent')
+    w.clock.advance(2 * MINUTE)
+    w.slack.post('TACME', 'CACMEOPS1', msg(nowTs(w.clock), 'thread-first'), parent)
+    for (let i = 0; i < 3 && !texts(w.db, 'CACMEOPS1').includes('thread-first'); i++) await round(w)
+    expect(texts(w.db, 'CACMEOPS1')).toContain('thread-first')
+    expect(origin(w.db, 'thread-first')).toBe('live')
     w.slack.post('TACME', 'CACMEOPS1', msg(nowTs(w.clock), 'thread-reply'), parent)
     for (let i = 0; i < 3; i++) await round(w)
     expect(texts(w.db, 'CACMEOPS1')).toContain('thread-reply')
-    const reply = w.db.prepare("SELECT reply_to_external_id FROM messages WHERE text = 'thread-reply'").pluck().get()
-    expect(reply).toBe(parent)
+    expect(origin(w.db, 'thread-reply')).toBe('live')
+    const links = w.db.prepare("SELECT reply_to_external_id FROM messages WHERE text IN ('thread-first', 'thread-reply')").pluck().all()
+    expect(links).toEqual([parent, parent])
 
     // Let the history import finish.
     for (let i = 0; i < 10; i++) await round(w)
