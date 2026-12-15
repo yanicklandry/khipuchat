@@ -77,7 +77,7 @@
   - _Boundary: cli-filters, cli, khipu-list, db-readonly_
   - _Requirements: 6.2, 6.3, 6.4_
 
-- [ ] 4. Validation and documentation
+- [x] 4. Validation and documentation
 - [x] 4.1 Surface parity and failure isolation end to end
   - Seed echo-test data through a real plugin sync; MCP handlers, CLI and web routes return the same chats and messages, including full-text search; the web UI shows the neutral letter icon for echo-test
   - With the fails-on-sync and throws-on-load fixtures listed alongside echo-test, built-in sync and the echo-test sync still succeed, and archived echo-test data stays queryable after echo-test is removed from the list
@@ -89,3 +89,30 @@
   - Steering structure and tech files describe the plugins directory and the widened platform type
   - The docs exist and contain no WeChat-specific code, key extraction steps or decryption details
   - _Requirements: 8.2, 9.1, 9.2, 9.4_
+
+## Validation
+
+Feature validation (`/kiro-validate-impl plugin-system`, run by hand by the lane session), 2026-12-15.
+
+- DECISION: GO
+- MECHANICAL_RESULTS:
+  - Tests: PASS. `tsc --noEmit -p .` exit 0; `vitest run` exit 0, 256 files passed, 1 skipped; 4269 tests passed, 2 skipped, 0 failed, Node 24.15.0, on the branch with `origin/master` merged (cebe94a)
+  - TBD/TODO grep: CLEAN (no marker in lines this feature added)
+  - Secrets grep: CLEAN
+  - Smoke boot: PASS. `node bin/khipu --help` exit 0; `khipu sync --help`; a throwaway archive synced through `khipu sync echo-test`, then `khipu doctor` and `khipu search marmalade --platform echo-test`
+- INTEGRATION:
+  - Cross-task contracts: the loader report feeds the registry, which feeds the gate, router, sync all, the daemon, sync status, doctor and the CLI filters; covered end to end by `tests/plugin-query-parity.test.ts` and `tests/plugin-daemon.test.ts`
+  - Shared state consistency: one plugin list (`khipu.plugins.json` or `KHIPU_PLUGINS_CONFIG`), registered in `KNOWN_DATA_FILES`; every plugin path reads the run directory `.env` like the built-ins
+  - Boundary audit: MCP, web and remote MCP import nothing under `src/plugins`; triage `platform:` rules and notify `open_links` stay `BuiltinPlatform`; nothing is required under the server profile
+- COVERAGE:
+  - Requirements mapped: 42/42 acceptance criteria (sections 1 to 9) map to completed tasks
+  - Coverage gaps: none
+- DESIGN:
+  - Architecture drift: deliberate additions, all in the design's direction: `all` and `constructor` are reserved names; the wrapper refuses writes to chats of another platform or account; `createAdapter` failures are deferred to the account's sync; interval logic lives in `src/watch-interval.ts`; `src/plugins/run-dir-env.ts` overlays the run directory `.env`; plugin intervals are bounded to 1000..2147483647 ms
+  - Dependency direction: no upward imports from `src/plugins` into entry points
+  - File Structure Plan vs actual: match
+- OWNERSHIP: LOCAL
+- UPSTREAM_SPEC: N/A
+- BLOCKED_TASKS: none
+- REVIEW: adversarial review found 10 issues (3 medium, 7 low/tests), all fixed with tests; see PR #29
+- OWNER GATES: a live private plugin is not part of this feature; the owner chooses between PR #29 and `claude/plugin-system-alt`
