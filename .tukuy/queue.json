@@ -4,7 +4,8 @@
   ],
   "ready": [],
   "in-progress": [
-    "zalo-history-probe-window"
+    "zalo-history-probe-window",
+    "plugin-system"
   ],
   "done": [
     "platform-abstraction",

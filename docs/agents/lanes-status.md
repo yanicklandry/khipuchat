@@ -1,6 +1,6 @@
 # Lanes status
 
-The control session keeps this page current (see `parallel-lanes.md` section 5). Updated 2026-12-13 (UTC+8). All lanes are done; everything left waits for the owner.
+The control session keeps this page current (see `parallel-lanes.md` section 5). Updated 2026-12-15 (UTC+8). Waves 1 and 2 are done; wave 3 below is running.
 
 ## The 7 queued items and their lanes
 
@@ -25,6 +25,16 @@ Outside the 7:
 | search fix (issue #9) | B | done: PR #12 |
 | dependency alerts | B | done: PR #19, 0 critical alerts; `tar` 7 and the pinned WhatsApp stack left (reasons in the PR) |
 | llm-provider | D | done: PR #16 |
+
+## Wave 3 (started 2026-12-15)
+
+| Item | Lane | State | Waits for |
+|---|---|---|---|
+| plugin-system (approved spec, 19 tasks) | K | started | none |
+| slack thread replies posted after the parent was read (slack-all-workspaces req 5.2) | L | started | none |
+| quarantine a chat that fails on every sync (message-events follow-up, PR #23) | M | started | none |
+| action runner: commands left running when the daemon crashes | N | started | none |
+| daemon SIGABRT (`mutex lock failed`) when it stops | none yet | not started | plugin-system merged (both edit `src/watch.ts`) |
 
 ## What the owner needs to do
 
