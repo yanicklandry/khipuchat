@@ -78,7 +78,7 @@
   - _Requirements: 6.2, 6.3, 6.4_
 
 - [ ] 4. Validation and documentation
-- [ ] 4.1 Surface parity and failure isolation end to end
+- [x] 4.1 Surface parity and failure isolation end to end
   - Seed echo-test data through a real plugin sync; MCP handlers, CLI and web routes return the same chats and messages, including full-text search; the web UI shows the neutral letter icon for echo-test
   - With the fails-on-sync and throws-on-load fixtures listed alongside echo-test, built-in sync and the echo-test sync still succeed, and archived echo-test data stays queryable after echo-test is removed from the list
   - Parity and isolation tests pass and the full suite passes under Node 24
