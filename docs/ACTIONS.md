@@ -218,6 +218,54 @@ actions.
   command's own summary line and its link. The full output tail stays in the run log, readable
   with `khipu action show`.
 - Commands are stopped at their timeout with their whole process group.
+- A command never outlives the daemon that started it for long, and a restart never kills a
+  process it did not start (see below).
+
+## If the daemon dies while a command runs
+
+The daemon runs each command in its own process group. If the daemon is killed (a crash, an
+out-of-memory kill, `kill -9`, or the supervisor restarting it), two layers stop the command:
+
+1. **Watchdog.** Next to each command the daemon starts a tiny watchdog process (a second
+   `node`, in its own session) and keeps a pipe open to it. When the daemon dies, the kernel
+   closes that pipe; the watchdog sends `SIGTERM` to the command's group, then `SIGKILL` after
+   5 seconds. When the run ends normally the daemon tells the watchdog so and it exits. It also
+   exits by itself as soon as the command's group is gone, so it never signals a process group
+   id that was handed to another program later.
+2. **Restart check.** The daemon records each command's process group and its leader's start
+   identity in the run log (`proc_pgid`, `proc_start`). On the next start it looks at runs still
+   marked running by an earlier or dead daemon on the same host. It stops the recorded group only
+   when the leader is still the same process (same pid and same start time), then marks the run
+   `interrupted (daemon_restart)` with one of these details:
+   - `command stopped`, or `command killed after the grace period` when it ignored `SIGTERM`;
+   - `command had already ended` (for example the watchdog already stopped it, or it finished
+     just before the crash; its result is lost);
+   - `process id reused, nothing stopped`: another program now has that pid;
+   - `command group left without its leader, not stopped`: the command exited but a child it
+     started still runs; nothing proves that group is still ours, so it is left alone (look with
+     `ps -o pid,pgid,command -g <pgid>` and stop it yourself);
+   - `no process recorded`: the crash came within milliseconds of the start, or the run is older
+     than this check.
+
+   A run is never started again automatically. When two daemons start at the same time, only one
+   takes each run over. A run of another daemon on this host that is still marked running 60
+   seconds past its timeout gets the same check and is recorded `interrupted (lost)`. Runs of
+   other hosts or containers are never signalled: their process ids mean nothing here.
+
+What is covered where:
+
+| Situation | macOS | Linux and the container |
+|-----------|-------|-------------------------|
+| Daemon crash, `kill -9`, out-of-memory kill of the daemon only | watchdog sends SIGTERM at once, SIGKILL 5 s later | same |
+| Watchdog killed too (`pkill -9 node`, both killed by the OOM killer) | next start stops it after checking its identity | same |
+| Machine reboot, container stop or restart | everything stops with it; the next start records the run | same |
+| A command that leaves its process group (`setsid`, a daemonizing double fork) | not covered, never stopped | not covered |
+| `khipu action run` in the foreground, the CLI killed | watchdog | watchdog |
+
+Process identity comes from `/bin/ps` (start time to the second, UTC) on macOS and from `/proc`
+(boot id, pid namespace and start time in clock ticks) on Linux. Linux's parent-death signal
+(`PR_SET_PDEATHSIG`) is not used: Node cannot set it without a native module, and the watchdog
+works the same on both systems.
 
 ## Settings
 
@@ -243,3 +291,6 @@ actions.
 - A Do it tapped after `offer_max_age_s` is refused as expired and reported.
 - A run is `rejected (rate_limited)` or `skipped (duplicate)`: see `khipu action show <id>` and
   the limits above.
+- `[actions] run <id> left running by an earlier daemon: ...`: the daemon restarted while that run
+  executed; the detail says whether its command was stopped (see "If the daemon dies while a
+  command runs").
