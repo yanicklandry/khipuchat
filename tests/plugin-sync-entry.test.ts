@@ -123,6 +123,16 @@ describe('khipu sync <plugin>', () => {
     const result = khipu(r, ['sync', 'bad-version-test'])
     expect(result.status).toBe(1)
     expect(result.stderr).toContain('Unknown platform: "bad-version-test"')
+    expect(result.stderr).toContain('1 plugin was skipped; run "khipu doctor" to see why.')
+  })
+
+  it('says plugins are ignored when a plugin name is used under the server profile', { timeout: TEST_TIMEOUT_MS }, () => {
+    r = createPluginRunDir({ plugins: ['echo'] })
+    const result = khipu(r, ['sync', 'echo-test'], { ...CONFIGURED, KHIPU_DEPLOYMENT: 'server' })
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain('Unknown platform: "echo-test"')
+    expect(result.stderr).toContain('Plugins are ignored in the server deployment.')
+    expect(fs.existsSync(r.dbPath)).toBe(false)
   })
 
   it('lists loaded plugin platforms in `khipu sync --help`', { timeout: TEST_TIMEOUT_MS }, () => {

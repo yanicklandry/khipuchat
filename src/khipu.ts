@@ -11,7 +11,8 @@ import { NOTIFY_USAGE } from './notify/usage'
 import { ACTIONS_USAGE } from './actions/usage'
 import { DeploymentConfigError } from './deployment'
 import { hostRefusal } from './platform-capabilities'
-import { initPlatformRegistry } from './plugins/platform-registry'
+import { initPlatformRegistry, type PlatformRegistry } from './plugins/platform-registry'
+import type { LoadReport } from './plugins/loader'
 import { formatSecretFileError, isSecretName, resolveSecretFiles } from './secret-files'
 import type { SecretFileResult } from './secret-files'
 import type { Platform } from './db'
@@ -36,6 +37,8 @@ export interface ResolveDeps {
    * `sync --help`), so built-in commands never load plugin code.
    */
   pluginPlatforms?(): readonly string[]
+  /** A hint appended to "Unknown platform" when a plugin list is ignored or has skips. */
+  pluginHint?(): string | null
 }
 
 // ── Constants ──────────────────────────────────────────────────────────────────
@@ -251,9 +254,22 @@ function knownPlatforms(deps: ResolveDeps | undefined): readonly string[] {
 function unknownPlatform(name: string, deps: ResolveDeps | undefined): CommandResolution {
   return {
     kind: 'error',
-    message: `Unknown platform: "${name}". Known platforms: ${knownPlatforms(deps).join(', ')}`,
+    message: withHint(`Unknown platform: "${name}". Known platforms: ${knownPlatforms(deps).join(', ')}`, deps),
     exitCode: 1,
   }
+}
+
+function withHint(message: string, deps: ResolveDeps | undefined): string {
+  const hint = deps?.pluginHint?.() ?? null
+  return hint === null ? message : `${message}\n${hint}`
+}
+
+/** Says why a listed plugin may be missing: ignored by the profile, or skipped at load. */
+export function pluginHintFor(report: LoadReport): string | null {
+  if (report.ignoredByProfile) return report.listPresent ? 'Plugins are ignored in the server deployment.' : null
+  if (report.skipped.length === 0) return null
+  const n = report.skipped.length
+  return `${n} plugin${n === 1 ? ' was' : 's were'} skipped; run "khipu doctor" to see why.`
 }
 
 function isPluginPlatform(name: string, deps: ResolveDeps | undefined): boolean {
@@ -492,11 +508,13 @@ export function main(
   }
   const childEnv = secrets.ok ? secrets.env : env
 
-  let pluginNames: readonly string[] | null = null
+  let platforms: PlatformRegistry | null = null
+  const pluginRegistry = (): PlatformRegistry => (platforms ??= initPlatformRegistry(childEnv))
   const deps: ResolveDeps = {
     listAccounts: (platform) => loadRegistry(undefined, childEnv).listAccounts(platform as Platform),
     hostRefusal: (platform) => hostRefusalFor(platform, childEnv),
-    pluginPlatforms: () => (pluginNames ??= initPlatformRegistry(childEnv).pluginPlatforms()),
+    pluginPlatforms: () => pluginRegistry().pluginPlatforms(),
+    pluginHint: () => pluginHintFor(pluginRegistry().report),
   }
   const resolution = resolveCommand(argv, deps)
 
