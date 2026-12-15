@@ -11,6 +11,7 @@ import { NOTIFY_USAGE } from './notify/usage'
 import { ACTIONS_USAGE } from './actions/usage'
 import { DeploymentConfigError } from './deployment'
 import { hostRefusal } from './platform-capabilities'
+import { initPlatformRegistry } from './plugins/platform-registry'
 import { formatSecretFileError, isSecretName, resolveSecretFiles } from './secret-files'
 import type { SecretFileResult } from './secret-files'
 import type { Platform } from './db'
@@ -30,6 +31,11 @@ export interface ResolveDeps {
   listAccounts(platform: string): readonly string[]
   /** Why this host cannot run the platform, or null; reported instead of an unknown account. */
   hostRefusal?(platform: Platform): string | null
+  /**
+   * Loaded plugin platform names. Called only for a name that is not built in (or for
+   * `sync --help`), so built-in commands never load plugin code.
+   */
+  pluginPlatforms?(): readonly string[]
 }
 
 // ── Constants ──────────────────────────────────────────────────────────────────
@@ -235,6 +241,31 @@ Options:
 
 // ── Pure resolver ─────────────────────────────────────────────────────────────
 
+const SYNC_ENTRY = path.join(SRC, 'plugins', 'sync-entry.ts')
+
+/** Built-in names, then loaded plugin names (loaded only on demand). */
+function knownPlatforms(deps: ResolveDeps | undefined): readonly string[] {
+  return [...PLATFORMS, ...(deps?.pluginPlatforms?.() ?? [])]
+}
+
+function unknownPlatform(name: string, deps: ResolveDeps | undefined): CommandResolution {
+  return {
+    kind: 'error',
+    message: `Unknown platform: "${name}". Known platforms: ${knownPlatforms(deps).join(', ')}`,
+    exitCode: 1,
+  }
+}
+
+function isPluginPlatform(name: string, deps: ResolveDeps | undefined): boolean {
+  return !PLATFORM_SET.has(name) && (deps?.pluginPlatforms?.() ?? []).includes(name)
+}
+
+function syncUsage(deps: ResolveDeps | undefined): string {
+  const plugins = deps?.pluginPlatforms?.() ?? []
+  const base = SUBCOMMAND_USAGE['sync'] ?? ''
+  return plugins.length === 0 ? base : `${base}\n\nPlugin platforms: ${plugins.join(', ')}`
+}
+
 export function resolveCommand(argv: readonly string[], deps?: ResolveDeps): CommandResolution {
   const [sub, ...subRest] = argv
 
@@ -246,6 +277,7 @@ export function resolveCommand(argv: readonly string[], deps?: ResolveDeps): Com
   // Per-subcommand --help: detect -h/--help as first arg after subcommand
   const isHelpFlag = subRest[0] === '--help' || subRest[0] === '-h'
   if (isHelpFlag) {
+    if (sub === 'sync') return { kind: 'help', message: syncUsage(deps), exitCode: 0 }
     const subUsage = SUBCOMMAND_USAGE[sub]
     if (subUsage) {
       return { kind: 'help', message: subUsage, exitCode: 0 }
@@ -288,13 +320,8 @@ export function resolveCommand(argv: readonly string[], deps?: ResolveDeps): Com
       const account = arg.slice(atIdx + 1)
       const rest = argv.slice(2)
 
-      if (!PLATFORM_SET.has(platform)) {
-        return {
-          kind: 'error',
-          message: `Unknown platform: "${platform}". Known platforms: ${PLATFORMS.join(', ')}`,
-          exitCode: 1,
-        }
-      }
+      const plugin = isPluginPlatform(platform, deps)
+      if (!PLATFORM_SET.has(platform) && !plugin) return unknownPlatform(platform, deps)
 
       const configuredAccounts = deps?.listAccounts(platform) ?? []
       if (!configuredAccounts.includes(account)) {
@@ -307,6 +334,7 @@ export function resolveCommand(argv: readonly string[], deps?: ResolveDeps): Com
         }
       }
 
+      if (plugin) return { kind: 'run', script: SYNC_ENTRY, args: [platform, '--account', account, ...rest] }
       return {
         kind: 'run',
         script: path.join(SRC, 'platforms', platform, 'sync.ts'),
@@ -321,11 +349,8 @@ export function resolveCommand(argv: readonly string[], deps?: ResolveDeps): Com
         args: argv.slice(2),
       }
     }
-    return {
-      kind: 'error',
-      message: `Unknown platform: "${arg}". Known platforms: ${PLATFORMS.join(', ')}`,
-      exitCode: 1,
-    }
+    if (isPluginPlatform(arg, deps)) return { kind: 'run', script: SYNC_ENTRY, args: [arg, ...argv.slice(2)] }
+    return unknownPlatform(arg, deps)
   }
 
   // import subcommand: forwards the target's own args (including --help)
@@ -467,9 +492,11 @@ export function main(
   }
   const childEnv = secrets.ok ? secrets.env : env
 
+  let pluginNames: readonly string[] | null = null
   const deps: ResolveDeps = {
     listAccounts: (platform) => loadRegistry(undefined, childEnv).listAccounts(platform as Platform),
     hostRefusal: (platform) => hostRefusalFor(platform, childEnv),
+    pluginPlatforms: () => (pluginNames ??= initPlatformRegistry(childEnv).pluginPlatforms()),
   }
   const resolution = resolveCommand(argv, deps)
 

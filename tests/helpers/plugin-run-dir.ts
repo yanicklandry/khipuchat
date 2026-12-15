@@ -41,7 +41,7 @@ export interface PluginRunDir {
   readonly dbPath: string
   readonly pluginListPath: string
   readonly configPath: string
-  /** Minimal env: PATH, HOME, KHIPU_DB_PATH, local deployment, plus `options.env`. */
+  /** Minimal env: PATH, HOME, KHIPU_DB_PATH, local deployment, mocked embeddings, plus `options.env`. */
   readonly env: NodeJS.ProcessEnv
   writePluginList(entries: readonly unknown[]): void
   cleanup(): void
@@ -70,6 +70,8 @@ export function createPluginRunDir(options: PluginRunDirOptions = {}): PluginRun
     HOME: dir,
     KHIPU_DB_PATH: dbPath,
     KHIPU_DEPLOYMENT: 'local',
+    // Child processes that index must never download the embedding model.
+    KHIPUCHAT_EMBED_MOCK: '1',
     ...options.env,
   }
 

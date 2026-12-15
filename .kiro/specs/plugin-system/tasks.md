@@ -50,12 +50,12 @@
   - _Requirements: 2.2, 5.7_
 
 - [ ] 3. Integration: sync paths, status, doctor and CLI filters
-- [ ] 3.1 Add the plugin sync entry and route `khipu sync` to it
+- [x] 3.1 Add the plugin sync entry and route `khipu sync` to it
   - Runnable entry that takes a plugin platform name and the usual flags, loads the registry, refuses an unknown or skipped name with its reason (exit 1), gates the platform with the usual skip messages (exit 0), and runs the existing sync entrypoint with the wrapped factory; accounts from the account config, else one `default` account
   - `khipu sync <name>` and `<name>@<account>` accept loaded plugin names and spawn this entry; built-in commands never load plugin code; help text lists loaded plugin platforms
   - Tests in their own file run real child processes against a helper run directory: first run backfills and stores echo-test messages, second run is incremental with no duplicates, `--force` runs a full backfill, `@acct` uses that account, an unknown name keeps today's error
   - _Requirements: 3.3, 5.1, 5.5_
-- [ ] 3.2 Include plugin platforms in sync all and the daemon
+- [x] 3.2 Include plugin platforms in sync all and the daemon
   - Sync all runs each loaded plugin platform through the plugin sync entry after the built-ins, with the same gating and flag forwarding, and continues when a plugin exits non-zero
   - The daemon logs the load report once, then appends wrapped plugin adapters after the built-ins; a plugin platform with no config accounts runs one `default` account; the interval env var name maps hyphens to underscores
   - Tests in their own file show the plugin runs after the built-ins, the fails-on-sync fixture does not stop the others, a plugin with no config accounts runs in the daemon as `default`, and `WATCH_INTERVAL_ECHO_TEST_MS` overrides the plugin default

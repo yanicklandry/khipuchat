@@ -1,0 +1,79 @@
+// Runs one plugin platform's sync:
+//   tsx src/plugins/sync-entry.ts <platform> [--account <name>] [--force] [--backfill]
+// Spawned by `khipu sync <platform>[@account]` and by sync-all. Exit 1 when the name is
+// not a loaded plugin or the sync fails; exit 0 with the usual line when the platform
+// is skipped (unsupported host, not configured).
+import { resolveDbPathOrExit } from '../db-path'
+import { initDb } from '../db'
+import { DeploymentConfigError } from '../deployment'
+import { describeSkip as describeGateSkip, gatePlatform } from '../platform-capabilities'
+import { runSyncEntrypoint } from '../sync-runner'
+import type { PluginPlatform } from '../platforms/types'
+import { pluginAdapterFactory } from './adapter-wrapper'
+import { describeSkip } from './loader'
+import { getPlatformRegistry, type PlatformRegistry } from './platform-registry'
+
+export interface PluginSyncIo {
+  readonly out: (line: string) => void
+  readonly err: (line: string) => void
+}
+
+export type PluginSyncCheck =
+  | { readonly kind: 'run'; readonly platform: PluginPlatform }
+  | { readonly kind: 'exit'; readonly code: number }
+
+/** Resolves and gates the platform; prints why when it does not run. */
+export function checkPluginPlatform(
+  name: string | undefined,
+  registry: PlatformRegistry,
+  env: NodeJS.ProcessEnv,
+  io: PluginSyncIo,
+): PluginSyncCheck {
+  if (name === undefined || name.startsWith('-')) {
+    io.err('usage: sync-entry.ts <platform> [--account <name>] [--force] [--backfill]')
+    return { kind: 'exit', code: 1 }
+  }
+  const shown = JSON.stringify(name.slice(0, 80))
+  if (registry.report.ignoredByProfile) {
+    io.err(`khipu sync ${shown}: plugins are ignored in the server deployment`)
+    return { kind: 'exit', code: 1 }
+  }
+  if (!registry.isPluginPlatform(name)) {
+    io.err(`khipu sync ${shown}: not a loaded plugin platform`)
+    for (const skipped of registry.report.skipped) io.err(`  skipped plugin: ${describeSkip(skipped)}`)
+    return { kind: 'exit', code: 1 }
+  }
+  let decision
+  try {
+    decision = gatePlatform(name, { env, platforms: registry })
+  } catch (err) {
+    if (!(err instanceof DeploymentConfigError)) throw err
+    io.err(err.message)
+    return { kind: 'exit', code: 1 }
+  }
+  if (decision.kind !== 'run') {
+    io.out(describeGateSkip(name, decision))
+    return { kind: 'exit', code: 0 }
+  }
+  return { kind: 'run', platform: name }
+}
+
+async function main(argv: readonly string[]): Promise<number> {
+  const io: PluginSyncIo = { out: (line) => console.log(line), err: (line) => console.error(line) }
+  const registry = getPlatformRegistry()
+  const check = checkPluginPlatform(argv[0], registry, process.env, io)
+  if (check.kind === 'exit') return check.code
+  const db = initDb(resolveDbPathOrExit())
+  const factory = pluginAdapterFactory(check.platform, registry.pluginFor(check.platform), process.env)
+  await runSyncEntrypoint(check.platform, factory, db, argv)
+  return 0
+}
+
+if (require.main === module) {
+  main(process.argv.slice(2))
+    .then((code) => process.exit(code))
+    .catch((err: unknown) => {
+      console.error(err instanceof Error ? err.message : err)
+      process.exit(1)
+    })
+}
