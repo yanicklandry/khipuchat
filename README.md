@@ -170,6 +170,23 @@ To repair it, run `khipu setup-sync`. No manual file editing is needed: it stops
 - `[sync-agent] cannot start: <path> is missing` in the log: a file the agent needs is gone, and it does not retry. Restore the file if needed (`npm install` restores a missing `tsx` package; a removed Node binary needs nothing restored, because reinstalling records the current one), then run `khipu setup-sync`.
 - The `gave up` line in the log: fix the error logged before it, then run `khipu setup-sync`. The log may have been rotated just before that line was written, so look in `khipuchat-sync.log.1` if the error is not above it.
 
+### A chat that keeps failing
+
+When one chat fails, a Telegram, Signal or Facebook sync still syncs the other chats, then fails the run, so the account's sync time stays where it was and the next run retries that chat from the same point: nothing is missed. A chat that fails on **every** run (deleted, banned, no longer accessible) would hold the account's sync time back forever, so after **5 failed runs in a row spanning at least 24 hours** the chat is **quarantined**:
+
+- later runs skip it, so the account's sync time moves again;
+- the chat keeps its own position, so once it works again it is read from where it stopped and gets every message it missed;
+- it is retried automatically every 24 hours, and a success ends the quarantine.
+
+A chat that fails only now and then is never quarantined: any success starts the count again, and so does a pause of more than 12 hours (the Mac asleep). A run in which every chat fails is treated as an account problem and counts toward nothing. `khipu doctor` lists quarantined and failing chats, and `khipu sync` marks an account that has some. To retry now, or to drop chats that are gone for good (quarantined and failing ones; their missed messages are then not fetched, a `--force` re-read still gets them):
+
+```bash
+node bin/khipu sync signal --retry-quarantined
+node bin/khipu sync signal --forget-quarantined
+```
+
+Add `@<account>` after the platform for a named account. For the default Telegram account add `--backfill-only` so the command exits after the sync instead of staying as a listener (the sync is still incremental). The thresholds are `KHIPU_QUARANTINE_AFTER_RUNS` (default 5, `0` turns quarantine off), `KHIPU_QUARANTINE_AFTER_HOURS` (default 24) and `KHIPU_QUARANTINE_RETRY_HOURS` (default 24).
+
 ### Health check: `khipu doctor`
 
 `khipu doctor` checks the whole install in one read-only pass and changes nothing:
@@ -177,6 +194,7 @@ To repair it, run `khipu setup-sync`. No manual file editing is needed: it stops
 - the sync agent: installed, loaded, supervisor and daemon running, no deleted script in its definition, no recent unexpected exits;
 - each platform account: the error its last sync hit (for example a rejected Zalo session or iMessage without Full Disk Access), with the fix;
 - each platform account: last recorded sync and newest archived message, with a warning past the threshold (`--stale-hours <n>`, default 24);
+- each platform account: quarantined chats (a warning with the retry command) and chats that fail but are not quarantined yet (see "A chat that keeps failing");
 - the Sync log size, the Node version (Node 24 only, also for the agent's Node), missing credentials in `khipu.config.json` or `.env`, and the remote MCP agent if it is installed.
 
 Each line is `ok`, `info`, `warn` or `error`, with a `fix:` line when the remedy is known. The command exits 1 when any line is an error and 0 otherwise, so it can run from cron. Cron does not load nvm, so name the Node 24 binary in full, for example every morning:

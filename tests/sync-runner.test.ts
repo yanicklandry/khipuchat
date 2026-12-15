@@ -31,6 +31,10 @@ beforeEach(async () => {
 // ── parseSyncArgs ─────────────────────────────────────────────────────────────
 
 describe('parseSyncArgs', () => {
+  it('reads --retry-quarantined and --forget-quarantined', () => {
+    expect(parseSyncArgs(['--retry-quarantined', '--forget-quarantined'])).toEqual({ force: false, retryQuarantined: true, forgetQuarantined: true })
+  })
+
   let stderrSpy: MockInstance
 
   beforeEach(() => {
@@ -43,19 +47,19 @@ describe('parseSyncArgs', () => {
 
   it('returns { force: false } with no flags', () => {
     const result = parseSyncArgs([])
-    expect(result).toEqual({ force: false })
+    expect(result).toEqual({ force: false, retryQuarantined: false, forgetQuarantined: false })
     expect(stderrSpy).not.toHaveBeenCalled()
   })
 
   it('returns { force: true } with --force and no stderr output', () => {
     const result = parseSyncArgs(['--force'])
-    expect(result).toEqual({ force: true })
+    expect(result).toEqual({ force: true, retryQuarantined: false, forgetQuarantined: false })
     expect(stderrSpy).not.toHaveBeenCalled()
   })
 
   it('returns { force: true } with --backfill and emits a deprecation warning to stderr', () => {
     const result = parseSyncArgs(['--backfill'])
-    expect(result).toEqual({ force: true })
+    expect(result).toEqual({ force: true, retryQuarantined: false, forgetQuarantined: false })
     expect(stderrSpy).toHaveBeenCalledOnce()
     const written = String(stderrSpy.mock.calls[0][0])
     expect(written).toMatch(/--backfill.*deprecated/i)
@@ -63,7 +67,7 @@ describe('parseSyncArgs', () => {
 
   it('returns { force: true } with both --force and --backfill', () => {
     const result = parseSyncArgs(['--force', '--backfill'])
-    expect(result).toEqual({ force: true })
+    expect(result).toEqual({ force: true, retryQuarantined: false, forgetQuarantined: false })
   })
 
   it('deprecation warning for --backfill is exactly one line (ends with newline)', () => {

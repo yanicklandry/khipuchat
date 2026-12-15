@@ -5,9 +5,14 @@ import { loadRegistry } from './account-registry'
 import { getPlatformLastSyncedAt, setPlatformLastSyncedAt, rebuildFtsIndex } from './db'
 import { rebuildEmbeddings } from './index-embeddings'
 import { runIngest } from './ingest-context'
+import { forgetQuarantined as forgetQuarantined_, withChatRunOptions } from './platforms/chat-quarantine'
 
 export interface SyncRunOptions {
   force: boolean
+  /** `--retry-quarantined`: retry every quarantined chat in this run, whatever the back-off. */
+  retryQuarantined: boolean
+  /** `--forget-quarantined`: drop the quarantined chats (and their missed windows) before the run. */
+  forgetQuarantined: boolean
 }
 
 export interface AccountSyncOutcome {
@@ -24,7 +29,11 @@ export function parseSyncArgs(argv: readonly string[]): SyncRunOptions {
     process.stderr.write('Warning: --backfill is deprecated, use --force instead\n')
   }
 
-  return { force: hasForce || hasBackfill }
+  return {
+    force: hasForce || hasBackfill,
+    retryQuarantined: argv.includes('--retry-quarantined'),
+    forgetQuarantined: argv.includes('--forget-quarantined'),
+  }
 }
 
 export async function runPlatformSync(
@@ -33,7 +42,15 @@ export async function runPlatformSync(
   argv: readonly string[],
 ): Promise<void> {
   const runStartedAt = Math.floor(Date.now() / 1000)
-  const { force } = parseSyncArgs(argv)
+  const { force, retryQuarantined, forgetQuarantined } = parseSyncArgs(argv)
+
+  if (forgetQuarantined) {
+    const forgotten = forgetQuarantined_(adapter.platform, adapter.account)
+    process.stdout.write(
+      `[${adapter.platform}/${adapter.account}] forgot ${forgotten} quarantined or failing chat(s); ` +
+      'messages they missed while quarantined are not fetched (a --force re-read still gets them)\n',
+    )
+  }
 
   let mode: 'backfill' | 'incremental'
 
@@ -49,16 +66,19 @@ export async function runPlatformSync(
   }
 
   process.stdout.write(mode + '\n')
+  if (retryQuarantined && mode === 'backfill') {
+    process.stdout.write(`[${adapter.platform}/${adapter.account}] --retry-quarantined applies to incremental runs only; this run is a backfill\n`)
+  }
 
   // Live events only for an incremental run; first syncs and --force re-reads are backfill.
-  const outcome = await runIngest(mode === 'incremental' ? 'live' : 'backfill', async () => {
+  const outcome = await runIngest(mode === 'incremental' ? 'live' : 'backfill', () => withChatRunOptions({ retryQuarantined }, async () => {
     if (mode === 'incremental') {
       const since = getPlatformLastSyncedAt(adapter.platform, adapter.account)!
       await adapter.syncIncremental!(db, new Date(since * 1000))
     } else {
       await adapter.runBackfill(db)
     }
-  })
+  }))
   if (!outcome.ok) throw outcome.error
 
   setPlatformLastSyncedAt(adapter.platform, adapter.account, runStartedAt)

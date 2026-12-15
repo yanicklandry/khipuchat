@@ -20,7 +20,7 @@ import type { BeeperChat, BeeperMessage, BeeperSignalClient } from './client'
 import { createBeeperSignalClient } from './client'
 import { processSignalImageMessages, createSignalAttachmentFetcher } from './image-sync'
 import type { AttachmentFetcher } from './image-sync'
-import { failIfChatsFailed } from '../chat-sync-failures'
+import { beginChatRun } from '../chat-quarantine'
 
 export function mapChat(c: BeeperChat, account: string): Chat {
   return {
@@ -95,12 +95,16 @@ export async function runIncrementalImpl(client: BeeperSignalClient, since: Date
   let totalMessages = 0
   let totalStored = 0
   let totalFailed = 0
-  const failedChats: string[] = []
+  // Failed and quarantined chats: see chat-quarantine.ts for the no-gap rule.
+  const run = beginChatRun('signal', account, since)
 
   for await (const chat of client.listChats()) {
     const chatId = upsertChat(mapChat(chat, account))
     totalChats++
     const imageMsgs: BeeperMessage[] = []
+    const plan = run.plan(chat.id)
+    if (plan.skip) continue
+    const fetchStartedAt = run.now()
 
     try {
       const lastId = getLastSyncedId(chatId)
@@ -116,17 +120,18 @@ export async function runIncrementalImpl(client: BeeperSignalClient, since: Date
         totalMessages += firstFetch.length
         imageMsgs.push(...firstFetch.filter((msg) => msg.type === 'IMAGE'))
       } else {
-        // Returning chat: fetch only messages since last sync
-        for await (const msg of client.listNewChatMessages(chat.id, since)) {
+        // Returning chat: fetch only messages since last sync (or since its own position)
+        for await (const msg of client.listNewChatMessages(chat.id, plan.since)) {
           if (msg.isDeleted || msg.isHidden) continue
           insertMessage(mapMessage(msg, chatId))
           totalMessages++
           if (msg.type === 'IMAGE') imageMsgs.push(msg)
         }
       }
+      run.succeeded(chat.id, fetchStartedAt)
     } catch (err) {
       console.error(`[signal] Error fetching messages for chat ${chat.id}:`, err)
-      failedChats.push(chat.id)
+      run.failed(chat.id, chat.title, err)
     }
 
     if (fetcher) {
@@ -140,7 +145,7 @@ export async function runIncrementalImpl(client: BeeperSignalClient, since: Date
   }
 
   console.log(`[signal] Incremental sync complete: ${totalChats} chats, ${totalMessages} messages, images: ${totalStored} stored, ${totalFailed} failed`)
-  failIfChatsFailed('signal', failedChats)
+  run.finish()
 }
 
 export function createSignalAdapter(account: string, credentials: AccountCredentials): PlatformAdapter {

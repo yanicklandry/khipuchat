@@ -320,6 +320,28 @@ describe('runDoctor: settings', () => {
     expect(opened).toBe('/from/launch.db')
   })
 
+  it('warns about a quarantined chat with the retry command, and honours KHIPU_QUARANTINE_RETRY_HOURS', async () => {
+    installCurrentAgent()
+    writeConfig()
+    const reader = {
+      ...fresh,
+      chatFailures: (platform: string) => platform !== 'telegram' ? [] : [{
+        platform: 'telegram', account: 'default', chatExternalId: '1', chatLabel: 'Gone chat', consecutiveFailures: 6,
+        firstFailedAt: nowSeconds - 30 * 3600, lastAttemptAt: nowSeconds - 3600, lastError: 'CHANNEL_PRIVATE',
+        sinceAt: nowSeconds - 30 * 3600, quarantinedAt: nowSeconds - 6 * 3600,
+      }],
+    }
+    const archive: ArchiveChecks = { ...archiveChecks, openArchive: () => ({ kind: 'open', reader }) }
+    const { text } = await doctor(deps({
+      env: { TELEGRAM_API_ID: '1', SLACK_USER_TOKEN: 't', KHIPU_QUARANTINE_RETRY_HOURS: '6' },
+      loadArchiveChecks: async () => archive,
+    }))
+    expect(text).toContain('chat quarantine')
+    expect(text).toContain('1 chat(s) quarantined, skipped by every sync and retried every 6 h')
+    expect(text).toContain('Gone chat (failing 30 h, 6 runs: CHANNEL_PRIVATE)')
+    expect(text).toContain('node bin/khipu sync telegram --backfill-only --retry-quarantined')
+  })
+
   it('does not quote an invalid config file in any finding', async () => {
     installCurrentAgent()
     fs.writeFileSync(path.join(root, 'khipu.config.json'), '{"slack":[{"name":"a","cookie":hunter2secretpw}]}')

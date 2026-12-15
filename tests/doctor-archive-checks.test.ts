@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import Database from 'better-sqlite3-multiple-ciphers'
 import {
   checkFreshness,
+  checkQuarantine,
   formatAge,
   listConfiguredAccounts,
   openArchive,
@@ -190,5 +191,91 @@ describe('listConfiguredAccounts and openArchive', () => {
   it('loads the native module without touching a file', () => {
     expect(() => probeNativeModule()).not.toThrow()
     expect(fs.readdirSync(dir)).toEqual([])
+  })
+})
+
+describe('checkQuarantine', () => {
+  const settings = { afterRuns: 5, afterHours: 24, retryHours: 24 }
+  const base = {
+    platform: 'signal', account: 'default', consecutiveFailures: 7, lastAttemptAt: nowSeconds - HOUR,
+    lastError: 'chat not found', sinceAt: nowSeconds - 50 * HOUR,
+  }
+  const quarantined = { ...base, chatExternalId: 'q1', chatLabel: 'Gone chat', firstFailedAt: nowSeconds - 50 * HOUR, quarantinedAt: nowSeconds - 26 * HOUR }
+  const failing = { ...base, chatExternalId: 'f1', chatLabel: 'Flaky chat', consecutiveFailures: 2, firstFailedAt: nowSeconds - 2 * HOUR, quarantinedAt: null }
+  const recovered = { ...base, chatExternalId: 'r1', chatLabel: 'Back chat', consecutiveFailures: 0, firstFailedAt: null, quarantinedAt: null }
+  const accounts = [{ platform: 'signal' as never, account: 'default' }, { platform: 'telegram' as never, account: 'work' }]
+
+  it('warns per account with quarantined chats and gives the retry and forget commands', () => {
+    const findings = checkQuarantine({
+      accounts,
+      reader: { chatFailures: (platform) => (platform === 'signal' ? [quarantined, failing, recovered] : []) },
+      now: NOW,
+      settings,
+    })
+    expect(findings).toEqual([
+      {
+        status: 'warn',
+        check: 'chat quarantine',
+        subject: 'signal/default',
+        message: expect.stringContaining('1 chat(s) quarantined') as unknown as string,
+        fix: 'node bin/khipu sync signal --retry-quarantined (or, for a chat that is gone for good, node bin/khipu sync signal --forget-quarantined)',
+      },
+      {
+        status: 'info',
+        check: 'chat quarantine',
+        subject: 'signal/default',
+        message: expect.stringContaining('1 chat(s) failing') as unknown as string,
+      },
+    ])
+    expect(findings[0].message).toContain('Gone chat (failing 2 d, 7 runs: chat not found)')
+    expect(findings[1].message).toContain('quarantined after 5 failed runs in a row spanning at least 24 h')
+    expect(findings[1].message).toContain('Flaky chat (failing 2 h, 2 runs: chat not found)')
+  })
+
+  it('names a non-default account with @ and redacts tokens in the last error', () => {
+    const findings = checkQuarantine({
+      accounts,
+      reader: { chatFailures: (platform) => (platform === 'telegram' ? [{ ...quarantined, platform: 'telegram', account: 'work', lastError: 'auth xoxc-1234-abcd failed' }] : []) },
+      now: NOW,
+      settings,
+    })
+    expect(findings).toHaveLength(1)
+    expect(findings[0].fix).toContain('node bin/khipu sync telegram@work --retry-quarantined')
+    expect(findings[0].message).not.toContain('xoxc-1234')
+  })
+
+  it('lists five chats and counts the rest', () => {
+    const many = Array.from({ length: 7 }, (_, i) => ({ ...quarantined, chatExternalId: `q${i}`, chatLabel: `Chat ${i}` }))
+    const [finding] = checkQuarantine({ accounts: accounts.slice(0, 1), reader: { chatFailures: () => many }, now: NOW, settings })
+    expect(finding.message).toContain('7 chat(s) quarantined')
+    expect(finding.message).toContain('; and 2 more')
+    expect(finding.message).not.toContain('Chat 5')
+  })
+
+  it('tells a failing chat that no sync tried since the last recorded sync from one that holds the sync time', () => {
+    const findings = checkQuarantine({
+      accounts: accounts.slice(0, 1),
+      reader: { chatFailures: () => [failing], recordedSyncAt: () => failing.lastAttemptAt + 60 },
+      now: NOW,
+      settings,
+    })
+    expect(findings).toHaveLength(1)
+    expect(findings[0]).toMatchObject({ status: 'info', fix: 'node bin/khipu sync signal --forget-quarantined, if they are gone for good' })
+    expect(findings[0].message).toContain('no sync has tried them since')
+  })
+
+  it('turns a read failure into its own finding instead of throwing', () => {
+    const findings = checkQuarantine({
+      accounts: accounts.slice(0, 1),
+      reader: { chatFailures: () => { throw new Error('query failed') } },
+      now: NOW,
+      settings,
+    })
+    expect(findings).toEqual([{ status: 'warn', check: 'chat quarantine', subject: 'signal/default', message: 'not checked: query failed' }])
+  })
+
+  it('reports nothing without records or on a reader without the table', () => {
+    expect(checkQuarantine({ accounts, reader: { chatFailures: () => [recovered] }, now: NOW, settings })).toEqual([])
+    expect(checkQuarantine({ accounts, reader: {}, now: NOW, settings })).toEqual([])
   })
 })
