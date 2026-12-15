@@ -97,6 +97,30 @@ describe('SlackCycle execution', () => {
     expect(all.size).toBe(4)
   })
 
+  it('runs late-reply scans only after every due read, with the budget left (review finding 2)', async () => {
+    const watched = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6']
+    const r = rig({ SLACK_USER_TOKEN: XOXC, SLACK_COOKIE: COOKIE, SLACK_WATCH_CHANNELS: watched.join(','), SLACK_CYCLE_BUDGET_MS: '10000' })
+    const w = r.slack.ws('T1')
+    watched.forEach((name, i) => {
+      w.conversations.push(channel(`CW${i}`, name))
+      r.slack.post('T1', `CW${i}`, msg('1700000000.000001'))
+    })
+    await cycle(r)
+    for (let n = 0; n < 3; n++) {
+      r.clock.advance(60_000)
+      const before = r.slack.calls.length
+      const report = await cycle(r)
+      const history = r.slack.calls.slice(before).filter((c) => c.method === 'conversations.history')
+      const isScan = (c: { params: Record<string, string> }): boolean => Number(c.params['oldest']) < 1_699_000_000
+      const firstScan = history.findIndex(isScan)
+      const polls = history.filter((c) => !isScan(c))
+      // Every due watched read happened, before any scan; scans fill the rest of the budget.
+      expect(new Set(polls.map((c) => c.params['channel'])).size).toBe(watched.length)
+      if (firstScan >= 0) expect(history.slice(firstScan).every(isScan)).toBe(true)
+      expect(report).toMatchObject({ kind: 'completed', deferred: 0 })
+    }
+  })
+
   it('re-reads history on --force without duplicates and updates the sent-by-me flag', async () => {
     const r = rig()
     const w = r.slack.ws('T1')

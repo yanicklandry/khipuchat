@@ -8,7 +8,7 @@ describe('resolveSlackSettings', () => {
     expect(settings).toMatchObject({
       watch: [], exclude: [], watchDms: false, watchedIntervalMs: 60_000, activeIntervalMs: 300_000,
       idleIntervalMs: 3_600_000, activeWindowMs: 7 * 86_400_000, threadWindowMs: 7 * 86_400_000,
-      maxThreadChecks: 20, conversationRefreshMs: 1_800_000, authCheckMs: 1_800_000, recheckMs: 3_600_000,
+      maxThreadChecks: 20, threadScanMs: 120_000, threadScanPages: 1, conversationRefreshMs: 1_800_000, authCheckMs: 1_800_000, recheckMs: 3_600_000,
       cycleBudgetMs: 45_000, backfillDays: null, backfillPagesPerCycle: 5, degradedAfterCycles: 3, teamId: null,
     })
   })

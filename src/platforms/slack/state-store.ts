@@ -36,6 +36,18 @@ export interface ThreadState {
   readonly lastActivityAt: number
 }
 
+/** Progress of the late-reply scan of one conversation (revision 2026-12-15). */
+export interface ThreadScanState {
+  readonly account: string
+  readonly channelId: string
+  /** replies with a ts at or before this one predate the first scan: stored as history */
+  readonly baselineTs: string
+  /** resume position of a pass in progress; null => the next pass starts at the newest message */
+  readonly beforeTs: string | null
+  /** epoch ms of the last read of the window's newest page (or of a failed attempt) */
+  readonly scannedAt: number | null
+}
+
 export interface AccountIdentityRow extends SlackIdentity {
   readonly account: string
   readonly backend: SlackBackend
@@ -62,6 +74,10 @@ export interface SlackStateStore {
   /** Threads with known replies not fetched yet, any age, most recently active first. */
   listPendingThreads(account: string, channelId: string, limit: number): readonly ThreadState[]
   getThread(account: string, channelId: string, threadTs: string): ThreadState | null
+  /** A thread Slack no longer has: marks its known replies fetched and its activity as none, so it is neither retried nor re-checked. */
+  settleThread(account: string, channelId: string, threadTs: string): void
+  getThreadScan(account: string, channelId: string): ThreadScanState | null
+  saveThreadScan(s: ThreadScanState): void
 }
 
 interface ChannelRow {
@@ -73,6 +89,7 @@ interface ThreadRow {
   account: string; channel_id: string; thread_ts: string; latest_reply_ts: string | null
   fetched_reply_ts: string | null; last_activity_at: number
 }
+interface ThreadScanRow { account: string; channel_id: string; baseline_ts: string; before_ts: string | null; scanned_at: number | null }
 interface IdentityRow {
   account: string; team_id: string; team_name: string; team_url: string; user_id: string; user_name: string
   enterprise_id: string | null; backend: string; fingerprint: string; verified_at: number
@@ -208,6 +225,23 @@ export function createSlackStateStore(db: Database.Database): SlackStateStore {
       `).all(account, channelId) as ThreadRow[]).map(toThread).filter(threadHasNewReplies).slice(0, limit)
     },
     getThread,
+    settleThread(account, channelId, threadTs) {
+      db.prepare('UPDATE slack_threads SET fetched_reply_ts = latest_reply_ts, last_activity_at = 0 WHERE account = ? AND channel_id = ? AND thread_ts = ?')
+        .run(account, channelId, threadTs)
+    },
+    getThreadScan(account, channelId) {
+      const row = db.prepare('SELECT * FROM slack_thread_scan WHERE account = ? AND channel_id = ?')
+        .get(account, channelId) as ThreadScanRow | undefined
+      return row === undefined ? null : {
+        account: row.account, channelId: row.channel_id, baselineTs: row.baseline_ts, beforeTs: row.before_ts, scannedAt: row.scanned_at,
+      }
+    },
+    saveThreadScan(t) {
+      db.prepare(`
+        INSERT INTO slack_thread_scan (account, channel_id, baseline_ts, before_ts, scanned_at) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(account, channel_id) DO UPDATE SET before_ts = excluded.before_ts, scanned_at = excluded.scanned_at
+      `).run(t.account, t.channelId, t.baselineTs, t.beforeTs, t.scannedAt)
+    },
   }
 }
 
