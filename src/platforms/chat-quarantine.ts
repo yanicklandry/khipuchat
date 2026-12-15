@@ -45,10 +45,13 @@ export function listChatFailures(platform: string, account: string, db: Database
   return (db.prepare(SELECT_FAILURES_SQL).all(platform, account) as ChatFailureRow[]).map(toRecord)
 }
 
-/** Deletes the account's quarantined chats (their missed windows are given up); returns how many. */
+/**
+ * Deletes the account's quarantined and failing chat records (their missed windows are
+ * given up); recovered records stay. Returns how many.
+ */
 export function forgetQuarantined(platform: string, account: string, db: Database.Database = getDb()): number {
   return db.prepare(
-    'DELETE FROM chat_sync_failures WHERE platform = ? AND account = ? AND quarantined_at IS NOT NULL',
+    'DELETE FROM chat_sync_failures WHERE platform = ? AND account = ? AND (quarantined_at IS NOT NULL OR consecutive_failures > 0)',
   ).run(platform, account).changes
 }
 
@@ -89,6 +92,21 @@ export interface ChatRunDeps {
   readonly log?: (line: string) => void
 }
 
+/**
+ * The failure continues the current streak: the record is failing, and either it is
+ * quarantined or its last attempt is recent. After a long pause (the Mac asleep, the
+ * daemon stopped) a failure starts a new streak, so a few quick failures after the
+ * pause cannot meet the hours threshold measured from a failure days ago.
+ */
+const CONTINUES = `(
+  chat_sync_failures.consecutive_failures > 0
+  AND chat_sync_failures.first_failed_at IS NOT NULL
+  AND (chat_sync_failures.quarantined_at IS NOT NULL OR @gapSeconds <= 0 OR @now - chat_sync_failures.last_attempt_at <= @gapSeconds)
+)`
+const NEW_COUNT = `(CASE WHEN ${CONTINUES} THEN chat_sync_failures.consecutive_failures + 1 ELSE 1 END)`
+const NEW_FIRST = `(CASE WHEN ${CONTINUES} THEN chat_sync_failures.first_failed_at ELSE @now END)`
+
+/** One statement: every SET expression reads the old row, so concurrent runs lose no update. */
 const UPSERT_FAILURE_SQL = `
   INSERT INTO chat_sync_failures (
     platform, account, chat_external_id, chat_label, consecutive_failures, first_failed_at,
@@ -102,19 +120,10 @@ const UPSERT_FAILURE_SQL = `
     chat_label = excluded.chat_label,
     quarantined_at = CASE
       WHEN chat_sync_failures.quarantined_at IS NOT NULL THEN chat_sync_failures.quarantined_at
-      WHEN @afterRuns > 0
-        AND chat_sync_failures.consecutive_failures + 1 >= @afterRuns
-        AND @now - (CASE
-          WHEN chat_sync_failures.consecutive_failures = 0 OR chat_sync_failures.first_failed_at IS NULL THEN @now
-          ELSE chat_sync_failures.first_failed_at
-        END) >= @afterSeconds
-      THEN @now
+      WHEN @afterRuns > 0 AND ${NEW_COUNT} >= @afterRuns AND @now - ${NEW_FIRST} >= @afterSeconds THEN @now
     END,
-    first_failed_at = CASE
-      WHEN chat_sync_failures.consecutive_failures = 0 OR chat_sync_failures.first_failed_at IS NULL THEN @now
-      ELSE chat_sync_failures.first_failed_at
-    END,
-    consecutive_failures = chat_sync_failures.consecutive_failures + 1,
+    first_failed_at = ${NEW_FIRST},
+    consecutive_failures = ${NEW_COUNT},
     last_attempt_at = @now,
     last_error = @error,
     since_at = MIN(chat_sync_failures.since_at, @since),
@@ -122,10 +131,21 @@ const UPSERT_FAILURE_SQL = `
   RETURNING quarantined_at
 `
 
+const MAX_LOGGED_CHATS = 5
+
+function listLabels(labels: readonly string[]): string {
+  const more = labels.length > MAX_LOGGED_CHATS ? ` and ${labels.length - MAX_LOGGED_CHATS} more` : ''
+  return labels.slice(0, MAX_LOGGED_CHATS).join(', ') + more
+}
+
 /**
  * Starts tracking one incremental run of one account. Reads the account's records
  * once (the snapshot): decisions use the snapshot, writes are single statements, so a
  * daemon cycle and a one-shot sync of the same account never lose an update.
+ *
+ * Failures are written when the run finishes. A run in which every attempted chat
+ * failed (two or more) is an account problem (network, bridge, flood wait), not a
+ * chat problem: it rejects as usual but counts toward no quarantine.
  */
 export function beginChatRun(platform: string, account: string, since: Date, deps: ChatRunDeps = {}): ChatRun {
   const db = deps.db ?? getDb()
@@ -133,10 +153,12 @@ export function beginChatRun(platform: string, account: string, since: Date, dep
   const settings = deps.settings ?? quarantineSettings()
   const options = deps.options ?? currentOptions()
   const log = deps.log ?? ((line: string) => console.log(line))
+  const enabled = settings.afterRuns > 0
   const sinceS = Math.floor(since.getTime() / 1000)
   const snapshot = new Map(listChatFailures(platform, account, db).map((r) => [r.chatExternalId, r]))
-  const counted: string[] = []
-  const quarantinedNow: string[] = []
+  const failures: Array<{ chat: string; label: string; error: string; at: number }> = []
+  const skipped: string[] = []
+  let successes = 0
 
   const upsert = db.prepare(UPSERT_FAILURE_SQL)
   const recover = db.prepare(`
@@ -144,6 +166,14 @@ export function beginChatRun(platform: string, account: string, since: Date, dep
        SET consecutive_failures = 0, first_failed_at = NULL, quarantined_at = NULL,
            since_at = @fetchStartedAt, last_attempt_at = @now, updated_at = @now
      WHERE platform = @platform AND account = @account AND chat_external_id = @chat
+  `)
+  // A record another run wrote after this run's snapshot: end its streak, keep its position.
+  const recoverUnseen = db.prepare(`
+    UPDATE chat_sync_failures
+       SET consecutive_failures = 0, first_failed_at = NULL,
+           since_at = MIN(since_at, @fetchStartedAt), last_attempt_at = @now, updated_at = @now
+     WHERE platform = @platform AND account = @account AND chat_external_id = @chat
+       AND consecutive_failures > 0 AND quarantined_at IS NULL
   `)
   const remove = db.prepare(`
     DELETE FROM chat_sync_failures
@@ -158,47 +188,83 @@ export function beginChatRun(platform: string, account: string, since: Date, dep
       const record = snapshot.get(chat)
       if (record === undefined) return { skip: false, since, retry: false }
       const chatSince = new Date(Math.min(sinceS, record.sinceAt) * 1000)
-      if (record.quarantinedAt === null) return { skip: false, since: chatSince, retry: false }
+      // Quarantine off (KHIPU_QUARANTINE_AFTER_RUNS=0): a quarantined chat is fetched like any other.
+      if (record.quarantinedAt === null || !enabled) return { skip: false, since: chatSince, retry: false }
       const due = now() - record.lastAttemptAt >= settings.retryHours * HOUR_S
       if (options.retryQuarantined || due) return { skip: false, since: chatSince, retry: true }
-      log(`[${platform}] skipped quarantined chat ${record.chatLabel} (failing since ${new Date((record.firstFailedAt ?? record.quarantinedAt) * 1000).toISOString()}); retry: ${retryCommand}`)
+      skipped.push(record.chatLabel)
       return { skip: true, since: chatSince, retry: false }
     },
     succeeded(chat, fetchStartedAt) {
+      successes++
       const record = snapshot.get(chat)
-      if (record === undefined) return
-      if (record.consecutiveFailures > 0 || record.quarantinedAt !== null) {
-        // Kept one more success: a run that skipped this chat concurrently may have moved
-        // the account sync time past this fetch, so the next run reads it from here.
-        recover.run({ platform, account, chat, fetchStartedAt, now: now() })
-        if (record.quarantinedAt !== null) log(`[${platform}] quarantined chat ${record.chatLabel} recovered`)
-      } else {
-        remove.run(platform, account, chat)
+      // The messages are stored: a failed bookkeeping write only logs, and loses nothing
+      // (the record keeps its position and the next success retries the write).
+      try {
+        if (record === undefined) {
+          recoverUnseen.run({ platform, account, chat, fetchStartedAt, now: now() })
+        } else if (record.consecutiveFailures > 0 || record.quarantinedAt !== null) {
+          // Kept one more success: a run that skipped this chat concurrently may have moved
+          // the account sync time past this fetch, so the next run reads it from here.
+          recover.run({ platform, account, chat, fetchStartedAt, now: now() })
+          if (record.quarantinedAt !== null) log(`[${platform}] quarantined chat ${record.chatLabel} recovered`)
+        } else {
+          remove.run(platform, account, chat)
+        }
+      } catch (err) {
+        log(`[${platform}] could not record the success of chat ${chat}: ${firstLine(err)}`)
       }
     },
     failed(chat, label, error) {
-      const row = upsert.get({
-        platform,
-        account,
-        chat,
-        label,
-        now: now(),
-        error: firstLine(error),
-        since: sinceS,
-        afterRuns: settings.afterRuns,
-        afterSeconds: settings.afterHours * HOUR_S,
-      }) as { quarantined_at: number | null }
-      if (row.quarantined_at === null) {
-        counted.push(`${label} (${chat})`)
-        return
-      }
-      quarantinedNow.push(label)
-      const wasQuarantined = snapshot.get(chat)?.quarantinedAt != null
-      log(wasQuarantined
-        ? `[${platform}] quarantined chat ${label} still fails; it stays quarantined, its missed window is kept`
-        : `[${platform}] chat ${label} quarantined: ${describeQuarantineRule(settings)}; later runs skip it and retry it every ${settings.retryHours} h, or now with: ${retryCommand}`)
+      failures.push({ chat, label, error: firstLine(error), at: now() })
     },
     finish() {
+      if (skipped.length > 0) {
+        log(`[${platform}] skipped ${skipped.length} quarantined chat(s): ${listLabels(skipped)}; retry: ${retryCommand}`)
+      }
+      const accountWide = failures.length >= 2 && successes === 0
+      if (accountWide) {
+        log(`[${platform}] all ${failures.length} attempted chats failed: an account problem, not counted toward quarantine`)
+      }
+      const counted: string[] = []
+      const quarantinedNow: string[] = []
+      const stillQuarantined: string[] = []
+      for (const failure of failures) {
+        const wasQuarantined = snapshot.get(failure.chat)?.quarantinedAt != null
+        const name = `${failure.label} (${failure.chat})`
+        // Account problem: only a quarantined chat's retry is recorded (it stays quarantined).
+        if (accountWide && !wasQuarantined) {
+          counted.push(name)
+          continue
+        }
+        let quarantinedAt: number | null = null
+        try {
+          const row = upsert.get({
+            platform,
+            account,
+            chat: failure.chat,
+            label: failure.label,
+            now: failure.at,
+            error: failure.error,
+            since: sinceS,
+            afterRuns: accountWide ? 0 : settings.afterRuns,
+            afterSeconds: settings.afterHours * HOUR_S,
+            gapSeconds: (settings.afterHours * HOUR_S) / 2,
+          }) as { quarantined_at: number | null }
+          quarantinedAt = row.quarantined_at
+        } catch (err) {
+          log(`[${platform}] could not record the failure of chat ${name}: ${firstLine(err)}`)
+        }
+        if (quarantinedAt === null || !enabled) counted.push(name)
+        else if (wasQuarantined) stillQuarantined.push(failure.label)
+        else quarantinedNow.push(failure.label)
+      }
+      if (stillQuarantined.length > 0) {
+        log(`[${platform}] ${stillQuarantined.length} quarantined chat(s) still fail and stay quarantined, their missed windows kept: ${listLabels(stillQuarantined)}`)
+      }
+      if (quarantinedNow.length > 0) {
+        log(`[${platform}] quarantined ${listLabels(quarantinedNow)}: ${describeQuarantineRule(settings)}; later runs skip it and retry it every ${settings.retryHours} h, or now with: ${retryCommand}`)
+      }
       failIfChatsFailed(platform, counted)
     },
   }

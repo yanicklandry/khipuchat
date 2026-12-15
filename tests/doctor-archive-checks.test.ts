@@ -252,6 +252,28 @@ describe('checkQuarantine', () => {
     expect(finding.message).not.toContain('Chat 5')
   })
 
+  it('tells a failing chat that no sync tried since the last recorded sync from one that holds the sync time', () => {
+    const findings = checkQuarantine({
+      accounts: accounts.slice(0, 1),
+      reader: { chatFailures: () => [failing], recordedSyncAt: () => failing.lastAttemptAt + 60 },
+      now: NOW,
+      settings,
+    })
+    expect(findings).toHaveLength(1)
+    expect(findings[0]).toMatchObject({ status: 'info', fix: 'node bin/khipu sync signal --forget-quarantined, if they are gone for good' })
+    expect(findings[0].message).toContain('no sync has tried them since')
+  })
+
+  it('turns a read failure into its own finding instead of throwing', () => {
+    const findings = checkQuarantine({
+      accounts: accounts.slice(0, 1),
+      reader: { chatFailures: () => { throw new Error('query failed') } },
+      now: NOW,
+      settings,
+    })
+    expect(findings).toEqual([{ status: 'warn', check: 'chat quarantine', subject: 'signal/default', message: 'not checked: query failed' }])
+  })
+
   it('reports nothing without records or on a reader without the table', () => {
     expect(checkQuarantine({ accounts, reader: { chatFailures: () => [recovered] }, now: NOW, settings })).toEqual([])
     expect(checkQuarantine({ accounts, reader: {}, now: NOW, settings })).toEqual([])

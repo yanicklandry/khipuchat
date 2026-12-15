@@ -161,6 +161,48 @@ describe('the no-gap rule for chats that fail only sometimes', () => {
   })
 })
 
+describe('what must not quarantine a chat', () => {
+  it('a few quick failures after a long pause start a new streak instead of meeting the 24 h floor', () => {
+    clock = T0
+    expect(cycle(T0, { bad: 'fail', good: 'ok' }).threw).toBe(true)
+    // the Mac sleeps for two days, then four failures within 20 minutes
+    for (let i = 0; i < 4; i++) {
+      clock = T0 + 48 * H + i * 5 * 60
+      expect(cycle(T0, { bad: 'fail', good: 'ok' }).threw).toBe(true)
+    }
+    expect(record('bad')).toMatchObject({ consecutiveFailures: 4, firstFailedAt: T0 + 48 * H, quarantinedAt: null, sinceAt: T0 })
+  })
+
+  it('an account-wide outage (every attempted chat fails) quarantines nothing, for days', () => {
+    for (let hour = 0; hour < 72; hour++) {
+      clock = T0 + hour * H
+      expect(cycle(T0, { a: 'fail', b: 'fail', c: 'fail' }).threw).toBe(true)
+    }
+    expect(listChatFailures('signal', 'acct')).toEqual([])
+  })
+
+  it('a success in a run that saw no record still ends a streak another run started meanwhile', () => {
+    const deps = { now: () => clock, settings: SETTINGS, log: () => undefined }
+    const late = beginChatRun('signal', 'acct', new Date(T0 * 1000), deps) // snapshot: nothing
+    const other = beginChatRun('signal', 'acct', new Date(T0 * 1000), deps)
+    other.failed('bad', 'Bad', new Error('x'))
+    expect(() => other.finish()).toThrow(ChatSyncFailedError)
+    late.succeeded('bad', clock)
+    late.finish()
+    expect(record('bad')).toMatchObject({ consecutiveFailures: 0, quarantinedAt: null, sinceAt: T0 })
+  })
+
+  it('a failed bookkeeping write after a stored fetch only logs', () => {
+    clock = T0
+    cycle(T0, { bad: 'fail' })
+    const lines: string[] = []
+    const run = beginChatRun('signal', 'acct', new Date(T0 * 1000), { now: () => clock, settings: SETTINGS, log: (l) => lines.push(l) })
+    getDb().exec('DROP TABLE chat_sync_failures')
+    expect(() => run.succeeded('bad', clock)).not.toThrow()
+    expect(lines[0]).toContain('could not record the success of chat bad')
+  })
+})
+
 describe('quarantine', () => {
   /** Fails `bad` every 6 h from T0 until it is quarantined; returns the quarantining time. */
   function failUntilQuarantined(since = T0): number {
@@ -232,12 +274,35 @@ describe('quarantine', () => {
     expect(record('bad')).toMatchObject({ consecutiveFailures: 1, firstFailedAt: T0 + 51 * H, sinceAt: T0 + 50 * H, quarantinedAt: null })
   })
 
-  it('forgetQuarantined drops only quarantined chats', () => {
+  it('forgetQuarantined drops quarantined and failing chats (an orphan record too), and keeps recovered ones', () => {
     failUntilQuarantined()
     clock = T0 + 30 * H
-    cycle(T0 + 24 * H, { other: 'fail' })
-    expect(forgetQuarantined('signal', 'acct')).toBe(1)
-    expect(listChatFailures('signal', 'acct').map((r) => r.chatExternalId)).toEqual(['other'])
+    cycle(T0 + 24 * H, { other: 'fail', good: 'ok' })
+    clock = T0 + 31 * H
+    cycle(T0 + 24 * H, { back: 'fail', good: 'ok' })
+    clock = T0 + 32 * H
+    cycle(T0 + 24 * H, { back: 'ok' })
+    expect(forgetQuarantined('signal', 'acct')).toBe(2)
+    expect(listChatFailures('signal', 'acct').map((r) => r.chatExternalId)).toEqual(['back'])
+  })
+
+  it('with KHIPU_QUARANTINE_AFTER_RUNS=0 a chat quarantined earlier is fetched again and its failure rejects', () => {
+    failUntilQuarantined()
+    clock = T0 + 25 * H
+    const { threw, plans } = cycle(T0 + 24 * H, { bad: 'fail', good: 'ok' }, { settings: { ...SETTINGS, afterRuns: 0 } })
+    expect(plans.bad).toMatchObject({ skip: false })
+    expect(plans.bad.since.getTime() / 1000).toBe(T0)
+    expect(threw).toBe(true)
+  })
+
+  it('logs one summary line for the skipped chats of a run', () => {
+    failUntilQuarantined()
+    const lines: string[] = []
+    clock = T0 + 30 * H
+    const run = beginChatRun('signal', 'acct', new Date((T0 + 24 * H) * 1000), { now: () => clock, settings: SETTINGS, log: (l) => lines.push(l) })
+    run.plan('bad')
+    run.finish()
+    expect(lines).toEqual(['[signal] skipped 1 quarantined chat(s): Chat bad; retry: node bin/khipu sync signal@acct --retry-quarantined'])
   })
 })
 
@@ -247,6 +312,8 @@ describe('a daemon cycle and a one-shot sync at the same time', () => {
     const b = beginChatRun('signal', 'acct', new Date(T0 * 1000), { now: () => clock, settings: SETTINGS, log: () => undefined })
     a.failed('bad', 'Bad', new Error('x'))
     b.failed('bad', 'Bad', new Error('y'))
+    expect(() => a.finish()).toThrow(ChatSyncFailedError)
+    expect(() => b.finish()).toThrow(ChatSyncFailedError)
     expect(record('bad')?.consecutiveFailures).toBe(2)
   })
 
@@ -285,6 +352,7 @@ describe('a daemon cycle and a one-shot sync at the same time', () => {
     const stale = beginChatRun('signal', 'acct', new Date(T0 * 1000), deps) // sees recovered
     const other = beginChatRun('signal', 'acct', new Date(T0 * 1000), deps)
     other.failed('bad', 'Bad', new Error('again'))
+    expect(() => other.finish()).toThrow(ChatSyncFailedError)
     stale.succeeded('bad', clock)
     expect(record('bad')).toMatchObject({ consecutiveFailures: 1, sinceAt: T0 })
   })

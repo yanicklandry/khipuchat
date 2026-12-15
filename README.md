@@ -178,7 +178,7 @@ When one chat fails, a Telegram, Signal or Facebook sync still syncs the other c
 - the chat keeps its own position, so once it works again it is read from where it stopped and gets every message it missed;
 - it is retried automatically every 24 hours, and a success ends the quarantine.
 
-A chat that fails only now and then is never quarantined: any success starts the count again. `khipu doctor` lists quarantined and failing chats, and `khipu sync` marks an account that has some. To retry now, or to drop a chat that is gone for good (its missed messages are then not fetched, a `--force` re-read still gets them):
+A chat that fails only now and then is never quarantined: any success starts the count again, and so does a pause of more than 12 hours (the Mac asleep). A run in which every chat fails is treated as an account problem and counts toward nothing. `khipu doctor` lists quarantined and failing chats, and `khipu sync` marks an account that has some. To retry now, or to drop chats that are gone for good (quarantined and failing ones; their missed messages are then not fetched, a `--force` re-read still gets them):
 
 ```bash
 node bin/khipu sync signal --retry-quarantined

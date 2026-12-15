@@ -47,7 +47,7 @@ export async function runPlatformSync(
   if (forgetQuarantined) {
     const forgotten = forgetQuarantined_(adapter.platform, adapter.account)
     process.stdout.write(
-      `[${adapter.platform}/${adapter.account}] forgot ${forgotten} quarantined chat(s); ` +
+      `[${adapter.platform}/${adapter.account}] forgot ${forgotten} quarantined or failing chat(s); ` +
       'messages they missed while quarantined are not fetched (a --force re-read still gets them)\n',
     )
   }
@@ -66,6 +66,9 @@ export async function runPlatformSync(
   }
 
   process.stdout.write(mode + '\n')
+  if (retryQuarantined && mode === 'backfill') {
+    process.stdout.write(`[${adapter.platform}/${adapter.account}] --retry-quarantined applies to incremental runs only; this run is a backfill\n`)
+  }
 
   // Live events only for an incremental run; first syncs and --force re-reads are backfill.
   const outcome = await runIngest(mode === 'incremental' ? 'live' : 'backfill', () => withChatRunOptions({ retryQuarantined }, async () => {

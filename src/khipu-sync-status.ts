@@ -51,13 +51,13 @@ export function formatHealth(platform: Platform, health: HealthLabel | null): st
   return health.reason === null ? `  [${health.status}]` : `  [${health.status}: ${health.reason}]`
 }
 
-/** Pure: lines in output order, '' before each platform heading, no trailing newline. */
-/** "  [2 chats quarantined]", or "" when none (failing-chat-quarantine 5.3). */
+/** "  [2 chats quarantined, see khipu doctor]", or "" when none (failing-chat-quarantine 5.3). */
 export function formatQuarantine(count: number): string {
   if (count <= 0) return ''
   return `  [${count} chat${count === 1 ? '' : 's'} quarantined, see khipu doctor]`
 }
 
+/** Pure: lines in output order, '' before each platform heading, no trailing newline. */
 export function renderSyncStatus(
   registry: AccountRegistry,
   getFreshness: (platform: Platform, account: string) => Freshness,

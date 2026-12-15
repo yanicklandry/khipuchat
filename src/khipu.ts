@@ -232,8 +232,8 @@ Subcommands:
 Options:
   --once                Run one pass and exit (with sync all)
   --force               Full re-read + embeddings rebuild
-  --retry-quarantined   Retry quarantined chats now (Telegram, Signal, Facebook)
-  --forget-quarantined  Drop quarantined chats that are gone for good, then sync
+  --retry-quarantined   Retry quarantined chats now (Telegram, Signal, Facebook; not with --force)
+  --forget-quarantined  Drop quarantined and failing chats that are gone for good, then sync
 
 A chat that fails ${DEFAULT_QUARANTINE_AFTER_RUNS} runs in a row over at least ${DEFAULT_QUARANTINE_AFTER_HOURS} h is quarantined: later runs
 skip it so the account sync time can move, retry it every ${DEFAULT_QUARANTINE_RETRY_HOURS} h, and fetch what it missed
