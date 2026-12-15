@@ -36,7 +36,7 @@ Single Node.js process per role (MCP server, web server, sync scripts). All pers
 ## Development Standards
 
 ### Type Safety
-TypeScript strict mode. No `any`. DB row types are typed interfaces in `src/db.ts`. Platform type is a union (`'telegram' | 'imessage' | ...`) defined in `src/platforms/types.ts`.
+TypeScript strict mode. No `any`. DB row types are typed interfaces in `src/db.ts`. Platform type is defined in `src/platforms/types.ts`: `BuiltinPlatform` is the union of the `BUILTIN_PLATFORMS` list, `PluginPlatform` is a branded string for a platform added by a plugin, and `Platform` is either. Tables keyed by platform (capabilities, triage `platform:` rules, notify `open_links`) use `BuiltinPlatform`; code that must also handle plugins asks the platform registry in `src/plugins/platform-registry.ts`.
 
 ### Code Quality
 No linter configured; rely on TypeScript strict mode. Target source files under 200 lines; several core files (db.ts, vec-db.ts, cli.ts, query-handlers.ts, khipu.ts, index-embeddings.ts) currently exceed this and are candidates for extraction when they grow further.
@@ -115,6 +115,7 @@ npm test
 
 ## Key Technical Decisions
 
+- **Platform plugins are local and trusted**: an operator lists plugin folders in `khipu.plugins.json`; khipuchat never downloads them, loads them only on a local install (the server profile ignores them), skips a plugin that fails to load with a warning, and runs plugin code only in sync paths (never in MCP or the web UI). See `docs/PLUGINS.md`
 - **Synchronous DB**: `better-sqlite3` keeps sync semantics simple; no async/await in DB layer
 - **One tool registry**: `src/tool-registry.ts` (`TOOL_DEFINITIONS` + `dispatchTool`) is shared by stdio MCP, remote MCP, and `khipu ask`, so a tool is defined once
 - **`.env` loading is per entry point**: there is no global loader. Some entry points import `dotenv` and others do not (`khipu web` and stdio `khipu mcp` do not), so a new entry point that needs credentials must load `.env` explicitly. The `khipu sync` status view reads `.env` from the run directory and only fills keys that are not already set

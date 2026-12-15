@@ -26,6 +26,18 @@ Flat top-level `src/` with platform adapters isolated under `src/platforms/<name
 **Chat names**: `upsertChat` overwrites `name`, so an adapter must not pass a placeholder (bare ID) or the user's own sender name over a stored real name (see `chooseChatName` in `zalo/names.ts`)
 **Example**: `src/platforms/telegram/sync.ts`, `src/platforms/discord/sync.ts`
 
+### Platform Plugins
+**Location**: `src/plugins/`
+**Purpose**: Load operator-listed plugin folders that add a platform at run time, without a code change (see `docs/PLUGINS.md`)
+**Key files**:
+- `src/plugins/contract.ts`: the versioned plugin contract (`KhipuPlugin`, `PluginAdapter`, `PluginArchive`); imports nothing, so plugins can depend on it alone. Any shape change needs a new `PLUGIN_API_VERSION`
+- `src/plugins/plugin-list-file.ts`: reads `khipu.plugins.json` (beside the archive, or `KHIPU_PLUGINS_CONFIG`)
+- `src/plugins/loader.ts`: requires each listed folder and validates it; a failing plugin becomes a skip with a reason, never a crash. Requires nothing under the server deployment profile
+- `src/plugins/platform-registry.ts`: built-in plus loaded plugin platform names; the single place callers ask "which platforms exist"
+- `src/plugins/adapter-wrapper.ts`: turns a plugin into a `PlatformAdapter` whose archive writes are bound to (platform, account) and to the current sync call
+- `src/plugins/sync-entry.ts` and `src/plugins/daemon-adapters.ts`: the `khipu sync <plugin>` child process and the daemon's plugin adapters
+**Pattern**: Plugins take part in sync only. MCP and the web UI read what they wrote and run no plugin code. Triage `platform:` rules and notify `open_links` stay built-in only. Test plugins live under `tests/fixtures/plugins/`
+
 ### Shared Infrastructure
 **Location**: `src/`
 **Purpose**: Core modules consumed by adapters and surfaces
@@ -104,7 +116,7 @@ Flat top-level `src/` with platform adapters isolated under `src/platforms/<name
 
 ### Documentation Assets
 **Location**: `docs/`
-**Purpose**: Operator guides (`TOKENS.md`, `REMOTE-MCP.md`) and README assets
+**Purpose**: Operator guides (`TOKENS.md`, `REMOTE-MCP.md`, `PLUGINS.md`, and others) and README assets
 
 ### Tests
 **Location**: `tests/`
@@ -115,7 +127,7 @@ Flat top-level `src/` with platform adapters isolated under `src/platforms/<name
 - **Files**: `kebab-case.ts` (e.g., `vec-db.ts`, `setup-claude.ts`)
 - **Interfaces/Types**: PascalCase (e.g., `PlatformAdapter`, `Chat`, `Message`)
 - **Functions**: camelCase
-- **Platform names**: lowercase string literals matching the `Platform` union type
+- **Platform names**: lowercase strings. Built-in names come from `BUILTIN_PLATFORMS` (`BuiltinPlatform`); plugin names match `^[a-z][a-z0-9-]*$` and are branded `PluginPlatform`; `Platform` is either
 
 ## Code Organization Principles
 

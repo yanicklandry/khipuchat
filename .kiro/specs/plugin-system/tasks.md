@@ -83,7 +83,7 @@
   - With the fails-on-sync and throws-on-load fixtures listed alongside echo-test, built-in sync and the echo-test sync still succeed, and archived echo-test data stays queryable after echo-test is removed from the list
   - Parity and isolation tests pass and the full suite passes under Node 24
   - _Requirements: 3.2, 3.3, 3.4, 6.1, 6.2, 6.5_
-- [ ] 4.2 Write the plugin docs and update steering
+- [x] 4.2 Write the plugin docs and update steering
   - Operator guide: list, check (`khipu doctor`) and remove a plugin; server deployment ignores plugins; plugins are trusted code with full archive access
   - Author guide: contract and version, host requirements, account credentials, the configured rule and the default account rule, archive operations, interval override, how load and sync failures are reported, native-module Node ABI note
   - Steering structure and tech files describe the plugins directory and the widened platform type

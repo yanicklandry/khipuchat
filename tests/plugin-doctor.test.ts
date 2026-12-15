@@ -64,19 +64,19 @@ describe('pluginFindings', () => {
 
 describe('doctor checks with plugin platforms', () => {
   it('accepts a loaded plugin name as a khipu.config.json key', () => {
-    const configText = JSON.stringify({ 'echo-test': [{ name: 'a', token: '$ECHO_TOKEN' }], wechatish: [{ name: 'b' }] })
+    const configText = JSON.stringify({ 'echo-test': [{ name: 'a', token: '$ECHO_TOKEN' }], otherchat: [{ name: 'b' }] })
     const findings = checkCredentials({ configText, configReadError: null, env: { ECHO_TOKEN: 'set' }, pluginPlatforms: ['echo-test'] })
     expect(findings).toEqual([
       {
         status: 'warn',
         check: 'credentials',
-        subject: 'wechatish',
-        message: '"wechatish" in khipu.config.json is not a known platform, so its accounts never sync',
+        subject: 'otherchat',
+        message: '"otherchat" in khipu.config.json is not a known platform, so its accounts never sync',
         fix: 'use one of: telegram, discord, slack, email, imessage, whatsapp, zalo, facebook, signal, echo-test',
       },
     ])
     const withoutPlugins = checkCredentials({ configText, configReadError: null, env: { ECHO_TOKEN: 'set' } })
-    expect(withoutPlugins.map((f) => f.subject)).toEqual(['echo-test', 'wechatish'])
+    expect(withoutPlugins.map((f) => f.subject)).toEqual(['echo-test', 'otherchat'])
   })
 
   it('checks freshness of plugin accounts from khipu.config.json', () => {

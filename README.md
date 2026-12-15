@@ -289,6 +289,10 @@ The sync daemon can alert you when triage marks a message important, or when an 
 
 The sync daemon can run commands you allowlist when triage suggests them: for example, generate a report for a new transaction once you tap Do it on the alert. Only actions listed in `khipu.actions.json` can run, with parameters checked against their schema, without a shell, under a timeout, one at a time; each run is logged and its result is sent back as a notification. Actions ask first unless you opt one in to auto. The runner stays off until you create the file; start from [`khipu.actions.example.json`](khipu.actions.example.json) and check it with `khipu action check`. See [docs/ACTIONS.md](docs/ACTIONS.md) for the format, the `khipu action` commands, the security model and the `KHIPU_ACTIONS*` settings.
 
+## Platform plugins
+
+A plugin adds a messaging platform that does not ship with khipuchat: a folder on your machine that you list in `khipu.plugins.json` beside the archive. Its chats appear in the web UI, the CLI and the MCP tools like any other platform. Plugins run with full access to the archive, so list only code you trust; khipuchat never downloads them, and the server deployment ignores them. Check them with `khipu doctor`. See [docs/PLUGINS.md](docs/PLUGINS.md) for listing and removing a plugin and for writing one.
+
 ## CLI tools
 
 Run any MCP tool from the terminal with `npm run cli <tool> [args]`.
