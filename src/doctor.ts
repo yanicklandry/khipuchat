@@ -23,6 +23,7 @@ import {
 import type { Finding } from './doctor/types'
 import { DEFAULT_STALE_HOURS, DOCTOR_USAGE } from './doctor/usage'
 import { hostRefusal } from './platform-capabilities'
+import { quarantineSettings } from './platforms/chat-quarantine-settings'
 import { MCP_HTTP_AGENT_LABEL, resolveMcpHttpAgentPaths } from './remote-mcp/agent-paths'
 import { formatSecretFileError, resolveSecretFiles } from './secret-files'
 import { createLaunchctlClient, runCommand, type CommandRunner } from './sync-agent/launchctl'
@@ -30,7 +31,7 @@ import { readProgramArguments } from './sync-agent/plist'
 import { SYNC_AGENT_LABEL, SYNC_AGENT_LIMITS, resolveSyncAgentPaths } from './sync-agent/settings'
 import type * as ArchiveChecksModule from './doctor/archive-checks'
 
-export type ArchiveChecks = Pick<typeof ArchiveChecksModule, 'checkFreshness' | 'listConfiguredAccounts' | 'openArchive'>
+export type ArchiveChecks = Pick<typeof ArchiveChecksModule, 'checkFreshness' | 'checkQuarantine' | 'listConfiguredAccounts' | 'openArchive'>
 
 const CONFIG_FILE = 'khipu.config.json'
 
@@ -227,14 +228,18 @@ export async function runDoctor(argv: readonly string[], deps: DoctorDeps, outpu
     if (opened.kind === 'failed') return [opened.finding]
     try {
       const known = statuses as ReadonlyMap<string, AccountStatus> | null
-      return archive.checkFreshness({
-        accounts: archive.listConfiguredAccounts(configPath, env),
-        reader: opened.reader,
-        now,
-        staleMs,
-        hostRefusal: (platform) => hostRefusalOrMessage(platform, env, deps.platform),
-        logStatus: (subject) => known?.get(subject),
-      })
+      const accounts = archive.listConfiguredAccounts(configPath, env)
+      return [
+        ...archive.checkFreshness({
+          accounts,
+          reader: opened.reader,
+          now,
+          staleMs,
+          hostRefusal: (platform) => hostRefusalOrMessage(platform, env, deps.platform),
+          logStatus: (subject) => known?.get(subject),
+        }),
+        ...archive.checkQuarantine({ accounts, reader: opened.reader, now, settings: quarantineSettings(env) }),
+      ]
     } finally {
       opened.reader.close()
     }

@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3-multiple-ciphers'
 import fs from 'fs'
 import type { Platform } from './platforms/types'
+import { SELECT_FAILURES_SQL, toRecord, type ChatFailureRecord, type ChatFailureRow } from './platforms/chat-quarantine-settings'
 
 export interface ArchiveFreshnessReader {
   /** sync_state.last_synced_at for exactly (platform, account), in Unix seconds, or null. */
@@ -9,6 +10,8 @@ export interface ArchiveFreshnessReader {
   newestMessageAt(platform: Platform, account: string): number | null
   /** account_health status and reason, or null without a record (or on an archive older than that table). */
   accountHealth?(platform: Platform, account: string): HealthLabel | null
+  /** chat_sync_failures rows of the account; empty on an archive older than that table. */
+  chatFailures?(platform: Platform, account: string): ChatFailureRecord[]
   close(): void
 }
 
@@ -85,7 +88,7 @@ function lookup(statement: Database.Statement, platform: Platform, account: stri
 /** Missing archive: returns a reader whose lookups all return null and that creates nothing. */
 export function openArchiveReadOnly(dbPath: string, dbKey: string | undefined): ArchiveFreshnessReader {
   if (!archiveExists(dbPath)) {
-    return { recordedSyncAt: () => null, newestMessageAt: () => null, close: () => {} }
+    return { recordedSyncAt: () => null, newestMessageAt: () => null, chatFailures: () => [], close: () => {} }
   }
   let database: Database.Database | undefined
   try {
@@ -102,6 +105,12 @@ export function openArchiveReadOnly(dbPath: string, dbKey: string | undefined): 
     } catch {
       // Archive written before account_health existed: no health to show.
     }
+    let failures: Database.Statement | null = null
+    try {
+      failures = connection.prepare(SELECT_FAILURES_SQL)
+    } catch {
+      // Archive written before chat_sync_failures existed: no failing chat to show.
+    }
     return {
       recordedSyncAt: (platform, account) => lookup(recorded, platform, account),
       newestMessageAt: (platform, account) => lookup(newest, platform, account),
@@ -110,6 +119,14 @@ export function openArchiveReadOnly(dbPath: string, dbKey: string | undefined): 
         try {
           const row = health.get(platform, account) as HealthLabel | undefined
           return row ?? null
+        } catch {
+          throw new ArchiveReadError('query_failed')
+        }
+      },
+      chatFailures: (platform, account) => {
+        if (failures === null) return []
+        try {
+          return (failures.all(platform, account) as ChatFailureRow[]).map(toRecord)
         } catch {
           throw new ArchiveReadError('query_failed')
         }

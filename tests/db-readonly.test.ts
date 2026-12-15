@@ -93,6 +93,26 @@ describe('openArchiveReadOnly: lookups', () => {
     reader.close()
   })
 
+  it('reads the chat failure records of exactly one account, and none from an archive without the table', () => {
+    buildArchive()
+    const db = new Database(dbPath)
+    db.prepare(`INSERT INTO chat_sync_failures (platform, account, chat_external_id, chat_label, consecutive_failures,
+      first_failed_at, last_attempt_at, last_error, since_at, quarantined_at, updated_at)
+      VALUES ('signal', 'default', 'c1', 'Gone', 5, 10, 20, 'gone', 5, 20, 20)`).run()
+    db.close()
+    let reader = openArchiveReadOnly(dbPath, undefined)
+    expect(reader.chatFailures?.('signal', 'default')).toMatchObject([{ chatExternalId: 'c1', chatLabel: 'Gone', sinceAt: 5, quarantinedAt: 20 }])
+    expect(reader.chatFailures?.('signal', 'work')).toEqual([])
+    reader.close()
+
+    const old = new Database(dbPath)
+    old.exec('DROP TABLE chat_sync_failures')
+    old.close()
+    reader = openArchiveReadOnly(dbPath, undefined)
+    expect(reader.chatFailures?.('signal', 'default')).toEqual([])
+    reader.close()
+  })
+
   it('leaves the archive content and schema unchanged', () => {
     buildArchive()
     const before = snapshot()

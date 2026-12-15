@@ -10,7 +10,8 @@ import { exitIfHostUnsupported } from '../../platform-capabilities'
 import { parseAccountArg, runSyncEntrypoint } from '../../sync-runner'
 import { isIndexed } from '../../vec-db'
 import { runIngest } from '../../ingest-context'
-import { ChatSyncFailedError, failIfChatsFailed } from '../chat-sync-failures'
+import { ChatSyncFailedError } from '../chat-sync-failures'
+import { beginChatRun } from '../chat-quarantine'
 import { embedNewMessages, embedNewChats } from '../../index-embeddings'
 import type { PlatformAdapter } from '../types'
 import type { AccountCredentials } from '../../account-registry'
@@ -239,20 +240,24 @@ export async function syncIncrementalImpl(
   firstRunLimit = 200,
   account = 'default',
 ): Promise<void> {
-  const sinceTs = Math.floor(since.getTime() / 1000)
   const dialogs = await client.getDialogs({ limit: 500 }) as unknown as Array<{ entity: EntityLike; date?: number }>
 
   let totalSynced = 0
   let checked = 0
   let skipped = 0
-  const failedChats: string[] = []
+  // Failed and quarantined chats: see chat-quarantine.ts for the no-gap rule.
+  const run = beginChatRun('telegram', account, since)
 
   for (let i = 0; i < dialogs.length; i++) {
     const chat = entityToChat(dialogs[i].entity, account)
     if (!chat) continue
 
+    // A chat with a failure record is read from its own position, which may be older.
+    const plan = run.plan(chat.external_id)
+    const chatSinceTs = Math.floor(plan.since.getTime() / 1000)
     const dialogDate = dialogs[i].date ?? 0
-    if (dialogDate <= sinceTs) {
+    if (plan.skip || dialogDate <= chatSinceTs) {
+      if (plan.skip) upsertChat(chat)
       skipped++
       continue
     }
@@ -260,6 +265,7 @@ export async function syncIncrementalImpl(
     checked++
     const chatId = upsertChat(chat)
     const lastId = getLastSyncedId(chatId)
+    const fetchStartedAt = run.now()
     let synced = 0
     let fetched = false
 
@@ -273,7 +279,7 @@ export async function syncIncrementalImpl(
         // All or nothing, so a failure part way leaves the chat first-time for the retry.
         const rows: Message[] = []
         for (const msg of msgs) {
-          if (msg.date <= sinceTs) continue
+          if (msg.date <= chatSinceTs) continue
           const row = msgToRow(msg, chatId)
           if (row) {
             rows.push(row)
@@ -290,7 +296,7 @@ export async function syncIncrementalImpl(
             15000,
           )
           for (const msg of msgs) {
-            if (msg.date <= sinceTs) continue
+            if (msg.date <= chatSinceTs) continue
             const row = msgToRow(msg, chatId)
             if (row) {
               insertMessage(row)
@@ -303,6 +309,7 @@ export async function syncIncrementalImpl(
         }
       }
       fetched = true
+      run.succeeded(chat.external_id, fetchStartedAt)
       await processImageMessages(client, chatId, imageMsgs as RawTelegramMessage[])
       setLastSyncedAt(chatId, Math.floor(Date.now() / 1000))
       if (isIndexed('messages')) await embedNewMessages([chatId])
@@ -310,14 +317,14 @@ export async function syncIncrementalImpl(
     } catch (err) {
       console.log(`\n  [${chat.name}] skipped: ${(err as Error).message}`)
       // Messages not fetched or stored: retry from the old sync time (a later failure lost nothing).
-      if (!fetched) failedChats.push(`${chat.name} (${chat.external_id})`)
+      if (!fetched) run.failed(chat.external_id, chat.name ?? chat.external_id, err)
     }
 
     totalSynced += synced
     if (checked + skipped < dialogs.length) await sleep(300)
   }
   console.log(`\nIncremental sync complete. ${totalSynced} new messages. (${checked} checked, ${skipped} skipped)`)
-  failIfChatsFailed('telegram', failedChats)
+  run.finish()
 }
 
 /** The client methods the adapter lifecycle needs; the rest is used by the sync functions. */

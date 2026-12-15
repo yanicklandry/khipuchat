@@ -5,7 +5,8 @@ import { join } from 'path'
 import type { TelegramClient } from 'telegram'
 import { config, saveSessionString } from '../src/config'
 import { runAuthWizard, runBackfill, runSync, startListener, syncIncrementalImpl, type PromptFn } from '../src/platforms/telegram/sync'
-import { initDb, upsertChat, insertMessage, getChats, getMessages, getPlatformLastSyncedAt, setPlatformLastSyncedAt } from '../src/db'
+import { initDb, getDb, upsertChat, insertMessage, getChats, getMessages, getPlatformLastSyncedAt, setPlatformLastSyncedAt } from '../src/db'
+import { listChatFailures, withChatRunOptions } from '../src/platforms/chat-quarantine'
 
 // Mock image-sync module to track processImageMessages calls
 vi.mock('../src/platforms/telegram/image-sync', () => ({
@@ -645,6 +646,30 @@ describe('syncIncrementalImpl', () => {
     failPage2 = false
     await expect(syncIncrementalImpl(client as unknown as TelegramClient, since, sleep, 2)).resolves.toBeUndefined()
     expect(getMessages(chatId, 10).map(m => m.external_id).sort()).toEqual(['10', '11', '12', '13'])
+  })
+
+  it('skips a quarantined dialog, then on retry reads it from its own position (dialog and message date filters)', async () => {
+    const chatId = upsertChat({ external_id: '1', account: 'default', name: 'Hal', type: 'user', username: null, platform: 'telegram' })
+    insertMessage({ external_id: '10', chat_id: chatId, sender_id: '999', sender_name: null, text: 'old', type: 'text', timestamp: T - 5, is_sender: 0, reply_to_external_id: null, platform: 'telegram' })
+    const now = Math.floor(Date.now() / 1000)
+    // Quarantined since its position T; its last attempt was a minute ago, so it is not due.
+    getDb().prepare(`INSERT INTO chat_sync_failures (platform, account, chat_external_id, chat_label, consecutive_failures,
+      first_failed_at, last_attempt_at, last_error, since_at, quarantined_at, updated_at)
+      VALUES ('telegram', 'default', '1', 'Hal', 5, ?, ?, 'CHANNEL_PRIVATE', ?, ?, ?)`).run(T, now - 60, T, now - 60, now - 60)
+    // The account moved on to T + 100 while the chat was quarantined; its newest message is at T + 50.
+    const since = new Date((T + 100) * 1000)
+    const client = makeMockClient()
+    client.getDialogs.mockResolvedValue([{ entity: makeUserEntity(1, 'Hal'), date: T + 50 }])
+    client.getMessages.mockResolvedValue([makeMsg(11, 'missed while quarantined', T + 50)])
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    const sleep = vi.fn().mockResolvedValue(undefined)
+
+    await expect(syncIncrementalImpl(client as unknown as TelegramClient, since, sleep, 20)).resolves.toBeUndefined()
+    expect(client.getMessages).not.toHaveBeenCalled()
+
+    await withChatRunOptions({ retryQuarantined: true }, () => syncIncrementalImpl(client as unknown as TelegramClient, since, sleep, 20))
+    expect(getMessages(chatId, 10).map(m => m.external_id).sort()).toEqual(['10', '11'])
+    expect(listChatFailures('telegram', 'default')).toMatchObject([{ consecutiveFailures: 0, quarantinedAt: null }])
   })
 
   it('resolves when a dialog fails only after its messages were stored', async () => {
