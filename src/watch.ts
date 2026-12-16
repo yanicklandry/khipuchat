@@ -9,6 +9,7 @@ import { rebuildEmbeddings } from './index-embeddings'
 import { endWhenIdle, releaseNativeResources } from './daemon-exit'
 import type { AdapterFactory, BuiltinPlatform, PlatformAdapter } from './platforms/types'
 import { getIntervalMs } from './watch-interval'
+import { assertDaemonMayStart } from './watch-guard'
 import { pluginDaemonAdapters } from './plugins/daemon-adapters'
 import { logLoadReport } from './plugins/loader'
 import { getPlatformRegistry } from './plugins/platform-registry'
@@ -234,4 +235,6 @@ async function main(): Promise<void> {
   }
 }
 
+// Importing this file starts the daemon; see src/watch-guard.ts for the test rule.
+assertDaemonMayStart()
 void main()

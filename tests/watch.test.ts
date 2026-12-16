@@ -1,5 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
+// src/watch.ts refuses to start under vitest unless a test opts in; every module
+// that could reach real accounts is mocked below.
+vi.hoisted(() => { process.env.KHIPU_ALLOW_DAEMON_IN_TESTS = '1' })
+
 // The daemon loads a run-directory .env on import; tests must not read one.
 vi.mock('dotenv/config', () => ({}))
 
