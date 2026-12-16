@@ -44,7 +44,7 @@ services:
   sync:
     <<: *khipu
     command: ["khipu", "sync", "all"]
-    # Must exceed the daemon's worst-case shutdown (15 s cycle wait + 25 s service deadline).
+    # Must exceed the daemon's worst-case shutdown (15 s cycle wait + 25 s service deadline + 2 s to end).
     stop_grace_period: 45s
 
   web:

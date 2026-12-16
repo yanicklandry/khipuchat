@@ -33,6 +33,12 @@ vi.mock('../src/daemon-services', () => ({
   runSinglePass: vi.fn().mockResolvedValue(undefined),
 }))
 
+// The daemon ends through these instead of process.exit() (onnxruntime abort, src/daemon-exit.ts).
+vi.mock('../src/daemon-exit', () => ({
+  releaseNativeResources: vi.fn().mockResolvedValue(undefined),
+  endWhenIdle: vi.fn(),
+}))
+
 vi.mock('../src/index-embeddings', () => ({
   rebuildEmbeddings: vi.fn().mockResolvedValue(undefined),
 }))
@@ -711,8 +717,9 @@ describe('daemon services wiring (message-events)', () => {
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
     const watch = await import('../src/watch')
     const services = await import('../src/daemon-services')
+    const ending = await import('../src/daemon-exit')
     await vi.advanceTimersByTimeAsync(0)
-    return { watch, services, exitSpy }
+    return { watch, services, exitSpy, ending }
   }
 
   it('starts the daemon services once in watch mode with the archive and the environment', async () => {
@@ -725,8 +732,8 @@ describe('daemon services wiring (message-events)', () => {
     expect(services.runSinglePass).not.toHaveBeenCalled()
   })
 
-  it('runs the single pass after the --once cycles, then exits', async () => {
-    const { services, exitSpy } = await boot(['--once'], async () => undefined)
+  it('runs the single pass after the --once cycles, then ends without process.exit()', async () => {
+    const { services, exitSpy, ending } = await boot(['--once'], async () => undefined)
     const discord = await import('../src/platforms/discord/sync')
     const adapter = vi.mocked(discord.createDiscordAdapter).mock.results[0].value as PlatformAdapter
     expect(vi.mocked(services.startDaemonServices).mock.calls[0][0].mode).toBe('once')
@@ -734,12 +741,14 @@ describe('daemon services wiring (message-events)', () => {
     const cycleAt = vi.mocked(adapter.runBackfill).mock.invocationCallOrder[0]
     const passAt = vi.mocked(services.runSinglePass).mock.invocationCallOrder[0]
     expect(passAt).toBeGreaterThan(cycleAt)
-    expect(exitSpy).toHaveBeenCalledWith(0)
-    expect(exitSpy.mock.invocationCallOrder[0]).toBeGreaterThan(passAt)
+    expect(exitSpy).not.toHaveBeenCalled()
+    expect(ending.releaseNativeResources).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(ending.releaseNativeResources).mock.invocationCallOrder[0]).toBeGreaterThan(passAt)
+    expect(ending.endWhenIdle).toHaveBeenCalledExactlyOnceWith(0)
   })
 
-  it('on SIGTERM waits at most 15 s for an in-flight cycle, then stops the services, then exits', async () => {
-    const { watch, services, exitSpy } = await boot([], () => new Promise<void>(() => undefined))
+  it('on SIGTERM waits at most 15 s for an in-flight cycle, then stops the services, then ends without process.exit()', async () => {
+    const { watch, services, exitSpy, ending } = await boot([], () => new Promise<void>(() => undefined))
     expect(watch.CYCLE_DRAIN_TIMEOUT_MS).toBe(15_000)
     const added = process.listeners('SIGTERM').filter(l => !listenersBefore.SIGTERM.includes(l as NodeJS.SignalsListener))
     expect(added).toHaveLength(1)
@@ -751,17 +760,33 @@ describe('daemon services wiring (message-events)', () => {
     const [stopped, options] = vi.mocked(services.stopDaemonServices).mock.calls[0]
     expect(stopped).toBe(vi.mocked(services.startDaemonServices).mock.results[0].value)
     expect(options).toEqual({ drain: true })
-    expect(exitSpy).toHaveBeenCalledWith(0)
+    expect(exitSpy).not.toHaveBeenCalled()
+    const stopAt = vi.mocked(services.stopDaemonServices).mock.invocationCallOrder[0]
+    expect(vi.mocked(ending.releaseNativeResources).mock.invocationCallOrder[0]).toBeGreaterThan(stopAt)
+    expect(ending.endWhenIdle).toHaveBeenCalledExactlyOnceWith(0)
+  })
+
+  it('ignores a second signal while shutting down: one stop, one end', async () => {
+    const { services, ending } = await boot([], () => new Promise<void>(() => undefined))
+    const added = process.listeners('SIGTERM').filter(l => !listenersBefore.SIGTERM.includes(l as NodeJS.SignalsListener))
+    ;(added[0] as () => void)()
+    await vi.advanceTimersByTimeAsync(5_000)
+    ;(added[0] as () => void)()
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(services.stopDaemonServices).toHaveBeenCalledTimes(1)
+    expect(ending.releaseNativeResources).toHaveBeenCalledTimes(1)
+    expect(ending.endWhenIdle).toHaveBeenCalledTimes(1)
   })
 
   it('on SIGTERM during a --once run stops the services without draining and skips the single pass', async () => {
-    const { services, exitSpy } = await boot(['--once'], () => new Promise<void>(() => undefined))
+    const { services, exitSpy, ending } = await boot(['--once'], () => new Promise<void>(() => undefined))
     const added = process.listeners('SIGTERM').filter(l => !listenersBefore.SIGTERM.includes(l as NodeJS.SignalsListener))
     ;(added[0] as () => void)()
     await vi.advanceTimersByTimeAsync(15_200)
     expect(vi.mocked(services.stopDaemonServices).mock.calls[0][1]).toEqual({ drain: false })
     expect(services.runSinglePass).not.toHaveBeenCalled()
-    expect(exitSpy).toHaveBeenCalledWith(0)
+    expect(exitSpy).not.toHaveBeenCalled()
+    expect(ending.endWhenIdle).toHaveBeenCalledExactlyOnceWith(0)
   })
 })
 

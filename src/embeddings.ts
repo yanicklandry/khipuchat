@@ -14,6 +14,15 @@ type Pipeline = (
 const MODEL_NAME = 'Xenova/all-MiniLM-L6-v2'
 
 let _pipeline: Pipeline | null = null
+let _closed = false
+
+/** embed() after closeEmbeddings(): loops over many rows stop instead of logging each one. */
+export class EmbeddingsClosedError extends Error {
+  constructor() {
+    super('embeddings closed: the sync daemon is shutting down')
+    this.name = 'EmbeddingsClosedError'
+  }
+}
 
 function isCachePresent(cacheDir: string): boolean {
   const modelDir = path.join(cacheDir, MODEL_NAME)
@@ -53,6 +62,7 @@ async function getPipeline(): Promise<Pipeline> {
  */
 export async function embed(texts: string[]): Promise<Float32Array[]> {
   if (texts.length === 0) throw new Error('No texts to embed')
+  if (_closed) throw new EmbeddingsClosedError()
 
   // E2E test hook: returns deterministic fake vectors without downloading the model
   if (process.env['KHIPUCHAT_EMBED_MOCK'] === '1') {
@@ -87,7 +97,17 @@ export async function embedOne(text: string): Promise<Float32Array> {
   return vec
 }
 
+/**
+ * Refuses every later embed() for the life of the process: a sync cycle still running after
+ * the daemon's shutdown must not load a new ONNX session (src/daemon-exit.ts). The loaded
+ * session is left alone: disposing it does not prevent the exit abort and only adds time.
+ */
+export function closeEmbeddings(): void {
+  _closed = true
+}
+
 /** Reset the pipeline singleton (for testing). */
 export function _resetPipeline(): void {
   _pipeline = null
+  _closed = false
 }

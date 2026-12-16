@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 // Mock heavy ONNX runtime — same pattern as embeddings.test.ts
 vi.mock('@huggingface/transformers', () => {
@@ -312,6 +312,26 @@ describe('rebuildEmbeddings', () => {
   })
 
   // ── embedNewMessages integration (task 4.2 semantic discovery) ────────────────
+
+  describe('after the sync daemon closed embeddings (daemon-exit-abort)', () => {
+    afterEach(() => { embeddings._resetPipeline() })
+
+    it('embedNewMessages stops at the first refused row instead of logging every row', async () => {
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      embeddings.closeEmbeddings()
+      await expect(embedNewMessages([1])).rejects.toBeInstanceOf(embeddings.EmbeddingsClosedError)
+      expect(errors).not.toHaveBeenCalled()
+      errors.mockRestore()
+    })
+
+    it('rebuildEmbeddings stops too', async () => {
+      const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+      embeddings.closeEmbeddings()
+      await expect(rebuildEmbeddings('telegram')).rejects.toBeInstanceOf(embeddings.EmbeddingsClosedError)
+      expect(stderr.mock.calls.filter(([line]) => String(line).includes('[embed] message'))).toEqual([])
+      stderr.mockRestore()
+    })
+  })
 
   describe('embedNewMessages — semantic discovery', () => {
     it('image-only message with ocr_text is embedded after embedNewMessages run', async () => {

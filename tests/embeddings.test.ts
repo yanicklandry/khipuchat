@@ -20,7 +20,7 @@ vi.mock('node:fs', () => ({
   readdirSync: vi.fn().mockReturnValue(['onnx', 'config.json']),
 }))
 
-import { embed, embedOne, _resetPipeline } from '../src/embeddings'
+import { embed, embedOne, _resetPipeline, closeEmbeddings, EmbeddingsClosedError } from '../src/embeddings'
 import { readdirSync } from 'node:fs'
 
 const mockReaddirSync = vi.mocked(readdirSync)
@@ -56,6 +56,21 @@ describe('embeddings', () => {
 
   it('throws when given empty array', async () => {
     await expect(embed([])).rejects.toThrow('No texts to embed')
+  })
+
+  it('refuses every embed after closeEmbeddings(), even with the E2E mock, until reset', async () => {
+    const saved = process.env['KHIPUCHAT_EMBED_MOCK']
+    try {
+      closeEmbeddings()
+      await expect(embedOne('late')).rejects.toBeInstanceOf(EmbeddingsClosedError)
+      process.env['KHIPUCHAT_EMBED_MOCK'] = '1'
+      await expect(embed(['late'])).rejects.toBeInstanceOf(EmbeddingsClosedError)
+    } finally {
+      if (saved === undefined) delete process.env['KHIPUCHAT_EMBED_MOCK']
+      else process.env['KHIPUCHAT_EMBED_MOCK'] = saved
+      _resetPipeline()
+    }
+    await expect(embedOne('again')).resolves.toBeInstanceOf(Float32Array)
   })
 })
 

@@ -6,6 +6,7 @@ import { initDb } from './db'
 import { runAdapterCycle } from './watch-events'
 import { runSinglePass, startDaemonServices, stopDaemonServices, type StartedService } from './daemon-services'
 import { rebuildEmbeddings } from './index-embeddings'
+import { endWhenIdle, releaseNativeResources } from './daemon-exit'
 import type { AdapterFactory, BuiltinPlatform, PlatformAdapter } from './platforms/types'
 import { getIntervalMs } from './watch-interval'
 import { pluginDaemonAdapters } from './plugins/daemon-adapters'
@@ -31,8 +32,8 @@ export { DEFAULT_INTERVAL_MS, getIntervalMs } from './watch-interval'
 
 /**
  * Longest wait for in-flight sync cycles on SIGINT/SIGTERM, before the daemon services
- * get their one 25 s shutdown deadline: 15 + 25 = 40 s, below the 45 s container
- * stop_grace_period (decision D17).
+ * get their one 25 s shutdown deadline, then at most 2 s to end (src/daemon-exit.ts):
+ * 15 + 25 + 2 = 42 s, below the 45 s container stop_grace_period (decision D17).
  */
 export const CYCLE_DRAIN_TIMEOUT_MS = 15_000
 
@@ -69,7 +70,8 @@ export async function pollCycle(
     await runAdapterCycle(adapter, database)
     const countAfter = database.prepare('SELECT COUNT(*) FROM messages m JOIN chats c ON m.chat_id = c.id WHERE c.platform = ? AND c.account = ?').pluck().get(adapter.platform, adapter.account) as number
     const newMessages = countAfter - countBefore
-    if (newMessages > 0) {
+    // Not during shutdown: the archive is about to close and no new ONNX session may start.
+    if (newMessages > 0 && !shutdownRequested) {
       try {
         await rebuildEmbeddings(adapter.platform)
       } catch (err) {
@@ -113,8 +115,19 @@ async function shutdown(): Promise<void> {
   // A --once run's services drain pending work, which a signal must not start: stop only.
   await stopDaemonServices(services, { drain: servicesMode === 'watch' })
 
+  await finishDaemon()
   console.log('Watch daemon stopped.')
-  process.exit(0)
+}
+
+let finishing: Promise<void> | null = null
+
+/**
+ * Releases native resources and lets the event loop end, never process.exit() (see
+ * src/daemon-exit.ts). Once only: a signal during a --once pass reaches it twice.
+ */
+function finishDaemon(): Promise<void> {
+  finishing ??= releaseNativeResources(db).then(() => { endWhenIdle(0) })
+  return finishing
 }
 
 process.on('SIGINT', () => { void shutdown() })
@@ -200,8 +213,9 @@ async function main(): Promise<void> {
     }))
     if (shutdownRequested) return
     await runSinglePass(services)
+    await finishDaemon()
     console.log('Watch daemon: single-pass complete.')
-    process.exit(0)
+    return
   }
 
   for (const adapter of adapters) {
