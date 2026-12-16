@@ -1,0 +1,321 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/rs/zerolog"
+	"go.mau.fi/mautrix-meta/pkg/messagix"
+	"go.mau.fi/mautrix-meta/pkg/messagix/cookies"
+	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
+	"go.mau.fi/mautrix-meta/pkg/messagix/table"
+	metatypes "go.mau.fi/mautrix-meta/pkg/messagix/types"
+	"go.mau.fi/mautrix-meta/pkg/messagix/useragent"
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/store/sqlstore"
+	"go.mau.fi/whatsmeow/types/events"
+	waLog "go.mau.fi/whatsmeow/util/log"
+)
+
+// State directory layout. Everything is 0600/0700: it holds a live session.
+type Paths struct{ Dir string }
+
+func (p Paths) Cookies() string  { return filepath.Join(p.Dir, "cookies.json") }
+func (p Paths) Device() string   { return filepath.Join(p.Dir, "e2ee-device.db") }
+func (p Paths) Contacts() string { return filepath.Join(p.Dir, "contacts.json") }
+func (p Paths) Status() string   { return filepath.Join(p.Dir, "status.json") }
+func (p Paths) Spool() string    { return filepath.Join(p.Dir, "spool.ndjson") }
+func (p Paths) Media() string    { return filepath.Join(p.Dir, "media") }
+
+// Status is what khipuchat (khipu doctor, the adapter) reads about the bridge.
+type Status struct {
+	State     string `json:"state"` // logged_in, running, stopped, logged_out, checkpoint, error
+	Message   string `json:"message,omitempty"`
+	UpdatedAt string `json:"updated_at"`
+	E2EE      bool   `json:"e2ee"`
+}
+
+func writeStatus(p Paths, s Status) {
+	s.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	data, _ := json.Marshal(s)
+	tmp := p.Status() + ".tmp"
+	if os.WriteFile(tmp, data, 0o600) == nil {
+		_ = os.Rename(tmp, p.Status())
+	}
+}
+
+// classify turns a messagix error into a status state. A checkpoint, challenge,
+// consent or suspension needs the owner in a browser: the bridge stops and
+// never retries on its own.
+func classify(err error) (state string, permanent bool) {
+	switch {
+	case errors.Is(err, httpclient.ErrCheckpointRequired), errors.Is(err, httpclient.ErrChallengeRequired),
+		errors.Is(err, httpclient.ErrConsentRequired), errors.Is(err, httpclient.ErrAccountSuspended):
+		return "checkpoint", true
+	case errors.Is(err, httpclient.ErrTokenInvalidated):
+		return "logged_out", true
+	}
+	return "error", false
+}
+
+func newCookies(values map[string]string) *cookies.Cookies {
+	c := &cookies.Cookies{Platform: metatypes.Messenger}
+	m := map[cookies.MetaCookieName]string{}
+	for k, v := range values {
+		m[cookies.MetaCookieName(k)] = v
+	}
+	c.UpdateValues(m)
+	return c
+}
+
+func openDeviceStore(ctx context.Context, p Paths) (*sqlstore.Container, error) {
+	return sqlstore.New(ctx, "sqlite3", "file:"+p.Device()+"?_foreign_keys=on", waLog.Noop)
+}
+
+// Login checks the cookies against messenger.com, stores them, and registers
+// one E2EE device (once; later logins reuse it).
+func Login(ctx context.Context, p Paths, cookieFile string, log zerolog.Logger) error {
+	if err := os.MkdirAll(p.Dir, 0o700); err != nil {
+		return err
+	}
+	raw, err := os.ReadFile(cookieFile)
+	if err != nil {
+		return fmt.Errorf("cannot read the cookie file: %w", err)
+	}
+	values, err := ParseCookies(raw)
+	if err != nil {
+		return err
+	}
+	c := newCookies(values)
+	cli := messagix.NewClient(c, log, &messagix.Config{})
+	user, _, err := cli.LoadMessagesPage(ctx)
+	if err != nil {
+		state, _ := classify(err)
+		writeStatus(p, Status{State: state, Message: "login failed: " + err.Error()})
+		return fmt.Errorf("messenger.com refused the session (%s): %w", state, err)
+	}
+	data, _ := c.MarshalJSON()
+	if err := os.WriteFile(p.Cookies(), data, 0o600); err != nil {
+		return err
+	}
+	container, err := openDeviceStore(ctx, p)
+	if err != nil {
+		return fmt.Errorf("cannot open the E2EE device store: %w", err)
+	}
+	dev, err := container.GetFirstDevice(ctx)
+	if err != nil {
+		return err
+	}
+	if dev.ID == nil {
+		cli.SetDevice(dev)
+		if err := cli.RegisterE2EE(ctx, user.GetFBID()); err != nil {
+			writeStatus(p, Status{State: "logged_in", Message: "E2EE registration failed: " + err.Error()})
+			return fmt.Errorf("signed in, but registering the E2EE device failed: %w", err)
+		}
+		if err := dev.Save(ctx); err != nil {
+			return err
+		}
+	}
+	writeStatus(p, Status{State: "logged_in", E2EE: true})
+	fmt.Printf("Signed in to Messenger as %q. E2EE device registered. Next: fbbridge run --state-dir %s\n", user.GetName(), p.Dir)
+	return nil
+}
+
+// Bridge is one running session: it only reads. It never sends messages,
+// typing, read receipts or presence.
+type Bridge struct {
+	p        Paths
+	log      zerolog.Logger
+	spool    *Spool
+	contacts *Contacts
+	selfID   int64
+	cli      *messagix.Client
+	wa       *whatsmeow.Client
+	http     *http.Client
+	stop     context.CancelCauseFunc
+	e2eeOnce sync.Once
+}
+
+// Run keeps one long-lived connection, like an open Messenger tab, until ctx
+// ends, maxDuration passes (0 = forever) or Meta ends the session.
+func Run(ctx context.Context, p Paths, maxDuration time.Duration, log zerolog.Logger) error {
+	raw, err := os.ReadFile(p.Cookies())
+	if err != nil {
+		return errors.New("not signed in: run fbbridge login first")
+	}
+	values := map[string]string{}
+	if err := json.Unmarshal(raw, &values); err != nil {
+		return errors.New("cookies.json is damaged: run fbbridge login again")
+	}
+	if err := os.MkdirAll(p.Media(), 0o700); err != nil {
+		return err
+	}
+	spool, err := OpenSpool(p.Spool())
+	if err != nil {
+		return err
+	}
+	defer spool.Close()
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	if maxDuration > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, maxDuration)
+		defer cancel()
+	}
+	b := &Bridge{p: p, log: log, spool: spool, contacts: NewContacts(p.Contacts()), http: &http.Client{Timeout: 60 * time.Second}, stop: stop}
+	defer b.contacts.Save()
+	b.cli = messagix.NewClient(newCookies(values), log, &messagix.Config{})
+	b.cli.SetEventHandler(b.onMetaEvent)
+
+	user, tbl, err := b.cli.LoadMessagesPage(ctx)
+	if err != nil {
+		state, _ := classify(err)
+		writeStatus(p, Status{State: state, Message: err.Error()})
+		return fmt.Errorf("loading the inbox failed (%s): %w", state, err)
+	}
+	b.selfID = user.GetFBID()
+	b.handleTable(ctx, tbl)
+	if err := b.cli.Connect(ctx); err != nil {
+		writeStatus(p, Status{State: "error", Message: err.Error()})
+		return err
+	}
+	writeStatus(p, Status{State: "running"})
+	<-ctx.Done()
+	b.cli.Disconnect()
+	if b.wa != nil {
+		b.wa.Disconnect()
+	}
+	if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.Canceled) && !errors.Is(cause, context.DeadlineExceeded) {
+		state, _ := classify(cause)
+		writeStatus(p, Status{State: state, Message: cause.Error(), E2EE: b.wa != nil})
+		return cause
+	}
+	writeStatus(p, Status{State: "stopped", E2EE: b.wa != nil})
+	return nil
+}
+
+func (b *Bridge) onMetaEvent(ctx context.Context, evt any) {
+	switch e := evt.(type) {
+	case *table.LSTable:
+		b.handleTable(ctx, e)
+	case *messagix.ConnectedEvent:
+		b.e2eeOnce.Do(func() { go b.connectE2EE(ctx) })
+	case *messagix.PermanentErrorEvent:
+		b.stop(fmt.Errorf("%w: %w", httpclient.ErrTokenInvalidated, e.Err))
+	}
+}
+
+func (b *Bridge) connectE2EE(ctx context.Context) {
+	container, err := openDeviceStore(ctx, b.p)
+	if err != nil {
+		b.log.Err(err).Msg("E2EE device store unavailable; encrypted chats are not synced")
+		return
+	}
+	dev, err := container.GetFirstDevice(ctx)
+	if err != nil || dev.ID == nil {
+		b.log.Warn().Msg("no registered E2EE device; run fbbridge login again to sync encrypted chats")
+		return
+	}
+	b.cli.SetDevice(dev)
+	wa, err := b.cli.PrepareE2EEClient()
+	if err != nil {
+		b.log.Err(err).Msg("cannot prepare the E2EE client")
+		return
+	}
+	wa.AddEventHandler(func(evt any) { b.onE2EEEvent(ctx, evt) })
+	if err := wa.Connect(); err != nil {
+		b.log.Err(err).Msg("cannot connect the E2EE socket")
+		return
+	}
+	b.wa = wa
+	writeStatus(b.p, Status{State: "running", E2EE: true})
+}
+
+func (b *Bridge) onE2EEEvent(ctx context.Context, evt any) {
+	switch e := evt.(type) {
+	case *events.FBMessage:
+		if p, ok := FBMessageRecord(e, b.contacts); ok {
+			b.emit(ctx, []Pending{p}, nil)
+		}
+	case *events.LoggedOut:
+		b.stop(fmt.Errorf("%w: E2EE device logged out", httpclient.ErrTokenInvalidated))
+	}
+}
+
+func (b *Bridge) handleTable(ctx context.Context, tbl *table.LSTable) {
+	if tbl == nil {
+		return
+	}
+	head := ContactRecords(tbl, b.contacts)
+	head = append(head, ThreadRecords(tbl, b.contacts)...)
+	b.emit(ctx, TableMessages(tbl, b.selfID, b.contacts), head)
+	_ = b.contacts.Save()
+}
+
+// emit downloads images, then writes thread/contact records and messages.
+// A failed image download keeps the message, without the image.
+func (b *Bridge) emit(ctx context.Context, msgs []Pending, head []Record) {
+	out := head
+	for _, m := range msgs {
+		for _, img := range m.Images {
+			if path, err := b.download(ctx, img); err == nil {
+				m.Rec.Images = append(m.Rec.Images, Image{Path: path, Mime: img.Mime, Width: img.Width, Height: img.Height})
+			} else {
+				b.log.Warn().Err(err).Msg("image download failed")
+			}
+		}
+		out = append(out, m.Rec)
+	}
+	if err := b.spool.Write(out...); err != nil {
+		b.log.Err(err).Msg("cannot write the spool file")
+	}
+}
+
+func (b *Bridge) download(ctx context.Context, img PendingImage) (string, error) {
+	path := filepath.Join(b.p.Media(), img.Key+"."+ExtFromMime(img.Mime))
+	if _, err := os.Stat(path); err == nil {
+		return path, nil
+	}
+	var data []byte
+	var err error
+	switch {
+	case img.FB != nil && b.wa != nil:
+		data, err = b.wa.DownloadFB(ctx, img.FB, whatsmeow.MediaImage)
+	case img.URL != "":
+		data, err = b.fetch(ctx, img.URL)
+	default:
+		return "", errors.New("no source for image")
+	}
+	if err != nil {
+		return "", err
+	}
+	if len(data) == 0 {
+		return "", errors.New("empty image")
+	}
+	return path, os.WriteFile(path, data, 0o600)
+}
+
+func (b *Bridge) fetch(ctx context.Context, url string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", useragent.UserAgent)
+	resp, err := b.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("image CDN returned %d", resp.StatusCode)
+	}
+	return io.ReadAll(io.LimitReader(resp.Body, 50<<20))
+}
