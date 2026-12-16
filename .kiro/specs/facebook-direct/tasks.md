@@ -43,7 +43,7 @@
   - _Depends: 2.3_
 
 - [ ] 3. Core: export importer
-- [ ] 3.1 (P) Export parsing
+- [x] 3.1 (P) Export parsing
   - Pure parser for the DYI shape and the secure-storage shape, mojibake repair, owner detection (`--me`, profile file, or the participant common to every conversation), stable message ids.
   - Observable completion: unit tests with synthetic JSON in both shapes, accented text and emoji repaired.
   - _Requirements: 2.1, 2.2, 2.3_
