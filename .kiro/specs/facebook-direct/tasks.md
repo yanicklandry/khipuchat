@@ -1,7 +1,7 @@
 # Implementation Plan
 
 - [ ] 1. Foundation: sidecar and backend selection
-- [ ] 1.1 Build the fbbridge Go sidecar
+- [x] 1.1 Build the fbbridge Go sidecar
   - Go program on mautrix-meta `messagix` + `whatsmeow`: `login` (cookie file, session check, one E2EE device registration), `run` (one long-lived read-only connection, NDJSON spool, image download, status file, exit 3 on a permanent session error), `status`.
   - Source, tests, `build.sh`, AGPL LICENSE and README committed; no binary (`bin/` ignored).
   - Observable completion: `go vet` and `go test` pass; `build.sh` produces `bin/fbbridge`.
@@ -16,13 +16,13 @@
   - _Depends: 2.3_
 
 - [ ] 2. Core: direct backend
-- [ ] 2.1 (P) Spool reader and offset store
+- [x] 2.1 (P) Spool reader and offset store
   - Read complete lines from a byte offset, skip unreadable or unknown-version lines with a count, restart from 0 when the file shrank; offset file per state dir written atomically 0600.
   - Observable completion: unit tests cover a trailing partial line, a bad line, an unknown version and a shrunk file.
   - _Requirements: 4.2, 4.6, 5.1_
   - _Boundary: direct/spool_
 
-- [ ] 2.2 (P) Pure record mapping and the chat-name rule
+- [x] 2.2 (P) Pure record mapping and the chat-name rule
   - Map thread, contact and message records to chats and messages (private/group, direction, reply, text/image/other); never replace a stored real name with a bare id; 1:1 chats fall back to the contact name.
   - Observable completion: unit tests over synthetic records.
   - _Requirements: 4.1, 4.4_
