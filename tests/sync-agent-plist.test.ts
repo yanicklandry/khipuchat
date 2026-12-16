@@ -8,6 +8,7 @@ import {
   buildPathEnv,
   buildSyncAgentPlist,
   findMissingTargets,
+  readExitTimeout,
   readProgramArguments,
 } from '../src/sync-agent/plist'
 import { SYNC_AGENT_LABEL, SYNC_AGENT_LIMITS, resolveSyncAgentPaths } from '../src/sync-agent/settings'
@@ -124,18 +125,23 @@ describe('buildSyncAgentPlist', () => {
       WorkingDirectory: awkwardPaths.projectRoot,
       RunAtLoad: true,
       KeepAlive: false,
-      ExitTimeOut: 40,
+      ExitTimeOut: 60,
       StandardOutPath: awkwardPaths.logPath,
       StandardErrorPath: awkwardPaths.logPath,
       EnvironmentVariables: { PATH: `/tmp/node <24>/bin:${SYSTEM_PATH}` },
     })
   })
 
-  it('starts at load, is never restarted by launchd and gets 40 s to stop', () => {
+  it('reads ExitTimeOut back, and null for a definition without one', () => {
+    expect(readExitTimeout(build())).toBe(60)
+    expect(readExitTimeout('<plist><dict><key>Label</key><string>x</string></dict></plist>')).toBeNull()
+  })
+
+  it('starts at load, is never restarted by launchd and gets 60 s to stop', () => {
     const xml = build()
     expect(xml).toMatch(/<key>RunAtLoad<\/key>\s*<true\/>/)
     expect(xml).toMatch(/<key>KeepAlive<\/key>\s*<false\/>/)
-    expect(xml).toMatch(/<key>ExitTimeOut<\/key>\s*<integer>40<\/integer>/)
+    expect(xml).toMatch(/<key>ExitTimeOut<\/key>\s*<integer>60<\/integer>/)
   })
 })
 

@@ -17,6 +17,7 @@ import type { PlatformAdapter } from '../types'
 import type { AccountCredentials } from '../../account-registry'
 import { processImageMessages, type RawTelegramMessage } from './image-sync'
 import { terminateOcr } from '../../ocr'
+import { runCli } from '../../cli-exit'
 
 export type PromptFn = (question: string) => Promise<string>
 export interface WizardConfig { sessionString: string }
@@ -408,7 +409,7 @@ export async function runSync(
   setPlatformLastSyncedAt('telegram', 'default', Math.floor(Date.now() / 1000))
 }
 
-async function main(): Promise<void> {
+async function main(): Promise<number | void> {
   exitIfHostUnsupported('telegram')
   const db = initDb(resolveDbPathOrExit({ env: LAUNCH_ENV }))
   const account = parseAccountArg(process.argv)
@@ -440,22 +441,29 @@ async function main(): Promise<void> {
   // GramJS fires unhandled rejections from its internal update loop on shutdown: suppress them
   suppressGramJsRejections()
 
+  let failure: unknown = null
   try {
     await runSyncEntrypoint('telegram', createTelegramAdapter, db, process.argv)
   } catch (err) {
     console.error(err)
-    // A failed chat keeps the old sync time for the next run; the listener still starts.
-    if (backfillOnly || !(err instanceof ChatSyncFailedError)) process.exit(1)
-    process.exitCode = 1
+    failure = err
   }
   await terminateOcr()
 
-  if (backfillOnly) { await client.destroy(); process.exit(0) }
+  // A failed chat keeps the old sync time for the next run; the listener still starts.
+  const listen = !backfillOnly && (failure === null || failure instanceof ChatSyncFailedError)
+  if (!listen) {
+    // Returns to runCli instead of process.exit(): the sync may have loaded the embedding
+    // model. The client must go too, or its connection would hold the process open.
+    await client.destroy().catch((err: unknown) => { console.error('[telegram] client close failed:', err) })
+    return failure === null ? 0 : 1
+  }
+  if (failure !== null) process.exitCode = 1
   startListener(client)
   console.log('Listening for new messages…')
   await new Promise(() => {})
 }
 
 if (require.main === module) {
-  main().catch((err: unknown) => { console.error(err); process.exit(1) })
+  void runCli(main)
 }

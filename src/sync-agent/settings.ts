@@ -10,7 +10,10 @@ export interface SyncAgentLimits {
   /** Wait before every restart. */
   readonly restartDelayMs: number
   readonly maxConsecutiveStartupFailures: number
-  /** launchd's wait between SIGTERM and SIGKILL. */
+  /**
+   * launchd's wait between SIGTERM and SIGKILL. Above the daemon's worst-case stop (15 s cycle
+   * drain, 25 s services deadline, 1 s OCR stop, 1 s natural-exit grace: 42 s), with a margin.
+   */
   readonly exitTimeoutSeconds: number
   /** Rotate the active log above this size. */
   readonly logActiveLimitBytes: number
@@ -28,13 +31,13 @@ export const SYNC_AGENT_LIMITS: SyncAgentLimits = {
   startupWindowMs: 60_000,
   restartDelayMs: 10_000,
   maxConsecutiveStartupFailures: 5,
-  exitTimeoutSeconds: 40,
+  exitTimeoutSeconds: 60,
   logActiveLimitBytes: 10_000_000,
   logTotalLimitBytes: 20_000_000,
   logCheckIntervalMs: 60_000,
   readyTimeoutMs: 60_000,
   installCheckDelayMs: 5_000,
-  unloadWaitTimeoutMs: 45_000,
+  unloadWaitTimeoutMs: 65_000,
 }
 
 export interface SyncAgentPaths {

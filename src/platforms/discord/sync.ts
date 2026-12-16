@@ -3,6 +3,8 @@ import { initDb, upsertChat, insertMessage, type Chat, type Message } from '../.
 import { exitIfHostUnsupported } from '../../platform-capabilities'
 import { resolveDbPathOrExit } from '../../db-path'
 import { runSyncEntrypoint } from '../../sync-runner'
+import { runCli } from '../../cli-exit'
+import { MissingCredentialsError } from '../missing-credentials'
 import { isIndexed } from '../../vec-db'
 import { embedNewMessages, embedNewChats } from '../../index-embeddings'
 import type { Platform, PlatformAdapter } from '../types'
@@ -125,24 +127,22 @@ export async function runIncrementalImpl(client: DiscordClient, since: Date, acc
   console.log(`[discord] Incremental sync complete: ${channels.length} channels, ${totalMessages} messages imported.`)
 }
 
+function missingToken(): MissingCredentialsError {
+  return new MissingCredentialsError('discord', ['DISCORD_TOKEN'], 'DISCORD_TOKEN is not set. Export it and re-run.')
+}
+
 export function createDiscordAdapter(account: string, credentials: AccountCredentials): PlatformAdapter {
   return {
     platform: 'discord' as Platform,
     account,
     async runBackfill(_db: Database.Database): Promise<void> {
       const token = credentials.fields['DISCORD_TOKEN'] ?? ''
-      if (!token) {
-        process.stderr.write('[discord] DISCORD_TOKEN is not set. Export it and re-run.\n')
-        process.exit(1)
-      }
+      if (!token) throw missingToken()
       await runBackfillImpl(createDiscordClient(token), account)
     },
     async syncIncremental(_db: Database.Database, since: Date): Promise<void> {
       const token = credentials.fields['DISCORD_TOKEN'] ?? ''
-      if (!token) {
-        process.stderr.write('[discord] DISCORD_TOKEN is not set. Export it and re-run.\n')
-        process.exit(1)
-      }
+      if (!token) throw missingToken()
       await runIncrementalImpl(createDiscordClient(token), since, account)
     },
     startListener(_db: Database.Database): void {},
@@ -161,8 +161,5 @@ async function main(): Promise<void> {
 }
 
 if (require.main === module) {
-  main().then(() => process.exit(0)).catch((err: unknown) => {
-    console.error(err)
-    process.exit(1)
-  })
+  void runCli(main)
 }

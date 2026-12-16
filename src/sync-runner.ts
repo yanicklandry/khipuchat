@@ -125,8 +125,8 @@ export async function runSyncEntrypoint(
 
   // No config file and legacy env unset => zero accounts. Preserve the legacy
   // single-account behavior: build the `default` adapter and run it directly so
-  // its own missing-credential message + process.exit(1) fire (Req 3.3). When
-  // accounts exist, delegate to the per-account fan-out unchanged.
+  // its own MissingCredentialsError reaches the caller, which prints it and exits 1
+  // (Req 3.3). When accounts exist, delegate to the per-account fan-out unchanged.
   if (registry.listAccounts(platform).length === 0) {
     const adapter = factory('default', { name: 'default', fields: {} })
     await runPlatformSync(adapter, db, argv)

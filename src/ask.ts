@@ -1,4 +1,5 @@
 import { initDb } from './db'
+import { runCli } from './cli-exit'
 import { ASK_USAGE } from './ask-usage'
 import { DbPathError, resolveDbPath } from './db-path'
 import { describeLlmError, isLlmError } from './llm-errors'
@@ -118,5 +119,6 @@ export async function main(argv: readonly string[], deps: AskMainDeps = {}): Pro
 }
 
 if (require.main === module) {
-  void main(process.argv.slice(2)).then((code) => { process.exit(code) })
+  // Not process.exit(): a semantic search tool call loads the embedding model (src/cli-exit.ts).
+  void runCli(() => main(process.argv.slice(2)))
 }

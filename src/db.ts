@@ -402,6 +402,9 @@ export function rebuildFtsIndex(): void {
 
 export function getDb(): Database.Database { return db() }
 
+/** The archive initDb() last opened, or null when none was; for closing it at exit (src/cli-exit.ts). */
+export function currentDb(): Database.Database | null { return _db }
+
 export function getLastSyncedId(chatId: number): string | null {
   const row = db().prepare(`
     SELECT external_id FROM messages WHERE chat_id = ? ORDER BY timestamp DESC LIMIT 1

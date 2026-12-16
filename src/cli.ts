@@ -14,6 +14,7 @@
  */
 
 import { initDb } from './db'
+import { runCli } from './cli-exit'
 import { resolveDbPathOrExit } from './db-path'
 import {
   handleListChats,
@@ -112,13 +113,13 @@ function ts(t: number) {
   return new Date(t * 1000).toLocaleString()
 }
 
-async function main() {
+async function main(): Promise<number> {
   // Opened here, not at import: khipu list imports this module for its formatters.
   initDb(resolveDbPathOrExit())
 
   if (!tool) {
     console.log(getUsageText())
-    process.exit(0)
+    return 0
   }
 
   // Determine whether the archive has more than one distinct account.
@@ -128,7 +129,7 @@ async function main() {
 
   switch (tool) {
     case 'semantic-search': {
-      if (!query) { console.error('Usage: npm run cli semantic-search "your query"'); process.exit(1) }
+      if (!query) { console.error('Usage: npm run cli semantic-search "your query"'); return 1 }
       const temporalFilters = parseTemporalFilters(query)
       const hasTimeFilter = temporalFilters.after_timestamp !== undefined
       console.log(`\nSemantic search: "${query}"`)
@@ -147,7 +148,7 @@ async function main() {
         ...(minSimilarityArg !== undefined ? { min_similarity: minSimilarityArg } : {}),
         ...(accountArg !== undefined ? { account: accountArg } : {}),
       })
-      if ('error' in result) { console.error(result.error); process.exit(1) }
+      if ('error' in result) { console.error(result.error); return 1 }
       if (result.length === 0) { console.log('No results found.'); break }
       for (const r of result) {
         const platformLabel = formatPlatformLabel(r.platform, r.account ?? 'default', isMultiAccount)
@@ -160,13 +161,13 @@ async function main() {
     }
 
     case 'semantic-contacts': {
-      if (!query) { console.error('Usage: npm run cli semantic-contacts "your query"'); process.exit(1) }
+      if (!query) { console.error('Usage: npm run cli semantic-contacts "your query"'); return 1 }
       console.log(`\nSemantic contact search: "${query}"\n`)
       const result = await handleSemanticFindContacts(query, {
         limit: 10,
         ...(accountArg !== undefined ? { account: accountArg } : {}),
       })
-      if ('error' in result) { console.error(result.error); process.exit(1) }
+      if ('error' in result) { console.error(result.error); return 1 }
       if (result.length === 0) { console.log('No contacts found.'); break }
       for (const r of result) {
         const platformLabel = formatPlatformLabel(r.platform, r.account ?? 'default', isMultiAccount)
@@ -181,13 +182,13 @@ async function main() {
       const parseResult = parseQueryFilters(rawRest, { knownPlatforms: knownCliPlatforms })
       if (!parseResult.ok) {
         console.error(parseResult.error)
-        process.exit(1)
+        return 1
       }
       const { filters, rest: searchRest } = parseResult
       const searchQuery = searchRest[0] ?? ''
       if (!searchQuery) {
         console.error('Usage: khipu search <query> [--platform <p>] [--account <a>] [--since <date>] [--until <date>] [--type <t>] [--limit <n>]')
-        process.exit(1)
+        return 1
       }
       console.log(`\nKeyword search: "${searchQuery}"\n`)
       const results = handleSearchMessages(searchQuery, filters)
@@ -213,7 +214,7 @@ async function main() {
     }
 
     case 'find-chat': {
-      if (!query) { console.error('Usage: npm run cli find-chat "name"'); process.exit(1) }
+      if (!query) { console.error('Usage: npm run cli find-chat "name"'); return 1 }
       const chats = handleFindChatByName(query, undefined, accountArg)
       if (chats.length === 0) { console.log('No chats found.'); break }
       for (const c of chats) {
@@ -225,7 +226,7 @@ async function main() {
 
     case 'messages': {
       const chatId = parseInt(query, 10)
-      if (isNaN(chatId)) { console.error('Usage: npm run cli messages <chat_id>'); process.exit(1) }
+      if (isNaN(chatId)) { console.error('Usage: npm run cli messages <chat_id>'); return 1 }
       const { messages } = handleListMessages(chatId, { limit: 20 })
       for (const m of messages) {
         const dir = m.is_sender ? '→' : '←'
@@ -236,7 +237,7 @@ async function main() {
 
     case 'summary': {
       const chatId = parseInt(query, 10)
-      if (isNaN(chatId)) { console.error('Usage: npm run cli summary <chat_id>'); process.exit(1) }
+      if (isNaN(chatId)) { console.error('Usage: npm run cli summary <chat_id>'); return 1 }
       const s = handleGetChatSummary(chatId)
       console.log(`${s.name} (${s.platform}, ${s.type})`)
       console.log(`Messages: ${s.message_count}`)
@@ -249,7 +250,7 @@ async function main() {
 
     case 'get_image': {
       const messageId = parseInt(query, 10)
-      if (isNaN(messageId)) { console.error('Usage: npm run cli get_image <message_id>'); process.exit(1) }
+      if (isNaN(messageId)) { console.error('Usage: npm run cli get_image <message_id>'); return 1 }
       const result = await handleGetImage(messageId)
       if (result.file_available) {
         console.log(`file_path:      ${result.file_path}`)
@@ -268,16 +269,18 @@ async function main() {
     case 'index': {
       const force = parseForceArg(rawRest)
       await rebuildEmbeddings(undefined, force)
-      process.exit(0)
+      return 0
     }
 
     default:
       console.error(`Unknown tool: ${tool}`)
       console.error('Run `npm run cli` for usage.')
-      process.exit(1)
+      return 1
   }
+  return 0
 }
 
 if (require.main === module) {
-  main().catch((err: unknown) => { console.error(err); process.exit(1) })
+  // Not process.exit(): semantic search and index load the embedding model (src/cli-exit.ts).
+  void runCli(main)
 }

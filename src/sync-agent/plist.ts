@@ -123,6 +123,12 @@ export function readProgramArguments(plistXml: string): readonly string[] {
   }
 }
 
+/** The definition's ExitTimeOut in seconds, or null when it has none. */
+export function readExitTimeout(plistXml: string): number | null {
+  const match = /<key>ExitTimeOut<\/key>\s*<integer>\s*(\d+)\s*<\/integer>/.exec(plistXml)
+  return match ? Number(match[1]) : null
+}
+
 /** Absolute-path arguments that no longer exist, except those in `ignore`. */
 export function findMissingTargets(
   programArguments: readonly string[],

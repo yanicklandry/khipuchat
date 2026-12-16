@@ -3,6 +3,8 @@ import { initDb, upsertChat, insertMessage, type Message } from '../../db'
 import { exitIfHostUnsupported } from '../../platform-capabilities'
 import { resolveDbPathOrExit } from '../../db-path'
 import { runSyncEntrypoint } from '../../sync-runner'
+import { runCli } from '../../cli-exit'
+import { MissingCredentialsError } from '../missing-credentials'
 import { isIndexed } from '../../vec-db'
 import { embedNewMessages, embedNewChats } from '../../index-embeddings'
 import type { Platform, PlatformAdapter } from '../types'
@@ -97,6 +99,16 @@ export async function runBackfillImpl(client: EmailClient, userEmail: string, cr
   console.log(`[email] Sync complete: ${seenChats.size} threads, ${totalMessages} messages imported.`)
 }
 
+const IMAP_SETTINGS = ['EMAIL_IMAP_HOST', 'EMAIL_IMAP_USER', 'EMAIL_IMAP_PASS'] as const
+
+/** Throws MissingCredentialsError naming every empty IMAP setting. */
+function assertImapCredentials(credentials: AccountCredentials): void {
+  const missing = IMAP_SETTINGS.filter(k => !credentials.fields[k])
+  if (missing.length > 0) {
+    throw new MissingCredentialsError('email', missing, `Missing environment variables: ${missing.join(', ')}. Set them and re-run.`)
+  }
+}
+
 export function createEmailAdapter(account: string, credentials: AccountCredentials): PlatformAdapter {
   return {
     platform: 'email' as Platform,
@@ -105,24 +117,14 @@ export function createEmailAdapter(account: string, credentials: AccountCredenti
       const host = credentials.fields['EMAIL_IMAP_HOST'] ?? ''
       const user = credentials.fields['EMAIL_IMAP_USER'] ?? ''
       const pass = credentials.fields['EMAIL_IMAP_PASS'] ?? ''
-      const missing = (['EMAIL_IMAP_HOST', 'EMAIL_IMAP_USER', 'EMAIL_IMAP_PASS'] as const)
-        .filter(k => !credentials.fields[k])
-      if (missing.length > 0) {
-        process.stderr.write(`[email] Missing environment variables: ${missing.join(', ')}. Set them and re-run.\n`)
-        process.exit(1)
-      }
+      assertImapCredentials(credentials)
       await runBackfillImpl(createEmailClient(host, user, pass), user, undefined, account)
     },
     async syncIncremental(_db: Database.Database, since: Date): Promise<void> {
       const host = credentials.fields['EMAIL_IMAP_HOST'] ?? ''
       const user = credentials.fields['EMAIL_IMAP_USER'] ?? ''
       const pass = credentials.fields['EMAIL_IMAP_PASS'] ?? ''
-      const missing = (['EMAIL_IMAP_HOST', 'EMAIL_IMAP_USER', 'EMAIL_IMAP_PASS'] as const)
-        .filter(k => !credentials.fields[k])
-      if (missing.length > 0) {
-        process.stderr.write(`[email] Missing environment variables: ${missing.join(', ')}. Set them and re-run.\n`)
-        process.exit(1)
-      }
+      assertImapCredentials(credentials)
       await runBackfillImpl(createEmailClient(host, user, pass), user, { since }, account)
     },
     startListener(_db: Database.Database): void {},
@@ -145,8 +147,5 @@ async function main(): Promise<void> {
 }
 
 if (require.main === module) {
-  main().then(() => process.exit(0)).catch((err: unknown) => {
-    console.error(err)
-    process.exit(1)
-  })
+  void runCli(main)
 }

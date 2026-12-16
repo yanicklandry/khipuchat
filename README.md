@@ -113,6 +113,8 @@ Otherwise it prints `Background sync setup failed at <stage>: <reason>`, the log
 [sync-agent] gave up after 5 consecutive startup failures (each run ended within 60 s). Fix the error shown above, then run: khipu setup-sync
 ```
 
+**Stopping.** When the agent is stopped (logging out, `launchctl bootout`, or `khipu setup-sync` replacing it), the supervisor passes the stop signal to the daemon, which lets running sync cycles finish (up to 15 s), stops its services (up to 25 s) and exits: 42 s at most. launchd kills the agent if it is still running 60 s after the stop signal. Agents installed before this limit was raised allow 40 s; `khipu doctor` warns about them, and running `khipu setup-sync` again installs the new value.
+
 **Log limit.** The Sync log is `~/Library/Logs/khipuchat-sync.log`. When it passes 10 MB, the newest lines are copied to `khipuchat-sync.log.1` (replacing the previous copy) and the log is emptied, so the two files stay around 20 MB in total. The size is checked every minute, so they can briefly exceed this. If `khipu setup-sync` finds a log larger than 20 MB, it first saves the whole file as `khipuchat-sync.log.<YYYYMMDD-HHMMSS>.gz` beside it and starts a fresh log. These archives are not counted in the limit and are never deleted automatically.
 
 **Check that it is running.**
@@ -191,7 +193,7 @@ Add `@<account>` after the platform for a named account. For the default Telegra
 
 `khipu doctor` checks the whole install in one read-only pass and changes nothing:
 
-- the sync agent: installed, loaded, supervisor and daemon running, no deleted script in its definition, no recent unexpected exits;
+- the sync agent: installed, loaded, supervisor and daemon running, no deleted script in its definition, enough time to stop (see "Stopping"), no recent unexpected exits;
 - each platform account: the error its last sync hit (for example a rejected Zalo session or iMessage without Full Disk Access), with the fix;
 - each platform account: last recorded sync and newest archived message, with a warning past the threshold (`--stale-hours <n>`, default 24);
 - each platform account: quarantined chats (a warning with the retry command) and chats that fail but are not quarantined yet (see "A chat that keeps failing");

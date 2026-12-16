@@ -1,5 +1,6 @@
 import { initDb, getDb } from './db'
 import { resolveDbPathOrExit } from './db-path'
+import { runCli } from './cli-exit'
 import { embed, embedOne, EmbeddingsClosedError } from './embeddings'
 import {
   getChatSnippets,
@@ -329,8 +330,5 @@ async function main(): Promise<void> {
 }
 
 if (require.main === module) {
-  main().catch((err: unknown) => {
-    console.error(err)
-    process.exit(1)
-  })
+  void runCli(main)
 }

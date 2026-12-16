@@ -9,6 +9,7 @@ import {
   dateToDiscordSnowflake,
   createDiscordAdapter,
 } from '../src/platforms/discord/sync'
+import { MissingCredentialsError } from '../src/platforms/missing-credentials'
 import { createDiscordClient } from '../src/platforms/discord/client'
 import type { DiscordClient, DiscordChannel, DiscordMessage } from '../src/platforms/discord/client'
 
@@ -280,16 +281,17 @@ describe('rate-limit handling (429 with Retry-After)', () => {
 describe('createDiscordAdapter — missing token', () => {
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
-  it('exits with code 1 and writes to stderr when DISCORD_TOKEN is absent', async () => {
+  // The adapter also runs inside the sync daemon: it must throw, never end the process.
+  it.each(['runBackfill', 'syncIncremental'] as const)('%s throws MissingCredentialsError when DISCORD_TOKEN is absent, without exiting', async (method) => {
     const db = initDb(':memory:')
-    const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation((_code?: string | number | null) => { throw new Error('process.exit') })
 
     const adapter = createDiscordAdapter('default', { name: 'default', fields: { DISCORD_TOKEN: '' } })
+    const run = method === 'runBackfill' ? adapter.runBackfill(db) : adapter.syncIncremental!(db, new Date(0))
 
-    await expect(adapter.runBackfill(db)).rejects.toThrow('process.exit')
-    expect(exitSpy).toHaveBeenCalledWith(1)
-    const stderr = stderrSpy.mock.calls.map(c => String(c[0])).join('')
-    expect(stderr).toContain('DISCORD_TOKEN')
+    const err = await run.then(() => null, (e: unknown) => e)
+    expect(err).toBeInstanceOf(MissingCredentialsError)
+    expect(err).toMatchObject({ platform: 'discord', missing: ['DISCORD_TOKEN'], message: 'DISCORD_TOKEN is not set. Export it and re-run.' })
+    expect(exitSpy).not.toHaveBeenCalled()
   })
 })

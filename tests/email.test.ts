@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { MissingCredentialsError } from '../src/platforms/missing-credentials'
 import { initDb, getChats, getMessages } from '../src/db'
 import {
   resolveThreadExternalId,
@@ -257,33 +258,34 @@ describe('runBackfillImpl: message without Message-ID', () => {
 // ── createEmailAdapter credential guard ──────────────────────────────────────
 
 describe('createEmailAdapter credential guard', () => {
+  // The adapter also runs inside the sync daemon: it must throw, never end the process.
   it('identifies missing EMAIL_IMAP_HOST', async () => {
-    const captured: string[] = []
-    vi.spyOn(process.stderr, 'write').mockImplementation((s) => { captured.push(String(s)); return true })
-    vi.spyOn(process, 'exit').mockImplementation((() => { throw new Error('exit') }) as never)
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => { throw new Error('exit') }) as never)
 
     const adapter = createEmailAdapter('default', {
       name: 'default',
       fields: { EMAIL_IMAP_USER: 'u', EMAIL_IMAP_PASS: 'p' },
     })
 
-    await expect(adapter.runBackfill({} as never)).rejects.toThrow('exit')
-    expect(captured.join('')).toContain('EMAIL_IMAP_HOST')
+    const err = await adapter.runBackfill({} as never).then(() => null, (e: unknown) => e)
+    expect(err).toBeInstanceOf(MissingCredentialsError)
+    expect(err).toMatchObject({ platform: 'email', missing: ['EMAIL_IMAP_HOST'] })
+    expect(exitSpy).not.toHaveBeenCalled()
     vi.restoreAllMocks()
   })
 
-  it('lists all three vars when all are missing', async () => {
-    const captured: string[] = []
-    vi.spyOn(process.stderr, 'write').mockImplementation((s) => { captured.push(String(s)); return true })
-    vi.spyOn(process, 'exit').mockImplementation((() => { throw new Error('exit') }) as never)
+  it('lists all three vars when all are missing, on an incremental run too', async () => {
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => { throw new Error('exit') }) as never)
 
     const adapter = createEmailAdapter('default', { name: 'default', fields: {} })
 
-    await expect(adapter.runBackfill({} as never)).rejects.toThrow('exit')
-    const out = captured.join('')
-    expect(out).toContain('EMAIL_IMAP_HOST')
-    expect(out).toContain('EMAIL_IMAP_USER')
-    expect(out).toContain('EMAIL_IMAP_PASS')
+    const err = await adapter.syncIncremental!({} as never, new Date(0)).then(() => null, (e: unknown) => e)
+    expect(err).toBeInstanceOf(MissingCredentialsError)
+    expect(err).toMatchObject({
+      missing: ['EMAIL_IMAP_HOST', 'EMAIL_IMAP_USER', 'EMAIL_IMAP_PASS'],
+      message: 'Missing environment variables: EMAIL_IMAP_HOST, EMAIL_IMAP_USER, EMAIL_IMAP_PASS. Set them and re-run.',
+    })
+    expect(exitSpy).not.toHaveBeenCalled()
     vi.restoreAllMocks()
   })
 })

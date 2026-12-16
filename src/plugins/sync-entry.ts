@@ -8,6 +8,7 @@ import { initDb } from '../db'
 import { DeploymentConfigError } from '../deployment'
 import { describeSkip as describeGateSkip, gatePlatform } from '../platform-capabilities'
 import { runSyncEntrypoint } from '../sync-runner'
+import { runCli } from '../cli-exit'
 import type { PluginPlatform } from '../platforms/types'
 import { pluginAdapterFactory } from './adapter-wrapper'
 import { describeSkip, errorMessage } from './loader'
@@ -82,10 +83,6 @@ async function main(argv: readonly string[]): Promise<number> {
 }
 
 if (require.main === module) {
-  main(process.argv.slice(2))
-    .then((code) => process.exit(code))
-    .catch((err: unknown) => {
-      console.error(errorMessage(err))
-      process.exit(1)
-    })
+  // Not process.exit(): a --force run loads the embedding model (src/cli-exit.ts).
+  void runCli(() => main(process.argv.slice(2)), { formatError: errorMessage })
 }

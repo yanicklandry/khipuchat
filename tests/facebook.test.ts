@@ -448,20 +448,21 @@ describe('runBackfillImpl', () => {
 // ── createFacebookAdapter credential guard ────────────────────────────────────
 
 describe('createFacebookAdapter — empty BEEPER_ACCESS_TOKEN guard', () => {
-  it('calls process.exit(1) and writes to stderr naming Beeper Desktop when token is empty', async () => {
+  // The adapter also runs inside the sync daemon: it must throw, never end the process.
+  it.each(['runBackfill', 'syncIncremental'] as const)('%s throws MissingCredentialsError naming Beeper Desktop when the token is empty, without exiting', async (method) => {
     const { createFacebookAdapter } = await import('../src/platforms/facebook/sync')
+    const { MissingCredentialsError } = await import('../src/platforms/missing-credentials')
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => {}) as any)
-    const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
 
     const adapter = createFacebookAdapter('default', { name: 'default', fields: { BEEPER_ACCESS_TOKEN: '' } })
-    await adapter.runBackfill({} as any)
+    const run = method === 'runBackfill' ? adapter.runBackfill({} as any) : adapter.syncIncremental!({} as any, new Date(0))
+    const err = await run.then(() => null, (e: unknown) => e)
 
-    expect(exitSpy).toHaveBeenCalledWith(1)
-    const stderrOutput = stderrSpy.mock.calls.map(c => c[0]).join('')
-    expect(stderrOutput).toMatch(/Beeper Desktop/)
-
+    expect(err).toBeInstanceOf(MissingCredentialsError)
+    expect(err).toMatchObject({ platform: 'facebook', missing: ['BEEPER_ACCESS_TOKEN'] })
+    expect((err as Error).message).toMatch(/Beeper Desktop/)
+    expect(exitSpy).not.toHaveBeenCalled()
     exitSpy.mockRestore()
-    stderrSpy.mockRestore()
   })
 })
 
