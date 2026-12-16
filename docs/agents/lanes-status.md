@@ -38,7 +38,9 @@ Outside the 7:
 
 Wave 4:
 
-- P `deps-security` (started 2026-12-16): clear the 33 Dependabot alerts (tar via onnxruntime-node, puppeteer's extract-zip, basic-ftp and zod, whatsapp-web.js's unzipper) with safe bumps or overrides.
+- done: P `deps-security`, PR #32 (c6e1621). Dependabot alerts 33 => 2. `@huggingface/transformers` ^4.3.2 (onnxruntime-node 1.30, no tar; embeddings match within 2e-7, no re-index), scoped overrides for unzipper, basic-ftp, glob/minimatch and zod (+ `patches/chromium-bidi+14.0.0.patch`), `ONNXRUNTIME_NODE_INSTALL=skip` in CI and Docker.
+- Left: extract-zip (2 alerts), no patched release; dropping it needs puppeteer 25+ under whatsapp-web.js, so a real WhatsApp QR pairing test (owner).
+- Follow-up: on onnxruntime 1.30, `process.exit()` after loading the model no longer aborts on macOS, so the workaround in `src/daemon-exit.ts` and `src/cli-exit.ts` may be removable.
 
 Wave 3 follow-ups:
 
