@@ -1,6 +1,6 @@
 # Lanes status
 
-The control session keeps this page current (see `parallel-lanes.md` section 5). Updated 2026-12-15 (UTC+8). Waves 1 and 2 are done; wave 3 below is running.
+The control session keeps this page current (see `parallel-lanes.md` section 5). Updated 2026-12-16 (UTC+8). Waves 1 and 2 are done; wave 3 has one lane left (O).
 
 ## The 7 queued items and their lanes
 
@@ -30,11 +30,11 @@ Outside the 7:
 
 | Item | Lane | State | Waits for |
 |---|---|---|---|
-| plugin-system (approved spec, 19 tasks) | K | PR #29 finished, validation GO, not merged. A second implementation exists on `claude/plugin-system-alt` from another session | owner choice between the two |
+| plugin-system (approved spec, 19 tasks) | K | done: PR #29 (owner picked it over `claude/plugin-system-alt`) | none |
 | slack thread replies posted after the parent was read (slack-all-workspaces req 5.2) | L | done: PR #26 | none |
 | quarantine a chat that fails on every sync (message-events follow-up, PR #23) | M | done: PR #28 | none |
 | action runner: commands left running when the daemon crashes | N | done: PR #27 | none |
-| daemon SIGABRT (`mutex lock failed`) when it stops | O | proposed, not started | owner starts the lane card |
+| daemon SIGABRT (`mutex lock failed`) when it stops | O | PR #30 open (cause: onnxruntime torn down by `process.exit()`); review, then master merge | none |
 
 ## What the owner needs to do
 

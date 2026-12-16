@@ -7,7 +7,11 @@ import { runAdapterCycle } from './watch-events'
 import { runSinglePass, startDaemonServices, stopDaemonServices, type StartedService } from './daemon-services'
 import { rebuildEmbeddings } from './index-embeddings'
 import { endWhenIdle, releaseNativeResources } from './daemon-exit'
-import type { AdapterFactory, Platform, PlatformAdapter } from './platforms/types'
+import type { AdapterFactory, BuiltinPlatform, PlatformAdapter } from './platforms/types'
+import { getIntervalMs } from './watch-interval'
+import { pluginDaemonAdapters } from './plugins/daemon-adapters'
+import { logLoadReport } from './plugins/loader'
+import { getPlatformRegistry } from './plugins/platform-registry'
 import { loadRegistry } from './account-registry'
 import { DeploymentConfigError, logStartupWarnings } from './deployment'
 import { describeSkip, gatePlatform } from './platform-capabilities'
@@ -24,12 +28,12 @@ import { createZaloAdapter } from './platforms/zalo/sync'
 
 // ---- Constants ----
 
-export const DEFAULT_INTERVAL_MS = 300_000 // 5 minutes
+export { DEFAULT_INTERVAL_MS, getIntervalMs } from './watch-interval'
 
 /**
  * Longest wait for in-flight sync cycles on SIGINT/SIGTERM, before the daemon services
- * get their one 25 s shutdown deadline: 15 + 25 = 40 s, below the 45 s container
- * stop_grace_period (decision D17).
+ * get their one 25 s shutdown deadline, then at most 2 s to end (src/daemon-exit.ts):
+ * 15 + 25 + 2 = 42 s, below the 45 s container stop_grace_period (decision D17).
  */
 export const CYCLE_DRAIN_TIMEOUT_MS = 15_000
 
@@ -54,23 +58,6 @@ const db: Database.Database = openArchive()
 // ---- Helpers ----
 
 export { isConfigured } from './platform-capabilities'
-
-/**
- * Returns the polling interval in ms for the given platform: a valid
- * WATCH_INTERVAL_<PLATFORM>_MS wins, then the adapter's own default, then 5 minutes.
- */
-export function getIntervalMs(platform: Platform, adapterDefault?: number): number {
-  const envKey = `WATCH_INTERVAL_${platform.toUpperCase()}_MS`
-  const raw = process.env[envKey]
-  if (raw !== undefined) {
-    const parsed = parseInt(raw, 10)
-    if (Number.isFinite(parsed) && parsed > 0) return parsed
-  }
-  if (adapterDefault !== undefined && Number.isFinite(adapterDefault) && adapterDefault > 0) {
-    return Math.floor(adapterDefault)
-  }
-  return DEFAULT_INTERVAL_MS
-}
 
 /** Executes one poll cycle for the given adapter; catches and logs all errors. */
 export async function pollCycle(
@@ -148,7 +135,7 @@ process.on('SIGTERM', () => { void shutdown() })
 
 // ---- Startup ----
 
-const ADAPTER_FACTORIES: Record<Platform, AdapterFactory> = {
+const ADAPTER_FACTORIES: Record<BuiltinPlatform, AdapterFactory> = {
   telegram: createTelegramAdapter,
   discord: createDiscordAdapter,
   slack: (account, credentials) => createSlackAdapter(account, credentials, { deps: { reload: () => reloadSlackFields(account) } }),
@@ -199,6 +186,17 @@ async function main(): Promise<void> {
       adapters.push(adapter)
     }
   }
+
+  // Plugin platforms after the built-ins; a broken plugin is logged and skipped.
+  const platforms = getPlatformRegistry()
+  logLoadReport(platforms.report, (line) => console.warn(line))
+  adapters.push(...pluginDaemonAdapters({
+    platforms,
+    accounts: registry,
+    env: process.env,
+    log: (line) => console.log(line),
+    error: (line) => console.error(line),
+  }))
 
   const onceMode = process.argv.includes('--once')
   servicesMode = onceMode ? 'once' : 'watch'

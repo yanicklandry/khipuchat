@@ -1,6 +1,6 @@
 // Field readers for the rules parser: each reads one value, records a problem on error,
 // and never throws. Pure.
-import type { Platform } from '../platforms/types'
+import type { BuiltinPlatform } from '../platforms/types'
 import type { ChatType } from '../db'
 import type { ChatSelector, RuleConditions } from './types'
 
@@ -10,7 +10,7 @@ export type Obj = Readonly<Record<string, unknown>>
 
 export const PLATFORM_NAMES = [
   'telegram', 'imessage', 'discord', 'slack', 'whatsapp', 'email', 'signal', 'facebook', 'zalo',
-] as const satisfies readonly Platform[]
+] as const satisfies readonly BuiltinPlatform[]
 export const CHAT_TYPES = ['user', 'group', 'channel', 'private'] as const satisfies readonly ChatType[]
 export const REGEX_MAX = 500
 

@@ -85,6 +85,8 @@ export interface CredentialsInput {
   readonly configReadError: string | null
   /** The process environment plus the project .env. */
   readonly env: NodeJS.ProcessEnv
+  /** Loaded plugin platform names: known config keys besides the built-ins. */
+  readonly pluginPlatforms?: readonly string[]
 }
 
 /** Never prints a value: only platforms, accounts, fields and variable names. */
@@ -103,22 +105,23 @@ export function checkCredentials(input: CredentialsInput): Finding[] {
       return [{ status: 'error', check: 'credentials', message: 'khipu.config.json must hold an object of platforms' }]
     }
     // An empty file falls back to the legacy .env setup, as loadRegistry does.
-    if (Object.keys(raw).length > 0) return checkConfigReferences(raw as Record<string, unknown>, input.env)
+    if (Object.keys(raw).length > 0) return checkConfigReferences(raw as Record<string, unknown>, input.env, input.pluginPlatforms ?? [])
   }
   return checkLegacyVariables(input.env)
 }
 
-function checkConfigReferences(raw: Record<string, unknown>, env: NodeJS.ProcessEnv): Finding[] {
+function checkConfigReferences(raw: Record<string, unknown>, env: NodeJS.ProcessEnv, pluginPlatforms: readonly string[]): Finding[] {
   const findings: Finding[] = []
   let accounts = 0
   for (const [platform, entries] of Object.entries(raw)) {
-    if (!Object.prototype.hasOwnProperty.call(PLATFORM_REQUIREMENTS, platform)) {
+    const known = Object.prototype.hasOwnProperty.call(PLATFORM_REQUIREMENTS, platform) || pluginPlatforms.includes(platform)
+    if (!known) {
       findings.push({
         status: 'warn',
         check: 'credentials',
         subject: platform,
         message: `"${platform}" in khipu.config.json is not a known platform, so its accounts never sync`,
-        fix: `use one of: ${Object.keys(PLATFORM_REQUIREMENTS).join(', ')}`,
+        fix: `use one of: ${[...Object.keys(PLATFORM_REQUIREMENTS), ...pluginPlatforms].join(', ')}`,
       })
       continue
     }

@@ -138,3 +138,10 @@ export function openArchiveReadOnly(dbPath: string, dbKey: string | undefined): 
     throw new ArchiveReadError(openFailure(err))
   }
 }
+
+/** Every platform name present in the archive's chats (built-in or plugin, loaded or not). */
+export function listArchivePlatforms(db: Database.Database): string[] {
+  return (db.prepare('SELECT DISTINCT platform FROM chats ORDER BY platform').all() as { platform: string }[]).map(
+    (row) => row.platform,
+  )
+}

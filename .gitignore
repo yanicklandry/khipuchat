@@ -7,6 +7,8 @@ dist/
 /khipu.triage.json
 /khipu.actions.json
 /khipu.notify.json
+# Local plugin folders (plugin-system); paths are per machine
+/khipu.plugins.json
 khipuchat.db
 *.db-shm
 *.db-wal

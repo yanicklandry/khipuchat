@@ -330,11 +330,12 @@ describe('resolveDataFile', () => {
 })
 
 describe('KNOWN_DATA_FILES', () => {
-  it('lists the three data files with their setting and owner, and not the account registry', () => {
+  it('lists the four data files with their setting and owner, and not the account registry', () => {
     expect(KNOWN_DATA_FILES).toEqual([
       { name: 'khipu.triage.json', envVar: 'KHIPU_TRIAGE_CONFIG', owner: 'triage-agent' },
       { name: 'khipu.notify.json', envVar: 'KHIPU_NOTIFY_CONFIG', owner: 'notifier' },
       { name: 'khipu.actions.json', envVar: 'KHIPU_ACTIONS_CONFIG', owner: 'action-runner' },
+      { name: 'khipu.plugins.json', envVar: 'KHIPU_PLUGINS_CONFIG', owner: 'plugin-system' },
     ])
   })
 })

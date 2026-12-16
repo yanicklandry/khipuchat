@@ -26,14 +26,18 @@ export interface ArchiveAccount {
  * variable (reported by the credentials check) does not hide its account; without
  * a config, the legacy accounts that loadRegistry derives from the environment.
  */
-export function listConfiguredAccounts(configPath: string, env: NodeJS.ProcessEnv): ArchiveAccount[] {
+export function listConfiguredAccounts(
+  configPath: string,
+  env: NodeJS.ProcessEnv,
+  platforms: readonly Platform[] = PLATFORMS,
+): ArchiveAccount[] {
   const raw = readConfigObject(configPath)
   const accounts: ArchiveAccount[] = []
   // Invalid: the credentials check reports it. loadRegistry would parse it again and
   // throw an error quoting the file, which may hold a secret.
   if (raw === 'invalid') return accounts
   if (raw !== null && Object.keys(raw).length > 0) {
-    for (const platform of PLATFORMS) {
+    for (const platform of platforms) {
       const entries = raw[platform]
       if (!Array.isArray(entries)) continue
       for (const entry of entries) {
@@ -44,7 +48,7 @@ export function listConfiguredAccounts(configPath: string, env: NodeJS.ProcessEn
     return accounts
   }
   const registry = loadRegistry(configPath, env)
-  for (const platform of PLATFORMS) {
+  for (const platform of platforms) {
     for (const account of registry.listAccounts(platform)) accounts.push({ platform, account })
   }
   return accounts

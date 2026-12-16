@@ -9,6 +9,8 @@ import { resolveArchiveKey } from './archive-key'
 import { loadRegistry } from './account-registry'
 import type { AccountRegistry, RegistryError } from './account-registry'
 import { PLATFORMS } from './sync-all'
+import { createPlatformRegistryForEnv, type PlatformRegistry } from './plugins/platform-registry'
+import { logLoadReport } from './plugins/loader'
 
 function formatTimestamp(ts: number): string {
   return new Date(ts * 1000).toLocaleString()
@@ -63,9 +65,10 @@ export function renderSyncStatus(
   getFreshness: (platform: Platform, account: string) => Freshness,
   getHealth?: (platform: Platform, account: string) => HealthLabel | null,
   getQuarantined?: (platform: Platform, account: string) => number,
+  platforms: readonly Platform[] = PLATFORMS,
 ): string[] {
   const lines: string[] = []
-  for (const platform of PLATFORMS) {
+  for (const platform of platforms) {
     const accounts = registry.listAccounts(platform)
     if (accounts.length === 0) continue
 
@@ -120,8 +123,32 @@ function loadEnvFile(envPath: string, env: NodeJS.ProcessEnv): void {
   }
 }
 
+/**
+ * The accounts to list: those of khipu.config.json, and for a plugin platform without
+ * any, the `default` account its sync uses when the plugin reports itself configured.
+ */
+export function withPluginDefaultAccounts(registry: AccountRegistry, platforms: PlatformRegistry, env: NodeJS.ProcessEnv): AccountRegistry {
+  return {
+    listAccounts: (platform) => {
+      const accounts = registry.listAccounts(platform)
+      if (accounts.length > 0 || !platforms.isPluginPlatform(platform)) return accounts
+      try {
+        return platforms.pluginFor(platform).isConfigured(env) === true ? ['default'] : []
+      } catch {
+        return []
+      }
+    },
+    credentialsFor: (platform, account) => registry.credentialsFor(platform, account),
+  }
+}
+
 /** Renders every line from the archive before returning, so a failure leaves no partial listing. */
-function readSyncStatus(registry: AccountRegistry, dbPath: string, dbKey: string | undefined): string[] {
+function readSyncStatus(
+  registry: AccountRegistry,
+  platforms: readonly Platform[],
+  dbPath: string,
+  dbKey: string | undefined,
+): string[] {
   const reader = openArchiveReadOnly(dbPath, dbKey)
   try {
     const health = reader.accountHealth
@@ -133,6 +160,7 @@ function readSyncStatus(registry: AccountRegistry, dbPath: string, dbKey: string
       failures === undefined
         ? undefined
         : (platform, account) => failures.call(reader, platform, account).filter((r) => r.quarantinedAt !== null).length,
+      platforms,
     )
   } finally {
     reader.close()
@@ -169,9 +197,15 @@ export function runSyncStatus({ cwd, dbPath, env, out, err }: SyncStatusOptions)
     return fail((error as Error).message)
   }
 
+  // Built-in platforms first, then loaded plugin platforms in list order.
+  // An unknown deployment profile loads no plugin.
+  const platforms = createPlatformRegistryForEnv(env, cwd)
+  logLoadReport(platforms.report, (line) => err(`${line}\n`))
+  const accounts = withPluginDefaultAccounts(registry, platforms, env)
+
   let lines: string[]
   try {
-    lines = readSyncStatus(registry, dbPath, dbKey)
+    lines = readSyncStatus(accounts, platforms.allPlatforms(), dbPath, dbKey)
   } catch (error) {
     if (!(error instanceof ArchiveReadError)) throw error
     return fail(`cannot read the archive at ${dbPath}: ${error.message}`)

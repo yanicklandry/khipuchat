@@ -52,6 +52,7 @@ describe('runList', () => {
       handleListChats: vi.fn().mockReturnValue([]),
       handleListArchiveMessages: vi.fn().mockReturnValue({ messages: [], has_more: false }),
       listArchiveAccounts: vi.fn().mockReturnValue([]),
+      knownPlatforms: vi.fn().mockReturnValue([]),
     }
     vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
       logLines.push(args.join(' '))
