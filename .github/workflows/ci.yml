@@ -21,6 +21,21 @@ jobs:
           ONNXRUNTIME_NODE_INSTALL: skip
       - run: npm test
 
+  fbbridge:
+    # The Go sidecar of the direct Facebook backend: vet and unit tests only, no network to Facebook.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/fbbridge
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: tools/fbbridge/go.mod
+          cache-dependency-path: tools/fbbridge/go.sum
+      - run: go vet ./...
+      - run: go test ./...
+
   docker-image:
     runs-on: ubuntu-latest
     steps:

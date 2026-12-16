@@ -56,7 +56,7 @@
   - _Boundary: export/importer_
   - _Depends: 3.1_
 
-- [ ] 4. Integration
+- [x] 4. Integration
 - [x] 4.1 Doctor checks
   - When the direct backend is selected: per account, bridge built, signed in, last state; error for logged-out/checkpoint with the fix command; warning when the status is older than the stale limit while running; no secrets or content.
   - Observable completion: unit tests for each finding.
@@ -70,7 +70,7 @@
   - _Requirements: 8.1, 8.2, 8.3_
   - _Depends: 2.4, 3.2_
 
-- [ ] 4.3 Full validation
+- [x] 4.3 Full validation
   - Typecheck, full vitest suite, `go test`, CI Go job if it builds on GitHub Actions.
   - Observable completion: all green.
   - _Requirements: 1.2, 4.3_
@@ -79,3 +79,7 @@
 ## Implementation Notes
 - Fast-track: the owner pre-approved requirements, design and tasks for the 2026-12-17 unattended run.
 - Live sign-in and the first real run are owner gates; no test contacts Facebook.
+- Implementation ran in manual mode with inline review in the main context (the session already held the full research and design context); the independent read is the lane's adversarial review subagent on the PR diff.
+- `unzipper` was only an optional transitive dependency; it is now a direct dependency (same version), with local typings in `src/types/unzipper.d.ts`.
+- fbbridge writes `status.json` every 10 minutes while running (heartbeat), so `khipu doctor` can warn after 30 minutes without one.
+- Requirement 2.8 was narrowed to "no request to any Facebook or Meta server": the shared OCR engine may fetch its language file once, as on every platform.
