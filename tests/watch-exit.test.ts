@@ -4,6 +4,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { pathToFileURL } from 'url'
+import * as zlib from 'zlib'
 
 // How the sync daemon ends on SIGTERM. Once an onnxruntime session exists, process.exit()
 // aborts the process ("libc++abi: ... mutex lock failed: Invalid argument", SIGABRT); the
@@ -15,7 +16,44 @@ const ROOT = path.join(__dirname, '..')
 const TSX_LOADER = pathToFileURL(path.join(ROOT, 'node_modules', 'tsx', 'dist', 'loader.mjs')).href
 const MODEL = path.join('Xenova', 'all-MiniLM-L6-v2')
 const REAL_MODEL_CACHE = path.join(os.homedir(), '.cache', 'khipuchat', 'models')
-const HAS_MODEL = fs.existsSync(path.join(REAL_MODEL_CACHE, MODEL, 'onnx'))
+const HAS_MODEL = fs.existsSync(path.join(REAL_MODEL_CACHE, MODEL, 'onnx', 'model.onnx'))
+// Tesseract's English data, as `khipu` keeps it in the project folder; a worktree looks in its main checkout too.
+const OCR_DATA = [ROOT, path.resolve(ROOT, '..', '..', '..')]
+  .map((dir) => path.join(dir, 'eng.traineddata'))
+  .find((file) => fs.existsSync(file))
+/** A blank 64x64 grayscale PNG, base64: enough for Tesseract to run a recognition. */
+function blankPng(size = 64): string {
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+    return c >>> 0
+  })
+  const crc = (buf: Buffer) => {
+    let c = 0xffffffff
+    for (const byte of buf) c = crcTable[(c ^ byte) & 0xff] ^ (c >>> 8)
+    return (c ^ 0xffffffff) >>> 0
+  }
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type, 'ascii'), data])
+    const out = Buffer.alloc(body.length + 8)
+    out.writeUInt32BE(data.length, 0)
+    body.copy(out, 4)
+    out.writeUInt32BE(crc(body), body.length + 4)
+    return out
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(size, 0)
+  header.writeUInt32BE(size, 4)
+  header[8] = 8 // bit depth; colour type 0 (grayscale) and the rest stay 0
+  const rows = Buffer.alloc(size * (size + 1), 0xff)
+  for (let y = 0; y < size; y++) rows[y * (size + 1)] = 0 // filter byte
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    chunk('IDAT', zlib.deflateSync(rows)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]).toString('base64')
+}
 const START_TIMEOUT_MS = 30_000
 const STOP_TIMEOUT_MS = 10_000
 const TEST_TIMEOUT_MS = START_TIMEOUT_MS + STOP_TIMEOUT_MS + 10_000
@@ -78,7 +116,15 @@ interface Daemon {
   readonly exit: Promise<{ code: number | null; signal: NodeJS.Signals | null }>
 }
 
-function startDaemon(args: readonly string[] = []): Daemon {
+/** Copies the Tesseract data into a temporary OCR cache, so the OCR worker starts offline. */
+function shareOcrData(): string {
+  const cache = path.join(tmp, 'ocr-cache')
+  fs.mkdirSync(cache)
+  fs.copyFileSync(OCR_DATA as string, path.join(cache, 'eng.traineddata'))
+  return cache
+}
+
+function startDaemon(args: readonly string[] = [], env: NodeJS.ProcessEnv = {}): Daemon {
   const probe = pathToFileURL(path.join(tmp, 'exit-probe.mjs')).href
   const child = spawn(process.execPath, ['--import', TSX_LOADER, '--import', probe, path.join(project, 'src', 'watch.ts'), ...args], {
     cwd: runDir,
@@ -90,6 +136,7 @@ function startDaemon(args: readonly string[] = []): Daemon {
       TELEGRAM_API_ID: '1',
       TELEGRAM_API_HASH: 'stub',
       TELEGRAM_PHONE_NUMBER: '+10000000000',
+      ...env,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
@@ -164,4 +211,32 @@ describe('sync daemon exit on SIGTERM', () => {
     expect(await stop(run)).toEqual({ code: 0, signal: null })
     expect(run.stderr()).not.toContain('mutex lock failed')
   }, TEST_TIMEOUT_MS)
+
+  it.skipIf(OCR_DATA === undefined)('stops the OCR worker thread, which would otherwise hold the process', async () => {
+    const cache = shareOcrData()
+    // Starts the OCR worker (a worker thread) as an image sync does, on a blank PNG.
+    stubTelegram(`const { extractText } = await import('../../ocr'); await extractText(Buffer.from('${blankPng()}', 'base64'))`)
+    const run = startDaemon([], { KHIPU_OCR_CACHE_DIR: cache })
+    await waitForOutput(run, CYCLE_DONE)
+
+    expect(await stop(run)).toEqual({ code: 0, signal: null })
+    expect(run.stderr()).not.toContain(EXIT_MARKER)
+    expect(run.stderr()).not.toContain('forcing exit')
+  }, TEST_TIMEOUT_MS)
+
+  it.skipIf(!HAS_MODEL)('refuses a new embedding run once shutdown began, so a late cycle cannot load the model again', async () => {
+    shareModelCache()
+    // The cycle outlives the 15 s drain, then embeds: embed() must refuse, not load a session.
+    stubTelegram(`console.log('${CYCLE_DONE}'); await new Promise((r) => setTimeout(r, 15_500))
+    const { embed } = await import('../../embeddings')
+    try { await embed(['late']); console.log('TEST: late embed ran') } catch (err) { console.log('TEST: late embed refused: ' + (err as Error).name) }`)
+    const run = startDaemon()
+    await waitForOutput(run, CYCLE_DONE)
+
+    run.child.kill('SIGTERM')
+    const result = await Promise.race([run.exit, delay(30_000).then(() => 'still running' as const)])
+    expect(result).toEqual({ code: 0, signal: null })
+    expect(run.stdout()).toContain('TEST: late embed refused: EmbeddingsClosedError')
+    expect(run.stderr()).not.toContain('mutex lock failed')
+  }, 60_000)
 })

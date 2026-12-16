@@ -1,6 +1,6 @@
 import { initDb, getDb } from './db'
 import { resolveDbPathOrExit } from './db-path'
-import { embed, embedOne } from './embeddings'
+import { embed, embedOne, EmbeddingsClosedError } from './embeddings'
 import {
   getChatSnippets,
   upsertMessageVector,
@@ -86,6 +86,7 @@ export async function embedNewMessages(chatIds: number[]): Promise<void> {
       const [vec] = await embed([buildEmbedInput(row)])
       upsertMessageVector(row.id, vec)
     } catch (err) {
+      if (err instanceof EmbeddingsClosedError) throw err
       console.error(`[embed] message ${row.id} failed:`, err)
     }
   }
@@ -121,6 +122,7 @@ export async function embedNewChats(chatIds: number[]): Promise<void> {
       const vec = await embedChat(chat)
       if (vec) upsertChatVector(chat.id, vec)
     } catch (err) {
+      if (err instanceof EmbeddingsClosedError) throw err
       console.error(`[embed] chat ${chat.id} failed:`, err)
     }
   }
@@ -237,6 +239,7 @@ export async function rebuildEmbeddings(platform?: Platform, force?: boolean): P
         const [vec] = await embed([buildEmbedInput(row)])
         upsertMessageVector(row.id, vec)
       } catch (err) {
+        if (err instanceof EmbeddingsClosedError) throw err
         process.stderr.write(`\n[embed] message ${row.id} failed: ${err}\n`)
       }
       msgTotal++
@@ -278,6 +281,7 @@ export async function rebuildEmbeddings(platform?: Platform, force?: boolean): P
       const vec = await embedOne(input)
       upsertChatVector(chat.id, vec)
     } catch (err) {
+      if (err instanceof EmbeddingsClosedError) throw err
       process.stderr.write(`\n[embed] chat ${chat.id} failed: ${err}\n`)
     }
     chatTotal++

@@ -1,39 +1,56 @@
 // How the sync daemon ends. Once an onnxruntime inference session exists (semantic search
 // embeddings), process.exit() kills the process with SIGABRT and
 // "libc++abi: ... mutex lock failed: Invalid argument" on macOS: onnxruntime's native state is
-// torn down by exit() before Node has released it. Releasing the session first does not help;
-// letting the event loop end by itself does. So the daemon releases what it holds, sets the
-// exit code and lets Node finish, with a short forced exit only if something keeps it alive.
+// torn down by exit() before Node has released it. Disposing the session first does not help;
+// letting the event loop end by itself does. So the daemon releases what would keep the loop
+// alive, sets the exit code and lets Node finish, with a short forced exit only if something
+// still holds it (a sync cycle stuck past the drain, for example: that exit can still abort).
 import type Database from 'better-sqlite3-multiple-ciphers'
-import { releaseEmbeddings } from './embeddings'
+import { closeEmbeddings } from './embeddings'
+import { terminateOcr } from './ocr'
 
 /** How long the event loop may stay busy after shutdown before the exit is forced. */
-export const NATURAL_EXIT_GRACE_MS = 2_000
+export const NATURAL_EXIT_GRACE_MS = 1_000
 
-/** Longest wait for the embedding session to be released. */
-export const RELEASE_TIMEOUT_MS = 2_000
+/** Longest wait for the OCR worker thread to stop. */
+export const OCR_STOP_TIMEOUT_MS = 1_000
 
 const errorMessage = (err: unknown): string => err instanceof Error ? err.message : String(err)
 
 /** Resolves after `ms` or when `work` settles, whichever comes first. Never rejects. */
-async function within(work: Promise<unknown>, ms: number): Promise<void> {
+async function within(work: () => Promise<unknown>, ms: number, what: string): Promise<void> {
   let timer: NodeJS.Timeout | undefined
   const expired = new Promise<void>((resolve) => { timer = setTimeout(resolve, ms) })
   try {
-    await Promise.race([work.then(() => undefined, (err: unknown) => {
-      console.error(`[sync] embedding release error: ${errorMessage(err)}`)
-    }), expired])
+    await Promise.race([
+      Promise.resolve().then(work).then(() => undefined, (err: unknown) => {
+        console.error(`[sync] ${what} error: ${errorMessage(err)}`)
+      }),
+      expired,
+    ])
   } finally {
     clearTimeout(timer)
   }
 }
 
-/** Releases the embedding session, then closes the archive. Never rejects. */
-export async function releaseNativeResources(
-  database: Database.Database,
-  deps: { release?: () => Promise<void>; timeoutMs?: number } = {},
-): Promise<void> {
-  await within(Promise.resolve().then(deps.release ?? releaseEmbeddings), deps.timeoutMs ?? RELEASE_TIMEOUT_MS)
+export interface ReleaseDeps {
+  readonly closeEmbeddings?: () => void
+  readonly stopOcr?: () => Promise<void>
+  readonly ocrTimeoutMs?: number
+}
+
+/**
+ * Refuses new embedding runs (a late cycle must not load a new ONNX session), stops the OCR
+ * worker thread (a live Worker keeps the event loop alive), then closes the archive.
+ * Never rejects.
+ */
+export async function releaseNativeResources(database: Database.Database, deps: ReleaseDeps = {}): Promise<void> {
+  try {
+    (deps.closeEmbeddings ?? closeEmbeddings)()
+  } catch (err) {
+    console.error(`[sync] embeddings close error: ${errorMessage(err)}`)
+  }
+  await within(deps.stopOcr ?? terminateOcr, deps.ocrTimeoutMs ?? OCR_STOP_TIMEOUT_MS, 'OCR worker stop')
   try {
     if (database.open) database.close()
   } catch (err) {
@@ -41,19 +58,22 @@ export async function releaseNativeResources(
   }
 }
 
-/** One line such as "TCPWrap x2, Timeout": what still holds the event loop. */
+/**
+ * One line such as "TCPWrap x2, Timeout": what still holds the event loop. Worker threads
+ * are not listed by Node, hence "nothing reported" can still mean a live Worker.
+ */
 export function describeActiveResources(resources: readonly string[] = process.getActiveResourcesInfo()): string {
   const counts = new Map<string, number>()
   for (const name of resources) counts.set(name, (counts.get(name) ?? 0) + 1)
-  if (counts.size === 0) return 'nothing reported'
+  if (counts.size === 0) return 'nothing reported, maybe a worker thread'
   return [...counts].map(([name, n]) => (n > 1 ? `${name} x${n}` : name)).join(', ')
 }
 
 /**
  * Ends the process with `code` once the event loop is empty, without process.exit().
  * If something still holds the loop after `graceMs`, logs what it is and forces the exit
- * (which may then abort as described above; the exit code the supervisor sees is unchanged
- * otherwise). The fallback timer is unref'd, so it never keeps the process alive itself.
+ * (which may then abort as described above). The fallback timer is unref'd, so it never
+ * keeps the process alive itself.
  */
 export function endWhenIdle(
   code: number,

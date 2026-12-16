@@ -8,30 +8,37 @@ afterEach(() => {
 })
 
 describe('releaseNativeResources', () => {
-  it('releases the embedding session, then closes the archive', async () => {
+  it('closes embeddings, stops the OCR worker, then closes the archive', async () => {
     const db = new Database(':memory:')
     const order: string[] = []
-    await releaseNativeResources(db, { release: async () => { order.push(db.open ? 'release (db open)' : 'release (db closed)') } })
-    expect(order).toEqual(['release (db open)'])
+    await releaseNativeResources(db, {
+      closeEmbeddings: () => { order.push(`embeddings (db ${db.open ? 'open' : 'closed'})`) },
+      stopOcr: async () => { order.push(`ocr (db ${db.open ? 'open' : 'closed'})`) },
+    })
+    expect(order).toEqual(['embeddings (db open)', 'ocr (db open)'])
     expect(db.open).toBe(false)
   })
 
-  it('closes the archive even when the release fails or hangs', async () => {
+  it('closes the archive even when a step fails or the OCR stop hangs', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const failing = new Database(':memory:')
-    await releaseNativeResources(failing, { release: async () => { throw new Error('boom') } })
+    await releaseNativeResources(failing, {
+      closeEmbeddings: () => { throw new Error('embed boom') },
+      stopOcr: async () => { throw new Error('ocr boom') },
+    })
     expect(failing.open).toBe(false)
-    expect(errors).toHaveBeenCalledWith('[sync] embedding release error: boom')
+    expect(errors).toHaveBeenCalledWith('[sync] embeddings close error: embed boom')
+    expect(errors).toHaveBeenCalledWith('[sync] OCR worker stop error: ocr boom')
 
     const hanging = new Database(':memory:')
-    await releaseNativeResources(hanging, { release: () => new Promise<void>(() => undefined), timeoutMs: 20 })
+    await releaseNativeResources(hanging, { closeEmbeddings: () => undefined, stopOcr: () => new Promise<void>(() => undefined), ocrTimeoutMs: 20 })
     expect(hanging.open).toBe(false)
   })
 
   it('accepts an archive that is already closed', async () => {
     const db = new Database(':memory:')
     db.close()
-    await expect(releaseNativeResources(db, { release: async () => undefined })).resolves.toBeUndefined()
+    await expect(releaseNativeResources(db, { closeEmbeddings: () => undefined, stopOcr: async () => undefined })).resolves.toBeUndefined()
   })
 })
 
@@ -58,6 +65,6 @@ describe('endWhenIdle', () => {
 describe('describeActiveResources', () => {
   it('counts each kind of resource', () => {
     expect(describeActiveResources(['TCPWrap', 'Timeout', 'TCPWrap'])).toBe('TCPWrap x2, Timeout')
-    expect(describeActiveResources([])).toBe('nothing reported')
+    expect(describeActiveResources([])).toBe('nothing reported, maybe a worker thread')
   })
 })
