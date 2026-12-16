@@ -1,9 +1,10 @@
 import { describe, it, expect, afterEach } from 'vitest'
-import { pluginFindings } from '../src/doctor/plugin-checks'
+import { pluginFindings, withPluginDefaultAccounts } from '../src/doctor/plugin-checks'
 import { checkCredentials } from '../src/doctor/environment-checks'
-import { checkFreshness, listConfiguredAccounts } from '../src/doctor/archive-checks'
+import { checkFreshness, listConfiguredAccounts, type ArchiveAccount } from '../src/doctor/archive-checks'
+import type { Platform } from '../src/platforms/types'
 import { runDoctor, type ArchiveChecks, type DoctorDeps } from '../src/doctor'
-import { createPlatformRegistry, createPlatformRegistryForEnv } from '../src/plugins/platform-registry'
+import { createPlatformRegistry, createPlatformRegistryForEnv, registryFromReport } from '../src/plugins/platform-registry'
 import type { LoadReport } from '../src/plugins/loader'
 import type { HostCapabilities } from '../src/deployment'
 import { createPluginRunDir, fixturePath, type PluginRunDir } from './helpers/plugin-run-dir'
@@ -104,6 +105,7 @@ describe('runDoctor with plugins', () => {
     const archive: ArchiveChecks = {
       listConfiguredAccounts,
       checkFreshness,
+      checkQuarantine: () => [],
       openArchive: () => ({ kind: 'open', reader: { recordedSyncAt: () => null, newestMessageAt: () => null, close: () => {} } }) as never,
     }
     return {
@@ -159,4 +161,33 @@ describe('runDoctor with plugins', () => {
     expect(text).toMatch(/credentials/)
   })
 
+})
+
+describe('withPluginDefaultAccounts', () => {
+  const plugin = (platform: string, isConfigured: () => boolean) => ({
+    folder: `/p/${platform}`,
+    platform: platform as never,
+    plugin: { apiVersion: 1, platform, requirement: 'network' as const, isConfigured, createAdapter: () => ({ runBackfill: async () => {} }) },
+  })
+  const registry = registryFromReport({
+    listPath: '/x',
+    listPresent: true,
+    ignoredByProfile: false,
+    loaded: [
+      plugin('yes-test', () => true),
+      plugin('no-test', () => false),
+      plugin('throws-test', () => { throw new Error('boom') }),
+      plugin('listed-test', () => true),
+    ],
+    skipped: [],
+  })
+
+  it('adds `default` only for a configured plugin with no listed account', () => {
+    const listed: ArchiveAccount[] = [{ platform: 'telegram', account: 't' }, { platform: 'listed-test' as Platform, account: 'work' }]
+    expect(withPluginDefaultAccounts(listed, registry, {})).toEqual([
+      { platform: 'telegram', account: 't' },
+      { platform: 'listed-test', account: 'work' },
+      { platform: 'yes-test', account: 'default' },
+    ])
+  })
 })

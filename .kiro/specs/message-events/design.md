@@ -850,3 +850,6 @@ CREATE TABLE IF NOT EXISTS consumer_cursors (
 ## Security Considerations
 - Event rows hold only ids, routing fields, and timestamps, never message text; message content stays in `messages` and is encrypted at rest whenever `DB_KEY` is set (same SQLCipher file).
 - No new ingress, no network I/O, no outbound flow. Any outbound use of message content is a consumer's responsibility under the Phase 5 opt-in rules.
+
+## Revision 2026-12-15: failing-chat quarantine
+PR #23 (option (a)) made a failed chat reject the run so the sync time does not advance. A chat that fails on every run froze its account's sync time. The `failing-chat-quarantine` spec (`.kiro/specs/failing-chat-quarantine/`) adds a per-chat failure record (`chat_sync_failures`, 8th schema registry entry, D15 order kept): after 5 consecutive failed runs spanning 24 h a chat is quarantined and skipped, so the run resolves and the sync time (decision D1) advances; the chat keeps its own position and is read from it when it recovers. Its design.md states the no-gap rule. Req 7.6/7.7 are unchanged: the sync time is still written only when the adapter call resolves.

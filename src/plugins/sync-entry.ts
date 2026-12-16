@@ -24,11 +24,14 @@ export type PluginSyncCheck =
   | { readonly kind: 'exit'; readonly code: number }
 
 /** Resolves and gates the platform; prints why when it does not run. */
+const RETRY_QUARANTINED = '--retry-quarantined'
+
 export function checkPluginPlatform(
   name: string | undefined,
   registry: PlatformRegistry,
   env: NodeJS.ProcessEnv,
   io: PluginSyncIo,
+  argv: readonly string[] = [],
 ): PluginSyncCheck {
   if (name === undefined || name.startsWith('-')) {
     io.err('usage: sync-entry.ts <platform> [--account <name>] [--force] [--backfill]')
@@ -42,6 +45,12 @@ export function checkPluginPlatform(
   if (!registry.isPluginPlatform(name)) {
     io.err(`khipu sync ${shown}: not a loaded plugin platform`)
     for (const skipped of registry.report.skipped) io.err(`  skipped plugin: ${describeSkip(skipped)}`)
+    return { kind: 'exit', code: 1 }
+  }
+  // Contract v1 reports failures per account, not per chat, so a plugin chat is never
+  // quarantined and there is nothing to retry. (--forget-quarantined still works.)
+  if (argv.includes(RETRY_QUARANTINED)) {
+    io.err(`khipu sync ${shown}: ${RETRY_QUARANTINED} does not apply to plugin platforms (a plugin's chats are never quarantined)`)
     return { kind: 'exit', code: 1 }
   }
   let decision
@@ -64,7 +73,7 @@ async function main(argv: readonly string[]): Promise<number> {
   // The run directory's .env counts, as for built-ins: the profile and the plugin's settings.
   const env = withRunDirEnv(process.env, process.cwd())
   const registry = initPlatformRegistry(env)
-  const check = checkPluginPlatform(argv[0], registry, env, io)
+  const check = checkPluginPlatform(argv[0], registry, env, io, argv)
   if (check.kind === 'exit') return check.code
   const db = initDb(resolveDbPathOrExit())
   const factory = pluginAdapterFactory(check.platform, registry.pluginFor(check.platform), env)

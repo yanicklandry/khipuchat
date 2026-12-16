@@ -535,7 +535,7 @@ describe('runIncrementalImpl', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const run = runIncrementalImpl(client, since, 'test-account')
     await expect(run).rejects.toBeInstanceOf(ChatSyncFailedError)
-    await expect(run).rejects.toMatchObject({ platform: 'facebook', failedChats: ['chat-err'] })
+    await expect(run).rejects.toMatchObject({ platform: 'facebook', failedChats: ['Error Chat (chat-err)'] })
 
     const chats = getChats()
     const okChat = chats.find(c => c.external_id === 'chat-ok')
@@ -564,7 +564,7 @@ describe('runIncrementalImpl', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
 
     const run = runIncrementalImpl(client, since, 'test-account')
-    await expect(run).rejects.toMatchObject({ name: 'ChatSyncFailedError', failedChats: ['chat-returning-err'] })
+    await expect(run).rejects.toMatchObject({ name: 'ChatSyncFailedError', failedChats: ['Returning Err (chat-returning-err)'] })
 
     const okChat = getChats().find(c => c.external_id === 'chat-returning-ok')!
     expect(getMessages(okChat.id as unknown as number, 100).some(m => m.external_id === 'msg-new-ok')).toBe(true)

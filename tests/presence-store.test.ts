@@ -33,11 +33,11 @@ beforeEach(() => {
 
 describe('presence schema', () => {
   it('is created through archive initialisation via the registry entry (D6)', () => {
-    // Canonical order (D15): after message-events and slack, before triage, notifier, action-runner.
+    // Canonical order (D15): after message-events and slack, before triage, notifier, action-runner (then failing-chat-quarantine).
     const names = SCHEMA_MODULES.map((m) => m.name)
     const presence = names.indexOf('presence-context')
     expect(presence).toBeGreaterThan(names.indexOf('message-events'))
-    expect(names.slice(presence + 1).every((n) => /^(triage-agent|notifier|action-runner)\b/.test(n))).toBe(true)
+    expect(names.slice(presence + 1).every((n) => /^(triage-agent|notifier|action-runner|failing-chat-quarantine)\b/.test(n))).toBe(true)
     expect(SCHEMA_MODULES.find((m) => m.name === 'presence-context')?.apply).toBe(applyPresenceSchema)
     const archive = initDb(':memory:')
     const table = archive.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'device_locations'").get()

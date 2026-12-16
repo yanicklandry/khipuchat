@@ -7,10 +7,13 @@ import { loadRegistry } from '../account-registry'
 import { ArchiveReadError, openArchiveReadOnly, type ArchiveFreshnessReader } from '../db-readonly'
 import type { Platform } from '../platforms/types'
 import { PLATFORMS } from '../sync-all'
-import type { AccountStatus } from './sync-log'
+import { sanitizeLogMessage, type AccountStatus } from './sync-log'
+import { describeQuarantineRule, syncCommand, type ChatFailureRecord, type QuarantineSettings } from '../platforms/chat-quarantine-settings'
 import type { Finding } from './types'
 
 const CHECK = 'freshness'
+const QUARANTINE_CHECK = 'chat quarantine'
+const MAX_LISTED_CHATS = 5
 const HOUR_MS = 3_600_000
 
 export interface ArchiveAccount {
@@ -177,4 +180,85 @@ export function formatAge(ms: number): string {
   if (ms < HOUR_MS) return `${Math.max(0, Math.floor(ms / 60_000))} min`
   if (ms < 48 * HOUR_MS) return `${Math.floor(ms / HOUR_MS)} h`
   return `${Math.floor(ms / (24 * HOUR_MS))} d`
+}
+
+export interface QuarantineInput {
+  readonly accounts: readonly ArchiveAccount[]
+  readonly reader: Partial<Pick<ArchiveFreshnessReader, 'chatFailures' | 'recordedSyncAt'>>
+  readonly now: Date
+  readonly settings: QuarantineSettings
+}
+
+function describeChat(record: ChatFailureRecord, now: Date): string {
+  const since = record.firstFailedAt ?? record.quarantinedAt ?? record.lastAttemptAt
+  const error = record.lastError === null ? '' : `: ${sanitizeLogMessage(record.lastError)}`
+  return `${sanitizeLogMessage(record.chatLabel)} (failing ${formatAge(now.getTime() - since * 1000)}, ${record.consecutiveFailures} runs${error})`
+}
+
+function listChats(records: readonly ChatFailureRecord[], now: Date): string {
+  const shown = records.slice(0, MAX_LISTED_CHATS).map((r) => describeChat(r, now)).join('; ')
+  const more = records.length > MAX_LISTED_CHATS ? `; and ${records.length - MAX_LISTED_CHATS} more` : ''
+  return shown + more
+}
+
+/**
+ * Per account: a warning for quarantined chats (skipped by every run until they are
+ * retried), an info line for chats that fail but are not yet quarantined (they hold the
+ * account sync time back), and one for failing chats no sync has tried since the last
+ * recorded sync (deleted, left, or now under another id) (failing-chat-quarantine 5.1, 5.2).
+ * A read failure becomes a finding of its own, so the freshness findings still show.
+ */
+export function checkQuarantine(input: QuarantineInput): Finding[] {
+  const findings: Finding[] = []
+  for (const { platform, account } of input.accounts) {
+    const subject = `${platform}/${account}`
+    let records: ChatFailureRecord[]
+    let recorded: number | null
+    try {
+      records = input.reader.chatFailures?.(platform, account) ?? []
+      recorded = records.length === 0 ? null : (input.reader.recordedSyncAt?.(platform, account) ?? null)
+    } catch (err) {
+      findings.push({ status: 'warn', check: QUARANTINE_CHECK, subject, message: `not checked: ${err instanceof Error ? err.message : String(err)}` })
+      continue
+    }
+    const command = syncCommand(platform, account)
+    const forget = `${command} --forget-quarantined`
+    const quarantined = records.filter((r) => r.quarantinedAt !== null)
+    const failing = records.filter((r) => r.quarantinedAt === null && r.consecutiveFailures > 0)
+    const unseen = failing.filter((r) => recorded !== null && r.lastAttemptAt < recorded)
+    const active = failing.filter((r) => !unseen.includes(r))
+    if (quarantined.length > 0) {
+      findings.push({
+        status: 'warn',
+        check: QUARANTINE_CHECK,
+        subject,
+        message:
+          `${quarantined.length} chat(s) quarantined, skipped by every sync and retried every ${input.settings.retryHours} h; ` +
+          `their missed messages are fetched once they recover: ${listChats(quarantined, input.now)}`,
+        fix: `${command} --retry-quarantined (or, for a chat that is gone for good, ${forget})`,
+      })
+    }
+    if (active.length > 0) {
+      findings.push({
+        status: 'info',
+        check: QUARANTINE_CHECK,
+        subject,
+        message:
+          `${active.length} chat(s) failing, which keeps this account's sync time from moving ` +
+          `(${describeQuarantineRule(input.settings)}): ${listChats(active, input.now)}`,
+      })
+    }
+    if (unseen.length > 0) {
+      findings.push({
+        status: 'info',
+        check: QUARANTINE_CHECK,
+        subject,
+        message:
+          `${unseen.length} chat(s) failed and no sync has tried them since (deleted, left, or now under another id?); ` +
+          `they are read from where they stopped if they come back: ${listChats(unseen, input.now)}`,
+        fix: `${forget}, if they are gone for good`,
+      })
+    }
+  }
+  return findings
 }

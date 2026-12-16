@@ -93,6 +93,17 @@ describe('renderSyncStatus', () => {
     ])
   })
 
+  it('appends the quarantined chat count when there is one', () => {
+    const registry = makeRegistry({ signal: ['a', 'b', 'c'] })
+    const counts: Record<string, number> = { a: 0, b: 1, c: 3 }
+    expect(renderSyncStatus(registry, NEVER, undefined, (_p, account) => counts[account])).toEqual([
+      '', 'signal:',
+      '  a: never',
+      '  b: never  [1 chat quarantined, see khipu doctor]',
+      '  c: never  [3 chats quarantined, see khipu doctor]',
+    ])
+  })
+
   it('asks for the freshness of each listed platform and account', () => {
     const getFreshness = vi.fn(NEVER)
     renderSyncStatus(makeRegistry({ telegram: ['alice'], discord: ['bot'] }), getFreshness)

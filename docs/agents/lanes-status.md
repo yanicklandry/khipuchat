@@ -30,11 +30,11 @@ Outside the 7:
 
 | Item | Lane | State | Waits for |
 |---|---|---|---|
-| plugin-system (approved spec, 19 tasks) | K | PR #29 open. A second implementation exists on `claude/plugin-system-alt` from another session; the owner picks one | owner choice between the two |
+| plugin-system (approved spec, 19 tasks) | K | PR #29 finished, validation GO, not merged. A second implementation exists on `claude/plugin-system-alt` from another session | owner choice between the two |
 | slack thread replies posted after the parent was read (slack-all-workspaces req 5.2) | L | done: PR #26 | none |
-| quarantine a chat that fails on every sync (message-events follow-up, PR #23) | M | PR #28 open; was paused by a full disk on 2026-12-15, resumed | none |
+| quarantine a chat that fails on every sync (message-events follow-up, PR #23) | M | done: PR #28 | none |
 | action runner: commands left running when the daemon crashes | N | done: PR #27 | none |
-| daemon SIGABRT (`mutex lock failed`) when it stops | none yet | not started | plugin-system merged (both edit `src/watch.ts`) |
+| daemon SIGABRT (`mutex lock failed`) when it stops | O | proposed, not started | owner starts the lane card |
 
 ## What the owner needs to do
 

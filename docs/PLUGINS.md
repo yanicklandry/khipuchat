@@ -158,6 +158,8 @@ The archive is usable only while `runBackfill` or `syncIncremental` runs; a call
 
 Each plugin sync in `khipu sync all` runs in its own child process, so a crash there stops only that plugin.
 
+Chat quarantine (a chat that fails every run is skipped so the account sync time can move) needs failures reported per chat, which this contract version does not offer: a plugin fails per account, so its chats are never quarantined. `khipu sync <plugin> --retry-quarantined` is refused for that reason; `--forget-quarantined` still works. `khipu sync` status and `khipu doctor` show a plugin account's quarantine state like any other.
+
 ### Native modules
 
 khipuchat runs on Node.js 24. A plugin that uses a native module (a `.node` file, for example a database driver) must build it for the same Node version, or `require` fails and the plugin is skipped with a load error. Rebuild with `npm rebuild` under Node 24 after switching versions.

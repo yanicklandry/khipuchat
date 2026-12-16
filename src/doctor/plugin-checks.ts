@@ -1,6 +1,8 @@
 // Doctor findings for plugins, from the plugin load report. A skipped plugin is a
 // warning, never an error: built-in platforms keep working without it.
 import { describeSkip, sanitizeForLog, type LoadReport } from '../plugins/loader'
+import type { PlatformRegistry } from '../plugins/platform-registry'
+import type { ArchiveAccount } from './archive-checks'
 import type { Finding } from './types'
 
 const CHECK = 'plugins'
@@ -27,4 +29,28 @@ export function pluginFindings(report: LoadReport): Finding[] {
     })),
     ...report.skipped.map((entry): Finding => ({ status: 'warn', check: CHECK, message: `skipped: ${describeSkip(entry)}`, fix: FIX })),
   ]
+}
+
+/**
+ * The archive accounts plus the implicit `default` account of each plugin that lists
+ * no account in khipu.config.json but reports itself configured (the rule
+ * `khipu sync` and `khipu sync` status follow). A throwing isConfigured counts as false.
+ */
+export function withPluginDefaultAccounts(
+  accounts: readonly ArchiveAccount[],
+  platforms: PlatformRegistry,
+  env: NodeJS.ProcessEnv,
+): ArchiveAccount[] {
+  const extra: ArchiveAccount[] = []
+  for (const platform of platforms.pluginPlatforms()) {
+    if (accounts.some((a) => a.platform === platform)) continue
+    let configured = false
+    try {
+      configured = platforms.pluginFor(platform).isConfigured(env) === true
+    } catch {
+      configured = false
+    }
+    if (configured) extra.push({ platform, account: 'default' })
+  }
+  return [...accounts, ...extra]
 }

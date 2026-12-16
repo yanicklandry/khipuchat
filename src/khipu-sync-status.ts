@@ -53,11 +53,18 @@ export function formatHealth(platform: Platform, health: HealthLabel | null): st
   return health.reason === null ? `  [${health.status}]` : `  [${health.status}: ${health.reason}]`
 }
 
+/** "  [2 chats quarantined, see khipu doctor]", or "" when none (failing-chat-quarantine 5.3). */
+export function formatQuarantine(count: number): string {
+  if (count <= 0) return ''
+  return `  [${count} chat${count === 1 ? '' : 's'} quarantined, see khipu doctor]`
+}
+
 /** Pure: lines in output order, '' before each platform heading, no trailing newline. */
 export function renderSyncStatus(
   registry: AccountRegistry,
   getFreshness: (platform: Platform, account: string) => Freshness,
   getHealth?: (platform: Platform, account: string) => HealthLabel | null,
+  getQuarantined?: (platform: Platform, account: string) => number,
   platforms: readonly Platform[] = PLATFORMS,
 ): string[] {
   const lines: string[] = []
@@ -68,7 +75,8 @@ export function renderSyncStatus(
     lines.push('', `${platform}:`)
     for (const account of accounts) {
       const health = getHealth === undefined ? '' : formatHealth(platform, getHealth(platform, account))
-      lines.push(`  ${account}: ${formatFreshness(getFreshness(platform, account))}${health}`)
+      const quarantine = getQuarantined === undefined ? '' : formatQuarantine(getQuarantined(platform, account))
+      lines.push(`  ${account}: ${formatFreshness(getFreshness(platform, account))}${health}${quarantine}`)
     }
   }
   return lines
@@ -144,10 +152,14 @@ function readSyncStatus(
   const reader = openArchiveReadOnly(dbPath, dbKey)
   try {
     const health = reader.accountHealth
+    const failures = reader.chatFailures
     return renderSyncStatus(
       registry,
       (platform, account) => resolveFreshness(reader, platform, account),
       health === undefined ? undefined : (platform, account) => health.call(reader, platform, account),
+      failures === undefined
+        ? undefined
+        : (platform, account) => failures.call(reader, platform, account).filter((r) => r.quarantinedAt !== null).length,
       platforms,
     )
   } finally {
