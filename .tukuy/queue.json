@@ -1,10 +1,9 @@
 {
-  "backlog": [
-    "facebook-direct"
-  ],
+  "backlog": [],
   "ready": [],
   "in-progress": [
-    "zalo-history-probe-window"
+    "zalo-history-probe-window",
+    "facebook-direct"
   ],
   "done": [
     "platform-abstraction",
