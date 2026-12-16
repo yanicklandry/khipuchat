@@ -35,7 +35,7 @@
   - _Boundary: direct/sync_
   - _Depends: 2.1, 2.2_
 
-- [ ] 2.4 Sign-in and status commands
+- [x] 2.4 Sign-in and status commands
   - `khipu facebook login [--account a] --cookies FILE` spawns `fbbridge login` with the account's state dir; `khipu facebook status` prints each account's state; a missing binary prints the build command.
   - Observable completion: unit tests with an injected spawner and a missing binary.
   - _Requirements: 3.1, 3.5_
