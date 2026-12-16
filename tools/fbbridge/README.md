@@ -16,7 +16,7 @@ Exit codes: `0` stopped normally, `1` error, `2` usage, `3` the session needs yo
 
 ## Build
 
-Needs Go 1.26 or newer and a C compiler (SQLite driver). On macOS:
+Needs Go 1.27 or newer (mautrix-meta uses `encoding/json/v2`; an older `go` downloads 1.27 itself through the `toolchain` line) and a C compiler (SQLite driver). On macOS:
 
 ```bash
 brew install go
