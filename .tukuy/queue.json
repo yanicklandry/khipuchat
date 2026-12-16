@@ -2,8 +2,7 @@
   "backlog": [],
   "ready": [],
   "in-progress": [
-    "zalo-history-probe-window",
-    "facebook-direct"
+    "zalo-history-probe-window"
   ],
   "done": [
     "platform-abstraction",
@@ -46,7 +45,8 @@
     "notifier",
     "action-runner",
     "setup-sync-stale-path",
-    "plugin-system"
+    "plugin-system",
+    "facebook-direct"
   ],
   "failed": [],
   "retryCount": {

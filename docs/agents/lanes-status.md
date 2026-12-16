@@ -38,7 +38,9 @@ Outside the 7:
 
 Wave 4:
 
-- started 2026-12-17: Q `facebook-direct`, Facebook Messenger sync without Beeper (owner decision 2026-12-17: build it, ban risk accepted). Unattended; the first live Facebook login is an owner gate.
+- done: Q `facebook-direct`, PR #33 (1faf86c). `FACEBOOK_BACKEND=direct` (Beeper stays the default until the owner switches): `khipu import facebook-export` for the official export, plus `tools/fbbridge`, a read-only Go sidecar on mautrix-meta (messagix + whatsmeow for E2EE chats) that the TS adapter reads through a spool. Deployed to the main checkout 2026-12-17; fbbridge built there (Go 1.27.5); doctor Healthy.
+- Owner: the first live sign-in and the export import (README "Facebook Messenger without Beeper").
+- Known limits: the secure-storage JSON shape is unverified; the spool file is never rotated; image downloads block the bridge's event handler; export and live chats may not merge when their ids differ.
 - done: P `deps-security`, PR #32 (c6e1621). Dependabot alerts 33 => 2. `@huggingface/transformers` ^4.3.2 (onnxruntime-node 1.30, no tar; embeddings match within 2e-7, no re-index), scoped overrides for unzipper, basic-ftp, glob/minimatch and zod (+ `patches/chromium-bidi+14.0.0.patch`), `ONNXRUNTIME_NODE_INSTALL=skip` in CI and Docker.
 - Left: extract-zip (2 alerts), no patched release; dropping it needs puppeteer 25+ under whatsapp-web.js, so a real WhatsApp QR pairing test (owner).
 - Follow-up: on onnxruntime 1.30, `process.exit()` after loading the model no longer aborts on macOS, so the workaround in `src/daemon-exit.ts` and `src/cli-exit.ts` may be removable.
@@ -52,7 +54,8 @@ Wave 3 follow-ups:
 ## What the owner needs to do
 
 Decisions lanes are waiting on:
-- [x] facebook-direct: owner chose on 2026-12-17 to build it (no Beeper, ban risk accepted); lane Q started.
+- [x] facebook-direct: owner chose on 2026-12-17 to build it (no Beeper, ban risk accepted); merged in PR #33.
+- [ ] facebook-direct: first live sign-in and export import (owner steps in README).
 - [ ] Search: whether to offer raw FTS5 syntax as an explicit option (PR #12).
 - [x] PR #17 (D1): owner chose (a) on 2026-12-13; merged.
 
