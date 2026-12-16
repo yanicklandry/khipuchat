@@ -36,11 +36,10 @@ Outside the 7:
 | action runner: commands left running when the daemon crashes | N | done: PR #27 | none |
 | daemon SIGABRT (`mutex lock failed`) when it stops | O | done: PR #30 (the daemon no longer calls `process.exit()` once onnxruntime is loaded) | none |
 
-Wave 3 follow-ups, not started:
+Wave 3 follow-ups:
 
-- CLI paths that load the embedding model and then call `process.exit()` still abort the same way (for example `khipu sync --force`).
-- The Discord, email and Facebook syncs call `process.exit(1)` inside the daemon when a token is missing.
-- launchd `ExitTimeOut` is 40 s but the daemon's worst-case stop is now 42 s (`src/sync-agent/plist.ts`).
+- done: PR #31. Commands that load the embedding model end without `process.exit()`; the Discord, email, Facebook and Signal adapters no longer stop the daemon on a missing token; the sync agent's launchd `ExitTimeOut` is 60 s. The installed agent keeps 40 s until the owner re-runs `khipu setup-sync` (`khipu doctor` warns until then).
+- done: 5a999bb. During PR #31 a test imported `src/watch.ts` unmocked, so the real daemon ran inside vitest (copied 18 real iMessages into the lane's worktree archive, opened a Zalo QR login that was never scanned). The worktree is removed. `src/watch-guard.ts` now makes the daemon refuse to start under vitest unless the test opts in with `KHIPU_ALLOW_DAEMON_IN_TESTS=1` after mocking.
 - Plugin contract v1 reports failures per account, so plugin chats can never be quarantined.
 
 ## What the owner needs to do
