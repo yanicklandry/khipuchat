@@ -87,6 +87,17 @@ export async function embedOne(text: string): Promise<Float32Array> {
   return vec
 }
 
+/**
+ * Releases the ONNX inference session, if one was loaded. The next embed() loads it again.
+ * Called by the sync daemon on shutdown (src/daemon-exit.ts).
+ */
+export async function releaseEmbeddings(): Promise<void> {
+  const loaded = _pipeline as (Pipeline & { dispose?: () => Promise<unknown> }) | null
+  _pipeline = null
+  if (loaded === null || typeof loaded.dispose !== 'function') return
+  await loaded.dispose()
+}
+
 /** Reset the pipeline singleton (for testing). */
 export function _resetPipeline(): void {
   _pipeline = null

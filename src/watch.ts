@@ -6,6 +6,7 @@ import { initDb } from './db'
 import { runAdapterCycle } from './watch-events'
 import { runSinglePass, startDaemonServices, stopDaemonServices, type StartedService } from './daemon-services'
 import { rebuildEmbeddings } from './index-embeddings'
+import { endWhenIdle, releaseNativeResources } from './daemon-exit'
 import type { AdapterFactory, Platform, PlatformAdapter } from './platforms/types'
 import { loadRegistry } from './account-registry'
 import { DeploymentConfigError, logStartupWarnings } from './deployment'
@@ -82,7 +83,8 @@ export async function pollCycle(
     await runAdapterCycle(adapter, database)
     const countAfter = database.prepare('SELECT COUNT(*) FROM messages m JOIN chats c ON m.chat_id = c.id WHERE c.platform = ? AND c.account = ?').pluck().get(adapter.platform, adapter.account) as number
     const newMessages = countAfter - countBefore
-    if (newMessages > 0) {
+    // Not during shutdown: the archive is about to close and no new ONNX session may start.
+    if (newMessages > 0 && !shutdownRequested) {
       try {
         await rebuildEmbeddings(adapter.platform)
       } catch (err) {
@@ -126,8 +128,19 @@ async function shutdown(): Promise<void> {
   // A --once run's services drain pending work, which a signal must not start: stop only.
   await stopDaemonServices(services, { drain: servicesMode === 'watch' })
 
+  await finishDaemon()
   console.log('Watch daemon stopped.')
-  process.exit(0)
+}
+
+let finishing: Promise<void> | null = null
+
+/**
+ * Releases native resources and lets the event loop end, never process.exit() (see
+ * src/daemon-exit.ts). Once only: a signal during a --once pass reaches it twice.
+ */
+function finishDaemon(): Promise<void> {
+  finishing ??= releaseNativeResources(db).then(() => { endWhenIdle(0) })
+  return finishing
 }
 
 process.on('SIGINT', () => { void shutdown() })
@@ -202,8 +215,9 @@ async function main(): Promise<void> {
     }))
     if (shutdownRequested) return
     await runSinglePass(services)
+    await finishDaemon()
     console.log('Watch daemon: single-pass complete.')
-    process.exit(0)
+    return
   }
 
   for (const adapter of adapters) {
