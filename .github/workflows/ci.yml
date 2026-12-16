@@ -21,6 +21,22 @@ jobs:
           ONNXRUNTIME_NODE_INSTALL: skip
       - run: npm test
 
+  fbbridge:
+    # The Go sidecar of the direct Facebook backend: vet and unit tests only, no network to Facebook.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/fbbridge
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          # mautrix-meta needs encoding/json/v2, available from Go 1.27 (its own toolchain line).
+          go-version: '1.27.x'
+          cache-dependency-path: tools/fbbridge/go.sum
+      - run: go vet ./...
+      - run: go test ./...
+
   docker-image:
     runs-on: ubuntu-latest
     steps:

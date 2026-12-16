@@ -18,7 +18,7 @@ Flat top-level `src/` with platform adapters isolated under `src/platforms/<name
 - `startListener(db)` — begin continuous watching (called by the watch daemon)
 - `syncIncremental?(db, since)` — optional; if present, called instead of `runBackfill` when incremental mode is active and `since` is known
 **Implemented**: telegram, imessage, discord, slack, email, whatsapp, signal, facebook, zalo (`PLATFORMS` in `src/sync-all.ts`)
-**Alternate backends**: one platform may offer several factories behind a selector (`signal/backend.ts`, `SIGNAL_BACKEND`); both emit the same `platform` value so query surfaces do not change
+**Alternate backends**: one platform may offer several factories behind a selector (`signal/backend.ts`, `SIGNAL_BACKEND`; `facebook/backend.ts`, `FACEBOOK_BACKEND`, whose direct backend ingests the `fbbridge` spool and adds `khipu import facebook-export`); both emit the same `platform` value so query surfaces do not change
 **One-shot importers**: history recovery that is not continuous sync lives in a subdirectory (`zalo/history/`), runs via `khipu import <target>`, and is not a `PlatformAdapter`
 **Client port and pure modules** (see `zalo/`): an unofficial library sits behind a narrow, mockable interface in `client.ts`; response parsing and row mapping are pure modules (`user-info.ts`, `mapping.ts`) so tests never load the library
 **Waiting on an external app** (see `zalo/history/`): the generic bounded wait (time, pacing, progress, abort) is separate from the pure readiness check and its classification (`ready-wait.ts`, `store-probe.ts`). A readiness check only observes and must not change the other app's state. "Not ready in time" and "unrecognised version" are different errors with different messages

@@ -131,6 +131,19 @@ describe('runDoctor', () => {
     expect(code).toBe(0)
   })
 
+  it('checks the direct Facebook backend only when FACEBOOK_BACKEND=direct', async () => {
+    installCurrentAgent()
+    writeLog(HEALTHY_LOG)
+    writeConfig()
+    expect((await doctor(deps())).text).not.toContain('facebook/default')
+    const stateBase = path.join(home, 'fbstate')
+    const env = { TELEGRAM_API_ID: '1', SLACK_USER_TOKEN: 'xoxc-never-printed', FACEBOOK_BACKEND: 'direct', FB_DIRECT_STATE_DIR: stateBase, FBBRIDGE_BIN: path.join(home, 'no-fbbridge') }
+    const { code, text } = await doctor(deps({ env }))
+    expect(text).toContain('fbbridge is not built')
+    expect(text).toMatch(/error\s+facebook facebook\/default: not signed in to Messenger/)
+    expect(code).not.toBe(0)
+  })
+
   it('reports the Mac of 2026-12-12: healthy daemon, Zalo and iMessage failing every cycle', async () => {
     installCurrentAgent()
     writeConfig()

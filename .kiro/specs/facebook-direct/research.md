@@ -1,52 +1,70 @@
 # Research & Design Decisions
 
 ## Summary
-- **Feature**: `facebook-direct` (evaluated, not pursued)
-- **Discovery Scope**: Viability research only — evaluating a Beeper-free Facebook Messenger path analogous to `signal-direct`.
-- **Key Findings**:
-  - No first-party "linked device" or personal-API mechanism exists for Facebook Messenger, unlike Signal's `signal-cli`.
-  - The main unofficial Node.js Facebook Chat API (`dongp06/fca-unofficial`) was **archived May 2026**; forks exist but maintenance is inconsistent and none offers a stable long-term contract.
-  - All viable technical paths (unofficial session-emulation APIs, browser automation) are reverse-engineered, violate Facebook's ToS, and carry real account-ban/checkpoint risk — a different risk class than Signal device linking.
-  - Facebook's bot/automation detection is materially more aggressive than WhatsApp Web's or Zalo's, making a `whatsapp-web.js`/`zca-js`-style browser-automation adapter the most fragile and highest-risk option in the project.
-  - The official Meta Graph API's Messenger Platform only covers Pages/Business accounts, not personal DMs — not applicable.
-  - Beeper's own Facebook bridge runs on `mautrix-meta`, a maintained Matrix bridge built on the same class of reverse-engineering this research would otherwise reimplement. Self-hosting it directly transfers maintenance burden without reducing ToS/ban risk.
+- **Feature**: `facebook-direct`
+- **Updated**: 2026-12-17 (supersedes the 2026-11-11 "not recommended" evaluation; the owner decided to build and accept the ToS and ban risk)
+- **Key findings**:
+  - Messenger personal chats are end-to-end encrypted by default (rollout started December 2023, spread through 2024). A client that only speaks the unencrypted "lightspeed" protocol misses most 1:1 messages.
+  - mautrix-meta (Go, AGPL-3.0) is maintained and current (last commit 2026-12-16; v26.08 dropped Instagram and focuses on Messenger). Its `pkg/messagix` package does cookie login, the lightspeed socket and E2EE device registration; E2EE messages flow through `go.mau.fi/whatsmeow`. It needs no Matrix homeserver. A standalone probe program importing `messagix`, `whatsmeow/store/sqlstore` and `mattn/go-sqlite3` built on this Mac (Go 1.27.5) in seconds once mautrix-meta's `replace github.com/imroc/req/v3 => github.com/beeper/req/v3` directive was copied (replace directives are not inherited).
+  - No TypeScript or Node library handles Messenger E2EE on its own; the ones that claim it wrap the same Go code.
+  - The official DYI export has full non-encrypted history as JSON; encrypted chats need the separate secure-storage export (desktop only), whose JSON field names are not publicly documented.
 
 ## Research Log
 
-### Unofficial Facebook Chat API libraries (Node.js)
-- **Context**: Is there a `zca-js`/`whatsapp-web.js`-equivalent for Facebook Messenger?
-- **Sources Consulted**: GitHub search for `fca-unofficial` and forks (`dongp06/fca-unofficial`, `yohannzapata/fca-unofficial`, `@dongdev/fca-unofficial` on npm, `@anbuinfosec/fca-unofficial`, `XaviaTeam/fca-unofficial`).
-- **Findings**: `dongp06/fca-unofficial` (the most-referenced fork, v4.0.3) was archived May 9, 2026 — read-only. `yohannzapata/fca-unofficial` is an early-stage TypeScript rewrite that "cannot receive messages yet" per its own README. Several other forks exist on npm with varying, generally low, maintenance activity. No search hit for "ws3-fca" specifically, suggesting it is not (or no longer) a distinct prominent project.
-- **Implications**: There is no single library in this space with the maintenance stability `zca-js` or `whatsapp-web.js` offer. Betting a sync adapter on any fork risks total breakage with no upstream fix path.
+### Option a: Go sidecar on mautrix-meta's protocol code (chosen for live sync)
+- **Sources**: `github.com/mautrix/meta` at commit `b137452d84a9` (2026-12-16): `pkg/messagix/client.go` (`NewClient`, `LoadMessagesPage`, `Connect`, `SetEventHandler`), `pkg/messagix/e2ee-register.go` (`SetDevice`, `RegisterE2EE` over the ICDC endpoint), `pkg/messagix/e2ee-client.go` (`PrepareE2EEClient` returns a `whatsmeow.Client` configured for Messenger), `pkg/messagix/cookies/cookies.go` (`FBRequiredCookies = xs, c_user, datr`), `pkg/connector/client.go` (`connectE2EE`: device created once with `DeviceStore.NewDevice()`, registered, saved, then reused by JID), `pkg/connector/handlemeta.go` and `handlewhatsapp.go` (event types: `*table.LSTable`, `ConnectedEvent`, `PermanentErrorEvent`, `*events.FBMessage`), `pkg/msgconv/from-whatsapp.go` (text and image accessors, `DownloadFB` for encrypted media), releases page (v26.02, v26.08 notes).
+- **Findings**:
+  - Login is cookie based: `c_user`, `xs`, `datr` from a signed-in messenger.com browser session. `LoadMessagesPage` validates them and returns the current user and an initial table of threads, contacts and recent messages.
+  - E2EE: the client registers as a new Messenger web device (ICDC). The device's Signal-protocol keys live in a whatsmeow SQL store; registering once and reusing the device is what the official bridge does, and is what a browser does once per profile.
+  - Session problems surface as typed errors: `ErrCheckpointRequired`, `ErrChallengeRequired`, `ErrConsentRequired`, `ErrAccountSuspended`, `ErrTokenInvalidated`. The bridge maps them to a stopped state that needs the owner.
+  - The reconnect loop is built in: 1 s doubling, capped at 5 minutes (`MaxConnectBackoff`).
+  - mautrix-meta also supports encrypted history restore from Messenger's secure storage with the owner's PIN (`pkg/messagix/securehistory`). Not used: the export covers history, and PIN handling widens the attack surface.
+- **License**: AGPL-3.0. The sidecar is a separate program under AGPL-3.0 with its source in this public repo. khipuchat never links it; it reads files the sidecar writes (same rule as signal-cli, GPLv3).
+- **Implications**: chosen. Fragility is shared with Beeper's own Messenger bridge (same code), and updates come from upstream by bumping one pinned version.
 
-### Risk class vs. signal-cli
-- **Context**: Compare the ToS/ban risk profile against the Signal device-linking approach that `signal-direct` already shipped.
-- **Findings**: Signal's secondary-device linking (`sgnl://linkdevice`) is an official, first-party feature of the Signal protocol/ecosystem — `signal-cli` is a legitimate client implementing it. Facebook has no equivalent first-party personal-access mechanism; every technical option found is an unofficial reverse-engineering of private, unversioned internal APIs or a browser-automation session against a service with explicit anti-automation measures.
-- **Implications**: The two platforms are not analogous in risk. Replicating `signal-direct`'s approach 1:1 for Facebook is not possible because the underlying legitimacy gradient doesn't exist on Facebook's side.
+### Option b: maintained TypeScript or Node library
+- **Findings**: the `fca-unofficial` family (archived May 2026) speaks only the unencrypted protocol. `meta-messenger.js` calls the mautrix-meta Go library through FFI, and the Python `fbchat-v2` runs a Go subprocess for 1:1 E2EE. Both carry the same upstream code plus a prebuilt native binary.
+- **Implications**: rejected. A prebuilt binary from a third party is less auditable than building the same upstream code from source, and FFI would link AGPL code into the khipuchat process.
 
-### Official Graph API scope
-- **Context**: Does Meta's official Messenger Platform cover personal 1:1 DMs?
-- **Findings**: The Messenger Platform (Graph API) is scoped to Pages/Business messaging, not personal user-to-user conversations. No official API surface exists for what khipuchat needs here.
-- **Implications**: Ruled out — not a path to personal-account message sync at all.
+### Option c: Puppeteer on messenger.com
+- **Findings**: the browser decrypts E2EE, so the data is reachable in principle. But messenger.com is a heavily obfuscated React app whose DOM and IndexedDB layout change without notice; E2EE message stores in the web client are encrypted at rest with keys held in memory; headless Chrome is the automation Meta detects most easily; and it would hold a full browser in memory for every poll.
+- **Implications**: rejected as the most fragile option.
 
-### What Beeper actually does for Facebook
-- **Context**: Understand what dependency "replacing Beeper" would actually be removing.
-- **Findings**: Beeper's Facebook/Instagram bridge is built on `mautrix-meta`, itself a reverse-engineered bridge against Facebook's internal APIs (the same risk class as the Node.js fca-unofficial forks, just Go-based and maintained by a dedicated team).
-- **Implications**: Self-hosting `mautrix-meta` (or an equivalent) directly would not reduce ToS exposure — it would only move the maintenance burden from Beeper's team onto the user, while keeping the same underlying risk. Not a meaningful win.
+### Option d: official exports (chosen for history)
+- **Findings**: Accounts Center > Your information and permissions > Export your information gives a JSON export. Messages are under `your_facebook_activity/messages/` (older exports: `messages/`) in `inbox`, `archived_threads`, `filtered_threads`, `message_requests` and `e2ee_cutover`, one folder per thread with `message_1.json`, `message_2.json`, ... and `photos/`. Text is double-encoded (UTF-8 bytes written as `\u00XX` code points) and needs a latin1 => utf8 repair. Encrypted chats are not in that export; Messenger > Privacy & safety > End-to-end encrypted chats > Message storage > Download secure storage data gives them as JSON, from a computer only. Its field names are not publicly documented; community reports describe camelCase keys (`threadName`, `senderName`, `text`, `timestamp`, `media`).
+- **Implications**: chosen. Zero network and zero ban risk. The secure-storage parser is tolerant (accepts snake_case and camelCase, skips and counts what it does not recognise); confirming it against a real export is an owner step.
 
 ## Architecture Pattern Evaluation
 
-| Option | Description | Strengths | Risks / Limitations | Notes |
-|--------|-------------|-----------|---------------------|-------|
-| Unofficial fca-* library adapter | New `PlatformAdapter` using a Node fca-unofficial fork | Would reuse the existing `PlatformAdapter`/ingestion/media pipeline | Primary upstream archived; forks unstable; ToS violation; account-ban risk; breaks silently on FB API changes | Rejected |
-| Browser automation (Puppeteer/Playwright on messenger.com) | Mirror `whatsapp-web.js`/`zca-js` shape | Reuses session-based adapter pattern already proven for WhatsApp/Zalo | Facebook's bot detection is the most aggressive of any platform in this project; highest fragility and ban risk | Rejected |
-| Self-host `mautrix-meta` directly | Run the same bridge Beeper runs, but locally | No Beeper dependency in name | Same ToS/ban risk as Beeper's bridge, now on the user's own infra; pure maintenance-burden transfer, not a risk reduction | Rejected |
-| Stay on Beeper for Facebook (chosen) | Keep `@beeper/desktop-api` as-is for this one platform | Beeper absorbs maintenance + risk; already working | Facebook Messenger remains the one platform requiring Beeper | Recommended |
+| Option | Gets E2EE | Fragility | Ban risk | Decision |
+|---|---|---|---|---|
+| a. Go sidecar on messagix + whatsmeow | Yes (live, from login on) | Medium: same code Beeper runs, pinned | Medium: one web session, read-only | Chosen (live) |
+| b. Node library | Only via the same Go code | Medium to high | Same as a | Rejected |
+| c. Puppeteer on messenger.com | In principle | High | Highest | Rejected |
+| d. DYI + secure-storage export | Yes (secure-storage export) | Low (format changes rarely) | None | Chosen (history) |
+| Stay on Beeper | Yes | n/a | n/a | Rejected by the owner, 2026-12-17 |
 
 ## Design Decisions
 
-### Decision: Do not pursue a direct Facebook Messenger adapter
-- **Context**: User wants khipuchat to fully replace Beeper for MCP message access.
-- **Selected Approach**: Decline to build; document why; leave `facebook` on the existing Beeper adapter.
-- **Rationale**: Every alternative found is strictly worse than staying on Beeper on both maintenance-stability and risk-to-the-user's-own-account axes — unlike Signal, there is no first-party-sanctioned alternative to reach for.
-- **Trade-offs**: Full Beeper independence is not achievable for this one platform without accepting meaningfully higher risk than every other adapter in the project. Signal (`signal-direct`) is the only platform where Beeper has been fully removed as a dependency.
+### Decision: spool file instead of a socket or a per-poll process
+- **Context**: the watch daemon polls every few minutes; signal-cli uses a JSON-RPC socket and a bounded drain.
+- **Selected**: `fbbridge run` stays connected under launchd and appends NDJSON to a spool file; the adapter reads from a saved byte offset.
+- **Rationale**: starting a Messenger session per poll would look like repeated logins (higher ban risk). A file survives restarts of either side, makes reads retry-safe (offset saved only after DB writes), and keeps the AGPL boundary at the file system.
+- **Trade-off**: the spool grows (text only, small); no rotation in v1.
+
+### Decision: cookies from a browser, not a password
+- **Rationale**: entering a Facebook password into a tool triggers more checkpoints than reusing an existing browser session, and khipuchat never handles the password. Owner copies three cookies once.
+
+### Decision: thread id as chat external id
+- **Rationale**: for 1:1 chats the lightspeed thread key and the E2EE chat JID user are both the other person's id, so live messages from both protocols land in one chat. The export's `thread_path` ends with the same id, so imported history meets live data when the ids agree.
+
+### Decision: ban-risk constraints in requirements
+- Read-only (no send, typing, read receipts, presence), one long-lived connection, upstream backoff, hard stop with exit code 3 on a permanent session error, no bulk history paging, first login by the owner.
+
+## Sources
+- mautrix-meta source and releases: https://github.com/mautrix/meta
+- Meta, default E2EE on Messenger (Dec 2023): https://about.fb.com/news/2023/12/default-end-to-end-encryption-on-messenger/
+- Meta, E2EE on Messenger explained (Mar 2024): https://about.fb.com/news/2024/03/end-to-end-encryption-on-messenger-explained/
+- Messenger help, end-to-end encryption: https://www.messenger.com/help/1084673321594605/
+- Missing newer Messenger messages in the export (secure storage export steps): https://deciphertools.com/support/knowledge-base/missing-newer-facebook-messages/
+- fbchat-v2 (Go subprocess for E2EE): https://pypi.org/project/fbchat-v2/

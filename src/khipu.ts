@@ -61,6 +61,7 @@ const OPERATIONAL_SCRIPTS: Record<string, string> = {
   'ingress':      'ingress/server.ts',
   'backup':       'backup.ts',
   'slack':        'platforms/slack/cli.ts',
+  'facebook':     'platforms/facebook/direct/cli.ts',
   'presence':     'presence/cli.ts',
   'doctor':       'doctor.ts',
   'triage':       'cli-entries/triage-cli.ts',
@@ -84,6 +85,7 @@ const PLATFORM_SET = new Set<string>(PLATFORMS)
 // import <target> => relative script path (from src/)
 const IMPORT_SCRIPTS: Record<string, string> = {
   'zalo-history': 'platforms/zalo/history/cli.ts',
+  'facebook-export': 'platforms/facebook/export/cli.ts',
 }
 
 // ── Help text ─────────────────────────────────────────────────────────────────
@@ -106,8 +108,12 @@ Operational commands:
   backup [--out <path>]      Write a verified snapshot of the archive
   slack login                Capture Slack session tokens for every signed-in workspace
   slack status               Show Slack workspace health and sync progress
+  facebook login|status|agent-plist
+                             Direct (Beeper-free) Facebook backend: sign in, health, launchd agent
   doctor [--stale-hours <n>] Check the sync agent, freshness, errors and setup (read-only)
   import zalo-history        Import DM history from the Zalo PC desktop app (macOS)
+  import facebook-export <folder|zip...>
+                             Import Messenger history from Facebook's own exports
   presence [status|report|install-agent|uninstall-agent|forget]
                              Phone and laptop location: together or apart, place, local time
   triage [test|replay|log|show|status|feedback]
@@ -171,6 +177,18 @@ Commands:
                  Capture and validate Slack session tokens (all signed-in workspaces)
   status [--verbose]
                  Show each Slack workspace's health, tiers and history import progress`,
+  facebook: `Usage: khipu facebook <command>
+
+Commands for the direct (Beeper-free) Facebook backend, FACEBOOK_BACKEND=direct.
+
+  login --cookies <file> [--account <name>]
+                 Sign fbbridge in with cookies copied from messenger.com (c_user, xs, datr)
+                 and register its encrypted-chat device
+  status         Show each account's bridge state and what is waiting to be synced
+  agent-plist [--account <name>]
+                 Print a launchd agent that keeps "fbbridge run" going
+
+See the Facebook section of README.md.`.trim(),
   presence: `Usage: khipu presence [status] [--json] [--precise]
        khipu presence report [--corelocation <path>]
        khipu presence install-agent
@@ -198,9 +216,10 @@ Write a verified snapshot of the archive, also while other services are using it
   import: `Usage: khipu import <target> [options]
 
 Targets:
-  zalo-history   Import DM history from the Zalo PC desktop app (macOS)
+  zalo-history      Import DM history from the Zalo PC desktop app (macOS)
+  facebook-export   Import Messenger history from Facebook's own exports (folder or zips)
 
-Run "khipu import zalo-history --help" for its options.`.trim(),
+Run "khipu import zalo-history --help" or "khipu import facebook-export --help" for options.`.trim(),
 
   ask: ASK_USAGE,
 

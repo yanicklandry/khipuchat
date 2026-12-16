@@ -442,6 +442,34 @@ describe('resolveCommand — import subcommand', () => {
   })
 })
 
+// ── facebook-direct routes ───────────────────────────────────────────────────
+
+describe('resolveCommand: facebook-direct', () => {
+  const FB_CLI = path.join(SRC, 'platforms', 'facebook', 'direct', 'cli.ts')
+  const FB_EXPORT = path.join(SRC, 'platforms', 'facebook', 'export', 'cli.ts')
+
+  it('routes khipu facebook <command> to the direct backend CLI', () => {
+    expect(resolveCommand(['facebook', 'login', '--cookies', 'c.json'])).toEqual({ kind: 'run', script: FB_CLI, args: ['login', '--cookies', 'c.json'] })
+    expect(resolveCommand(['facebook', 'status'])).toEqual({ kind: 'run', script: FB_CLI, args: ['status'] })
+  })
+
+  it('shows the facebook usage for --help', () => {
+    expect(resolveCommand(['facebook', '--help'])).toMatchObject({ kind: 'help', exitCode: 0, message: expect.stringMatching(/agent-plist/) })
+  })
+
+  it('routes khipu import facebook-export with every path and option', () => {
+    expect(resolveCommand(['import', 'facebook-export', 'a.zip', 'b.zip', '--me', 'X'])).toEqual({
+      kind: 'run', script: FB_EXPORT, args: ['a.zip', 'b.zip', '--me', 'X'],
+    })
+  })
+
+  it('lists both in the usage texts', () => {
+    expect(resolveCommand([]).message).toMatch(/import facebook-export/)
+    expect(resolveCommand([]).message).toMatch(/facebook login\|status\|agent-plist/)
+    expect(resolveCommand(['import', '--help']).message).toMatch(/facebook-export/)
+  })
+})
+
 // ── setup-sync help (setup-sync-stale-path 3.3) ──────────────────────────────
 
 describe('khipu setup-sync help', () => {

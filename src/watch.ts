@@ -24,7 +24,7 @@ import { createTelegramAdapter } from './platforms/telegram/sync'
 import { createSlackAdapter, reloadSlackFields } from './platforms/slack/sync'
 import { createWhatsAppAdapter } from './platforms/whatsapp/sync'
 import { resolveSignalFactory } from './platforms/signal/backend'
-import { createFacebookAdapter } from './platforms/facebook/sync'
+import { resolveFacebookFactory } from './platforms/facebook/backend'
 import { createZaloAdapter } from './platforms/zalo/sync'
 
 // ---- Constants ----
@@ -149,7 +149,8 @@ const ADAPTER_FACTORIES: Record<BuiltinPlatform, AdapterFactory> = {
   // and resolves SIGNAL_BACKEND at adapter-construction time, same as every
   // other platform's credentials (loadRegistry() in main(), not per-poll).
   signal: (account, credentials) => resolveSignalFactory()(account, credentials),
-  facebook: createFacebookAdapter,
+  // FACEBOOK_BACKEND: beeper (default) or direct (fbbridge spool), resolved like signal.
+  facebook: (account, credentials) => resolveFacebookFactory()(account, credentials),
   zalo: createZaloAdapter,
 }
 

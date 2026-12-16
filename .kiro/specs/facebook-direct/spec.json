@@ -1,23 +1,23 @@
 {
   "feature_name": "facebook-direct",
   "created_at": "2026-11-11T00:00:00Z",
-  "updated_at": "2026-11-11T00:00:00Z",
+  "updated_at": "2026-12-16T18:19:58Z",
   "language": "en",
-  "phase": "discovery",
+  "phase": "implementation-complete",
   "approvals": {
     "requirements": {
-      "generated": false,
-      "approved": false
+      "generated": true,
+      "approved": true
     },
     "design": {
-      "generated": false,
-      "approved": false
+      "generated": true,
+      "approved": true
     },
     "tasks": {
-      "generated": false,
-      "approved": false
+      "generated": true,
+      "approved": true
     }
   },
-  "ready_for_implementation": false,
-  "note": "Discovery concluded NOT RECOMMENDED. No requirements/design/tasks generated pending explicit user sign-off on ToS/account-ban risk. See brief.md and research.md."
+  "ready_for_implementation": true,
+  "note": "Owner decided 2026-12-17 to build a Beeper-free Facebook path and accept the ToS/ban risk; phases fast-tracked (pre-approved for the unattended run). See brief.md."
 }

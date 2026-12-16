@@ -2,6 +2,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import * as dotenv from 'dotenv'
 import type { BuiltinPlatform, Platform } from './platforms/types'
+import { selectedFacebookBackend } from './platforms/facebook/backend-select'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -124,6 +125,14 @@ function buildLegacyAccounts(
     const socket = env['SIGNAL_CLI_SOCKET']
     if (socket) fields['SIGNAL_CLI_SOCKET'] = socket
     map.set('signal', [{ name: 'default', fields }])
+  }
+
+  // Direct Facebook backend: same rule, a `default` account without any Beeper
+  // token. No state-dir field: the env FB_DIRECT_STATE_DIR is a base folder that
+  // stateDirFor joins with the account, so the folder stays the same whether or
+  // not BEEPER_ACCESS_TOKEN is still set.
+  if (selectedFacebookBackend(env) === 'direct' && !map.has('facebook')) {
+    map.set('facebook', [{ name: 'default', fields: {} }])
   }
 
   return map
