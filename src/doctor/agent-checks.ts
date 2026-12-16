@@ -1,7 +1,8 @@
 // Findings for the two launch agents: the sync agent (`khipu setup-sync`) and the
 // optional remote MCP agent (`khipu setup-mcp-http`). Pure: the entry gathers the facts.
 import path from 'node:path'
-import { GUARD_NAME, findMissingTargets, readProgramArguments } from '../sync-agent/plist'
+import { GUARD_NAME, findMissingTargets, readExitTimeout, readProgramArguments } from '../sync-agent/plist'
+import { SYNC_AGENT_LIMITS } from '../sync-agent/settings'
 import type { JobInfo } from '../sync-agent/launchctl'
 import type { AgentFacts, Finding } from './types'
 
@@ -62,6 +63,13 @@ export function checkSyncAgent(facts: AgentFacts, ctx: SyncAgentContext): Findin
       add('error', `the definition runs files that no longer exist: ${missing.join(', ')}`, SETUP_SYNC)
     } else if (layout === null) {
       add('warn', 'the definition is from an older khipuchat (no supervisor, no log rotation)', SETUP_SYNC)
+    } else {
+      // Definitions written before the daemon's stop could take 42 s give it 40 s.
+      const exitTimeout = readExitTimeout(facts.plistXml)
+      const wanted = SYNC_AGENT_LIMITS.exitTimeoutSeconds
+      if (exitTimeout !== null && exitTimeout < wanted) {
+        add('warn', `the definition gives the daemon ${exitTimeout} s to stop (current setup: ${wanted} s), so launchd may kill a slow stop`, SETUP_SYNC)
+      }
     }
     if (layout !== null && path.resolve(layout.projectRoot) !== path.resolve(ctx.projectRoot)) {
       add('info', `the agent runs the project at ${layout.projectRoot}`)

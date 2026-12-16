@@ -7,6 +7,7 @@ import type Database from 'better-sqlite3-multiple-ciphers'
 import { initDb } from '../../db'
 import { exitIfHostUnsupported } from '../../platform-capabilities'
 import { parseSyncArgs, runSyncEntrypoint } from '../../sync-runner'
+import { runCli } from '../../cli-exit'
 import { runIngest } from '../../ingest-context'
 import { isIndexed } from '../../vec-db'
 import { embedNewChats, embedNewMessages } from '../../index-embeddings'
@@ -144,8 +145,5 @@ async function main(): Promise<void> {
 }
 
 if (require.main === module) {
-  main().then(() => process.exit(0)).catch((err: unknown) => {
-    console.error(err instanceof Error ? err.message : String(err))
-    process.exit(1)
-  })
+  void runCli(main, { formatError: (err) => err instanceof Error ? err.message : String(err) })
 }

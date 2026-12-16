@@ -1051,7 +1051,7 @@ All services use `restart: unless-stopped`: a service that crashes, or that was 
 
 On a stop signal:
 
-- **`sync`** lets running poll cycles finish and exits with status 0. Its `stop_grace_period` is 45 s. It must stay longer than the 15 s wait for a running sync cycle plus the 25 s shutdown deadline of the daemon's services plus up to 2 s to end without an abort (42 s in total), or Docker kills the daemon while it is still writing. Those two deadlines arrive with a later change to the daemon; the current version waits at most 30 s, which also fits. If either deadline is ever raised, raise the grace period with it.
+- **`sync`** lets running poll cycles finish and exits with status 0. Its `stop_grace_period` is 45 s. It must stay longer than the 15 s wait for a running sync cycle plus the 25 s shutdown deadline of the daemon's services plus up to 2 s to end without an abort (42 s in total), or Docker kills the daemon while it is still writing. If either deadline is ever raised, raise the grace period with it, and the Mac sync agent's launchd `ExitTimeOut` too (60 s, `exitTimeoutSeconds` in `src/sync-agent/settings.ts`; see "Stopping" under background sync in the README).
 - **`ingress`** and **`mcp-http`** give requests in progress up to 10 s. Their grace period is 15 s.
 - **`web`** has no shutdown handler. Exit status 143 after `docker compose stop` is expected.
 

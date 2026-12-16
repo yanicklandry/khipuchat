@@ -5,6 +5,7 @@ import { initDb, getDb, upsertChat, insertMessage, setLastSyncedAt, type Chat, t
 import { exitIfHostUnsupported } from '../../platform-capabilities'
 import { resolveDbPathOrExit } from '../../db-path'
 import { runPlatformSync } from '../../sync-runner'
+import { runCli } from '../../cli-exit'
 import { isIndexed } from '../../vec-db'
 import { embedNewMessages, embedNewChats } from '../../index-embeddings'
 import type { Platform, PlatformAdapter } from '../types'
@@ -230,8 +231,5 @@ async function main(): Promise<void> {
 }
 
 if (require.main === module) {
-  main().then(() => process.exit(0)).catch((err: unknown) => {
-    console.error(err)
-    process.exit(1)
-  })
+  void runCli(main)
 }

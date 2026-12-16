@@ -35,6 +35,12 @@ describe('releaseNativeResources', () => {
     expect(hanging.open).toBe(false)
   })
 
+  it('accepts no archive at all (a one-shot command that never opened one), with its own log label', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    await releaseNativeResources(null, { label: '[khipu]', closeEmbeddings: () => { throw new Error('embed boom') }, stopOcr: async () => undefined })
+    expect(errors).toHaveBeenCalledWith('[khipu] embeddings close error: embed boom')
+  })
+
   it('accepts an archive that is already closed', async () => {
     const db = new Database(':memory:')
     db.close()

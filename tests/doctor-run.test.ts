@@ -9,7 +9,7 @@ import { registryFromReport } from '../src/plugins/platform-registry'
 const NO_PLUGIN_LIST = { listPath: '/run/khipu.plugins.json', listPresent: false, ignoredByProfile: false, loaded: [], skipped: [] }
 import type { CommandResult, CommandRunner } from '../src/sync-agent/launchctl'
 import { buildPathEnv, buildSyncAgentPlist } from '../src/sync-agent/plist'
-import { SYNC_AGENT_LABEL, resolveSyncAgentPaths } from '../src/sync-agent/settings'
+import { SYNC_AGENT_LABEL, SYNC_AGENT_LIMITS, resolveSyncAgentPaths } from '../src/sync-agent/settings'
 
 const NOW = new Date('2026-12-12T12:00:00Z')
 const nowSeconds = NOW.getTime() / 1000
@@ -39,7 +39,7 @@ const paths = () => resolveSyncAgentPaths({ projectRoot: root, homeDir: home, no
 
 function installCurrentAgent(): void {
   const p = paths()
-  fs.writeFileSync(p.plistPath, buildSyncAgentPlist({ label: SYNC_AGENT_LABEL, paths: p, pathEnv: buildPathEnv(p.nodePath), exitTimeoutSeconds: 40 }))
+  fs.writeFileSync(p.plistPath, buildSyncAgentPlist({ label: SYNC_AGENT_LABEL, paths: p, pathEnv: buildPathEnv(p.nodePath), exitTimeoutSeconds: SYNC_AGENT_LIMITS.exitTimeoutSeconds }))
 }
 
 function writeLog(lines: string[]): void {

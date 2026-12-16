@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { checkMcpAgent, checkSyncAgent, launchdNotApplicable, syncAgentLayout } from '../src/doctor/agent-checks'
 import type { AgentFacts } from '../src/doctor/types'
 import { buildPathEnv, buildSyncAgentPlist } from '../src/sync-agent/plist'
-import { SYNC_AGENT_LABEL, resolveSyncAgentPaths } from '../src/sync-agent/settings'
+import { SYNC_AGENT_LABEL, SYNC_AGENT_LIMITS, resolveSyncAgentPaths } from '../src/sync-agent/settings'
 
 const HOME = '/Users/example'
 const ROOT = '/Users/example/khipuchat'
@@ -12,7 +12,7 @@ const CURRENT_PLIST = buildSyncAgentPlist({
   label: SYNC_AGENT_LABEL,
   paths,
   pathEnv: buildPathEnv(NODE),
-  exitTimeoutSeconds: 40,
+  exitTimeoutSeconds: SYNC_AGENT_LIMITS.exitTimeoutSeconds,
 })
 
 // The definition that crash-looped for weeks: it ran a script deleted from the project.
@@ -72,6 +72,19 @@ describe('checkSyncAgent', () => {
     expect(findings[0].message).toBe(`the definition runs files that no longer exist: ${ROOT}/src/sync.ts`)
     expect(findings[0].fix).toBe('khipu setup-sync')
     expect(findings[1].message).toBe('loaded but not running (launched 106235 times, last exit code 1)')
+  })
+
+  it('warns about a definition that gives the daemon less time to stop than the current setup', () => {
+    const plistXml = buildSyncAgentPlist({ label: SYNC_AGENT_LABEL, paths, pathEnv: buildPathEnv(NODE), exitTimeoutSeconds: 40 })
+    expect(checkSyncAgent(facts({ plistXml }), ctx)).toEqual([
+      {
+        status: 'warn',
+        check: 'sync agent',
+        message: 'the definition gives the daemon 40 s to stop (current setup: 60 s), so launchd may kill a slow stop',
+        fix: 'khipu setup-sync',
+      },
+      { status: 'ok', check: 'sync agent', message: 'running (supervisor pid 100, daemon pid 101)' },
+    ])
   })
 
   it('warns about an older definition whose files still exist', () => {

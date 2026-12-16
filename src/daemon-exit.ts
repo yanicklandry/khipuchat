@@ -18,13 +18,13 @@ export const OCR_STOP_TIMEOUT_MS = 1_000
 const errorMessage = (err: unknown): string => err instanceof Error ? err.message : String(err)
 
 /** Resolves after `ms` or when `work` settles, whichever comes first. Never rejects. */
-async function within(work: () => Promise<unknown>, ms: number, what: string): Promise<void> {
+async function within(work: () => Promise<unknown>, ms: number, what: string, label: string): Promise<void> {
   let timer: NodeJS.Timeout | undefined
   const expired = new Promise<void>((resolve) => { timer = setTimeout(resolve, ms) })
   try {
     await Promise.race([
       Promise.resolve().then(work).then(() => undefined, (err: unknown) => {
-        console.error(`[sync] ${what} error: ${errorMessage(err)}`)
+        console.error(`${label} ${what} error: ${errorMessage(err)}`)
       }),
       expired,
     ])
@@ -34,6 +34,8 @@ async function within(work: () => Promise<unknown>, ms: number, what: string): P
 }
 
 export interface ReleaseDeps {
+  /** Log prefix; default "[sync]". */
+  readonly label?: string
   readonly closeEmbeddings?: () => void
   readonly stopOcr?: () => Promise<void>
   readonly ocrTimeoutMs?: number
@@ -41,20 +43,21 @@ export interface ReleaseDeps {
 
 /**
  * Refuses new embedding runs (a late cycle must not load a new ONNX session), stops the OCR
- * worker thread (a live Worker keeps the event loop alive), then closes the archive.
- * Never rejects.
+ * worker thread (a live Worker keeps the event loop alive), then closes the archive, if one
+ * was opened. Never rejects.
  */
-export async function releaseNativeResources(database: Database.Database, deps: ReleaseDeps = {}): Promise<void> {
+export async function releaseNativeResources(database: Database.Database | null, deps: ReleaseDeps = {}): Promise<void> {
+  const label = deps.label ?? '[sync]'
   try {
     (deps.closeEmbeddings ?? closeEmbeddings)()
   } catch (err) {
-    console.error(`[sync] embeddings close error: ${errorMessage(err)}`)
+    console.error(`${label} embeddings close error: ${errorMessage(err)}`)
   }
-  await within(deps.stopOcr ?? terminateOcr, deps.ocrTimeoutMs ?? OCR_STOP_TIMEOUT_MS, 'OCR worker stop')
+  await within(deps.stopOcr ?? terminateOcr, deps.ocrTimeoutMs ?? OCR_STOP_TIMEOUT_MS, 'OCR worker stop', label)
   try {
-    if (database.open) database.close()
+    if (database?.open === true) database.close()
   } catch (err) {
-    console.error(`[sync] archive close error: ${errorMessage(err)}`)
+    console.error(`${label} archive close error: ${errorMessage(err)}`)
   }
 }
 
@@ -77,13 +80,14 @@ export function describeActiveResources(resources: readonly string[] = process.g
  */
 export function endWhenIdle(
   code: number,
-  options: { graceMs?: number; exit?: (code: number) => void } = {},
+  options: { graceMs?: number; exit?: (code: number) => void; label?: string } = {},
 ): NodeJS.Timeout {
   const graceMs = options.graceMs ?? NATURAL_EXIT_GRACE_MS
   const exit = options.exit ?? ((c: number) => process.exit(c))
+  const label = options.label ?? '[sync]'
   process.exitCode = code
   const timer = setTimeout(() => {
-    console.error(`[sync] still busy ${graceMs / 1000} s after shutdown (${describeActiveResources()}): forcing exit`)
+    console.error(`${label} still busy ${graceMs / 1000} s after shutdown (${describeActiveResources()}): forcing exit`)
     exit(code)
   }, graceMs)
   timer.unref()

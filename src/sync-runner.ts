@@ -4,6 +4,7 @@ import type { AccountRegistry } from './account-registry'
 import { loadRegistry } from './account-registry'
 import { getPlatformLastSyncedAt, setPlatformLastSyncedAt, rebuildFtsIndex } from './db'
 import { rebuildEmbeddings } from './index-embeddings'
+import { AccountsSyncFailedError } from './sync-runner-errors'
 import { runIngest } from './ingest-context'
 import { forgetQuarantined as forgetQuarantined_, withChatRunOptions } from './platforms/chat-quarantine'
 
@@ -125,8 +126,8 @@ export async function runSyncEntrypoint(
 
   // No config file and legacy env unset => zero accounts. Preserve the legacy
   // single-account behavior: build the `default` adapter and run it directly so
-  // its own missing-credential message + process.exit(1) fire (Req 3.3). When
-  // accounts exist, delegate to the per-account fan-out unchanged.
+  // its own MissingCredentialsError reaches the caller, which prints it and exits 1
+  // (Req 3.3). When accounts exist, delegate to the per-account fan-out unchanged.
   if (registry.listAccounts(platform).length === 0) {
     const adapter = factory('default', { name: 'default', fields: {} })
     await runPlatformSync(adapter, db, argv)
@@ -142,7 +143,7 @@ export async function runSyncEntrypoint(
   const failures = outcomes.filter((o) => !o.ok)
   if (failures.length > 0) {
     const detail = failures.map((f) => `${f.account}: ${f.error}`).join('; ')
-    throw new Error(`${failures.length} of ${outcomes.length} account(s) failed to sync: ${detail}`)
+    throw new AccountsSyncFailedError(`${failures.length} of ${outcomes.length} account(s) failed to sync: ${detail}`)
   }
 
   return outcomes

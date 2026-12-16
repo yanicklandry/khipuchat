@@ -12,6 +12,8 @@ import { initDb, upsertChat, insertMessage, insertMessagesAtomically, getLastSyn
 import { exitIfHostUnsupported } from '../../platform-capabilities'
 import { resolveDbPathOrExit } from '../../db-path'
 import { runSyncEntrypoint } from '../../sync-runner'
+import { runCli } from '../../cli-exit'
+import { MissingCredentialsError } from '../missing-credentials'
 import { isIndexed } from '../../vec-db'
 import { embedNewMessages, embedNewChats } from '../../index-embeddings'
 import type { Platform, PlatformAdapter } from '../../platforms/types'
@@ -148,27 +150,23 @@ export async function runIncrementalImpl(client: BeeperFacebookClient, since: Da
   run.finish()
 }
 
+function missingToken(): MissingCredentialsError {
+  return new MissingCredentialsError('facebook', ['BEEPER_ACCESS_TOKEN'], 'BEEPER_ACCESS_TOKEN is not set. Open Beeper Desktop and export it, then re-run.')
+}
+
 export function createFacebookAdapter(account: string, credentials: AccountCredentials): PlatformAdapter {
   return {
     platform: 'facebook' as Platform,
     account,
     async runBackfill(_db: Database.Database): Promise<void> {
       const token = credentials.fields['BEEPER_ACCESS_TOKEN'] ?? ''
-      if (!token) {
-        process.stderr.write('[facebook] BEEPER_ACCESS_TOKEN is not set. Open Beeper Desktop and export it, then re-run.\n')
-        process.exit(1)
-        return
-      }
+      if (!token) throw missingToken()
       const fetcher = createFacebookAttachmentFetcher(token)
       await runBackfillImpl(createBeeperFacebookClient(token), account, fetcher)
     },
     async syncIncremental(_db: Database.Database, since: Date): Promise<void> {
       const token = credentials.fields['BEEPER_ACCESS_TOKEN'] ?? ''
-      if (!token) {
-        process.stderr.write('[facebook] BEEPER_ACCESS_TOKEN is not set. Open Beeper Desktop and export it, then re-run.\n')
-        process.exit(1)
-        return
-      }
+      if (!token) throw missingToken()
       const fetcher = createFacebookAttachmentFetcher(token)
       await runIncrementalImpl(createBeeperFacebookClient(token), since, account, fetcher)
     },
@@ -188,8 +186,5 @@ async function main(): Promise<void> {
 }
 
 if (require.main === module) {
-  main().then(() => process.exit(0)).catch((err: unknown) => {
-    console.error(err)
-    process.exit(1)
-  })
+  void runCli(main)
 }
