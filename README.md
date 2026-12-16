@@ -28,7 +28,7 @@ The daemon syncs by itself. To run a one-off sync of a platform:
 docker compose run --rm sync khipu sync discord
 ```
 
-Telegram needs a [session created on your own machine](docs/DEPLOYMENT.md#telegram-session) first. iMessage, WhatsApp, Zalo, and Facebook Messenger do not run in a container.
+Telegram needs a [session created on your own machine](docs/DEPLOYMENT.md#telegram-session) first. iMessage, WhatsApp, Zalo, and Facebook Messenger (Beeper or fbbridge live capture) do not run in a container.
 
 ## Prerequisites
 
@@ -364,6 +364,79 @@ On the first run, the account is linked to the Zalo user logged in to Zalo PC, a
 **Manual fallback: Export Data**
 For a single conversation that Zalo PC does not hold locally, Zalo PC's own Settings, Data, Export Data feature can save it to a file, one conversation at a time. KhipuChat does not read these exports; keep them as a personal backup.
 
+## Facebook Messenger without Beeper
+
+By default Facebook Messenger syncs through Beeper Desktop. With `FACEBOOK_BACKEND=direct` khipuchat syncs it without Beeper, in two complementary ways:
+
+- **Export import** (`khipu import facebook-export`): reads Facebook's own data exports. No sign-in, no account risk. Use it for your full history.
+- **Live capture** (`fbbridge`, a small Go program in `tools/fbbridge`): stays signed in to messenger.com like an open browser tab and records new messages, including end-to-end encrypted chats, into a local file that `khipu sync facebook` reads.
+
+**Account risk.** Facebook does not allow third-party clients. Live capture can make Facebook ask you to confirm your account (a "checkpoint") or, at worst, lock it. To keep the risk low, fbbridge only reads: it never sends, reacts or marks anything as read, keeps one connection like a single tab, signs in only with cookies you copy from your browser (never a password), and stops at the first checkpoint instead of retrying. The export import has none of this risk.
+
+### Import your history from Facebook's exports
+
+1. On facebook.com: **Settings**, **Accounts Center**, **Your information and permissions**, **Download your information**. Choose **Specific types of information**, tick **Messages**, then **Download to device** with **Date range: All time**, **Format: JSON**, **Media quality: High**. Facebook emails you when the files are ready; download every part.
+2. For end-to-end encrypted chats, which the export above does not include: in Messenger, **Settings**, **Privacy and safety**, **End-to-end encrypted chats**, **Message storage**, and download your secure storage data (names can differ between app versions).
+3. Import (pass every zip part, or the unzipped folder):
+
+```bash
+khipu import facebook-export ~/Downloads/facebook-*.zip
+```
+
+The import stores each conversation as a Facebook chat with its messages and photos, repairs accented letters and emoji, and prints only counts. Re-running never duplicates. It finds which participant is you from the export itself; if it cannot, it says so, and you re-run with `--me "Your Name"` (your name as shown in the export). `--account <name>` stores the history under another Facebook account. The secure storage format is not publicly documented: files the importer does not recognise are counted as skipped, not guessed at.
+
+### Live capture with fbbridge (macOS)
+
+1. Build fbbridge once (needs Go; install it with `brew install go` if `go version` fails):
+
+```bash
+tools/fbbridge/build.sh
+```
+
+2. Copy three cookies from your browser. Open a private window, sign in at messenger.com, open the developer tools (**Application** or **Storage**, then **Cookies**, `https://www.messenger.com`), and save the values of `c_user`, `xs` and `datr` in a file only you can read, for example `~/fb-cookies.json`:
+
+```json
+{ "c_user": "<value>", "xs": "<value>", "datr": "<value>" }
+```
+
+Then close the private window **without logging out** (logging out ends the session fbbridge will use).
+
+3. Sign fbbridge in, delete the cookie file, and keep fbbridge running with a launchd agent:
+
+```bash
+chmod 600 ~/fb-cookies.json
+```
+
+```bash
+khipu facebook login --cookies ~/fb-cookies.json
+```
+
+```bash
+rm ~/fb-cookies.json
+```
+
+```bash
+khipu facebook agent-plist > ~/Library/LaunchAgents/com.khipuchat.fbbridge.default.plist
+```
+
+```bash
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.khipuchat.fbbridge.default.plist
+```
+
+4. Switch the sync to the direct backend: add `FACEBOOK_BACKEND=direct` to `.env`, then restart the sync agent:
+
+```bash
+launchctl kickstart -k gui/$(id -u)/com.khipuchat.sync
+```
+
+5. Check it: `khipu facebook status` and `khipu doctor` show whether fbbridge is signed in and running.
+
+If Facebook asks you to confirm your account, fbbridge stops and `khipu doctor` reports it. Sign in at messenger.com in a browser, clear the prompt, then repeat steps 2 and 3 (`khipu facebook login`); the agent picks the new session up on its next start (`launchctl kickstart -k gui/$(id -u)/com.khipuchat.fbbridge.default`).
+
+More accounts: pass `--account <name>` to `login` and `agent-plist`, and list the accounts under `facebook` in `khipu.config.json`. Each account keeps its own folder under `~/.local/share/khipuchat/facebook/` (or `FB_DIRECT_STATE_DIR`).
+
+Known limits: live capture records messages from the moment fbbridge runs plus what Messenger shows on connect, not older history (use the export for that); history from the export and from fbbridge may appear as separate chats when Facebook uses different conversation ids for them; fbbridge relies on Messenger's private web protocol through mautrix-meta and can break when Facebook changes it (update `tools/fbbridge`, see its README). fbbridge is AGPL-3.0, built from source on your machine, and runs as a separate program.
+
 ## Multi-account configuration
 
 By default, KhipuChat reads credentials from environment variables. For multiple accounts on the same platform, or to choose which platforms the sync daemon runs, create a `khipu.config.json` file in the project root:
@@ -392,7 +465,7 @@ By default, KhipuChat reads credentials from environment variables. For multiple
 - iMessage, WhatsApp and Zalo need no credential field; `{ "name": "default" }` is enough. With this file, only its fields are used: if you set `WHATSAPP_SESSION`, `ZALO_SESSION` or `ZALO_UID` in `.env`, add them to the entry too (for example `"ZALO_SESSION": "$ZALO_SESSION"`), or the default session path is used and a QR login can start.
 - Once the file lists any account, the sync daemon only runs the platforms listed in it, even if other credentials are in `.env`. This is how to leave a platform out of background sync. Running `khipu sync <platform>` by hand for a platform left out uses a `default` account with no credential fields, so it works only for platforms that need none (iMessage, WhatsApp, Zalo, Signal with `SIGNAL_BACKEND=cli`) or that read `.env` themselves (Telegram).
 
-An account entry without its token is not skipped: for Slack, Discord, email, Facebook and Signal (Beeper backend), a missing `SLACK_USER_TOKEN`, `DISCORD_TOKEN`, `EMAIL_IMAP_*` or `BEEPER_ACCESS_TOKEN` field stops the whole sync daemon, not only that platform. List those fields for every such account.
+An account entry without its token is not skipped: for Slack, Discord, email, Facebook (Beeper backend) and Signal (Beeper backend), a missing `SLACK_USER_TOKEN`, `DISCORD_TOKEN`, `EMAIL_IMAP_*` or `BEEPER_ACCESS_TOKEN` field stops the whole sync daemon, not only that platform. List those fields for every such account.
 
 When `khipu.config.json` is absent or is an empty object (`{}`), the single-account env-var resolution is used as a fallback. A file whose platforms hold only empty lists, or only unknown keys, turns the fallback off too, so nothing is synced.
 

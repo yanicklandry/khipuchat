@@ -64,7 +64,7 @@
   - _Boundary: doctor_
   - _Depends: 2.3_
 
-- [ ] 4.2 CLI routing, env example, docs
+- [x] 4.2 CLI routing, env example, docs
   - `khipu` routes and help for `import facebook-export` and `facebook login|status`; `.env.example` entries; README section with the owner's exact steps and the risk statement; steering tech.md updated.
   - Observable completion: router unit tests; docs reviewed for synthetic data only.
   - _Requirements: 8.1, 8.2, 8.3_
