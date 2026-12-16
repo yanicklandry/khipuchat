@@ -28,7 +28,7 @@
   - _Requirements: 4.1, 4.4_
   - _Boundary: direct/mapping_
 
-- [ ] 2.3 Direct adapter
+- [x] 2.3 Direct adapter
   - `createFacebookDirectAdapter`: state dir per account, not-signed-in and stopped-bridge messages, ingest from the offset, images through `storeMedia` + OCR, embeddings for touched chats, offset saved only after success; no network.
   - Observable completion: integration test against a fixture spool and an in-memory archive: incremental reads, no duplicates on re-read, a DB failure keeps the offset, missing image file archives the message without media, an empty spool writes nothing.
   - _Requirements: 4.2, 4.3, 4.5, 4.7, 5.1, 5.2, 7.6_
