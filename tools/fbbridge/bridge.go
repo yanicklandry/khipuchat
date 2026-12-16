@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -34,6 +35,9 @@ func (p Paths) Contacts() string { return filepath.Join(p.Dir, "contacts.json") 
 func (p Paths) Status() string   { return filepath.Join(p.Dir, "status.json") }
 func (p Paths) Spool() string    { return filepath.Join(p.Dir, "spool.ndjson") }
 func (p Paths) Media() string    { return filepath.Join(p.Dir, "media") }
+
+// HeartbeatInterval is how often a running bridge rewrites status.json.
+const HeartbeatInterval = 10 * time.Minute
 
 // Status is what khipuchat (khipu doctor, the adapter) reads about the bridge.
 type Status struct {
@@ -142,6 +146,7 @@ type Bridge struct {
 	http     *http.Client
 	stop     context.CancelCauseFunc
 	e2eeOnce sync.Once
+	e2eeUp   atomic.Bool
 }
 
 // Run keeps one long-lived connection, like an open Messenger tab, until ctx
@@ -188,7 +193,17 @@ func Run(ctx context.Context, p Paths, maxDuration time.Duration, log zerolog.Lo
 		return err
 	}
 	writeStatus(p, Status{State: "running"})
-	<-ctx.Done()
+	// Heartbeat: khipu doctor warns when a running bridge stops refreshing its status.
+	heartbeat := time.NewTicker(HeartbeatInterval)
+	defer heartbeat.Stop()
+	for running := true; running; {
+		select {
+		case <-ctx.Done():
+			running = false
+		case <-heartbeat.C:
+			writeStatus(p, Status{State: "running", E2EE: b.e2eeUp.Load()})
+		}
+	}
 	b.cli.Disconnect()
 	if b.wa != nil {
 		b.wa.Disconnect()
@@ -236,6 +251,7 @@ func (b *Bridge) connectE2EE(ctx context.Context) {
 		return
 	}
 	b.wa = wa
+	b.e2eeUp.Store(true)
 	writeStatus(b.p, Status{State: "running", E2EE: true})
 }
 

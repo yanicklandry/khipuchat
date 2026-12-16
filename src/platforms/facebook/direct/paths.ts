@@ -50,6 +50,11 @@ export function bridgeBinary(env: NodeJS.ProcessEnv = process.env): string {
   return env[BRIDGE_BIN_VAR] || path.join(REPO_ROOT, 'tools', 'fbbridge', 'bin', 'fbbridge')
 }
 
+/** The launchd label of an account's fbbridge agent. */
+export function agentLabel(account: string): string {
+  return `com.khipuchat.fbbridge.${account.replace(/[^A-Za-z0-9.-]/g, '-')}`
+}
+
 export const BUILD_HINT = 'Build it with: tools/fbbridge/build.sh (needs Go: brew install go)'
 
 export const stateFiles = (dir: string) => ({

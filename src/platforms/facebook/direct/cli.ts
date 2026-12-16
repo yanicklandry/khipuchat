@@ -11,7 +11,7 @@ import fs from 'fs'
 import path from 'path'
 import { loadRegistry, type AccountRegistry } from '../../../account-registry'
 import { selectedFacebookBackend } from '../backend-select'
-import { BUILD_HINT, bridgeBinary, needsOwner, readBridgeStatus, stateDirFor, stateFiles } from './paths'
+import { BUILD_HINT, agentLabel, bridgeBinary, needsOwner, readBridgeStatus, stateDirFor, stateFiles } from './paths'
 import { loadOffset } from './spool'
 
 export const FACEBOOK_USAGE = `Usage: khipu facebook <command>
@@ -174,7 +174,7 @@ export async function runFacebookCli(argv: readonly string[], deps: FacebookCliD
       return status(deps)
     case 'agent-plist': {
       const dir = stateDirFor(cmd.account, fieldsFor(deps, cmd.account), deps.env)
-      deps.out(agentPlist(`com.khipuchat.fbbridge.${cmd.account.replace(/[^A-Za-z0-9.-]/g, '-')}`, bridgeBinary(deps.env), dir, path.join(dir, 'fbbridge.log')))
+      deps.out(agentPlist(agentLabel(cmd.account), bridgeBinary(deps.env), dir, path.join(dir, 'fbbridge.log')))
       return 0
     }
   }

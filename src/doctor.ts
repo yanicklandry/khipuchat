@@ -10,6 +10,10 @@ import { resolveDbPath } from './db-path'
 import { DeploymentConfigError, detectHostCapabilities } from './deployment'
 import { checkMcpAgent, checkSyncAgent, launchdNotApplicable, syncAgentLayout, type SyncAgentLayout } from './doctor/agent-checks'
 import { checkAgentNode, checkCredentials, checkLogSize, checkNodeVersion } from './doctor/environment-checks'
+import { checkFacebookDirect } from './doctor/facebook-checks'
+import { loadRegistry } from './account-registry'
+import { selectedFacebookBackend } from './platforms/facebook/backend-select'
+import { agentLabel, bridgeBinary, readBridgeStatus, stateDirFor, stateFiles } from './platforms/facebook/direct/paths'
 import { formatReport } from './doctor/report'
 import {
   TAIL_BYTES,
@@ -227,6 +231,24 @@ export async function runDoctor(argv: readonly string[], deps: DoctorDeps, outpu
       configReadError = errorCode(err)
     }
     return checkCredentials({ configText, configReadError, env, pluginPlatforms: platforms.pluginPlatforms() })
+  })
+  await guard('facebook', () => {
+    if (selectedFacebookBackend(env) !== 'direct') return []
+    const registry = loadRegistry(configPath, env)
+    const listed = registry.listAccounts('facebook')
+    const accounts = (listed.length > 0 ? listed : ['default']).map((account) => {
+      const fields = listed.includes(account) ? registry.credentialsFor('facebook', account).fields : {}
+      const stateDir = stateDirFor(account, fields, env, deps.homeDir)
+      return {
+        account,
+        stateDir,
+        signedIn: deps.exists(stateFiles(stateDir).cookies),
+        status: readBridgeStatus(stateDir),
+        agentLabel: agentLabel(account),
+      }
+    })
+    const binary = bridgeBinary(env)
+    return checkFacebookDirect({ backend: 'direct', binary, built: deps.exists(binary), accounts, now })
   })
   await guard('freshness', async () => {
     let archive: ArchiveChecks

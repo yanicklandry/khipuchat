@@ -57,7 +57,7 @@
   - _Depends: 3.1_
 
 - [ ] 4. Integration
-- [ ] 4.1 Doctor checks
+- [x] 4.1 Doctor checks
   - When the direct backend is selected: per account, bridge built, signed in, last state; error for logged-out/checkpoint with the fix command; warning when the status is older than the stale limit while running; no secrets or content.
   - Observable completion: unit tests for each finding.
   - _Requirements: 6.1, 6.2, 6.3, 6.4_

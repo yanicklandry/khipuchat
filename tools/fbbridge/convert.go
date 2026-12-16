@@ -17,7 +17,7 @@ type PendingImage struct {
 	Mime   string
 	Width  int64
 	Height int64
-	URL    string                                     // unencrypted thread: plain HTTPS CDN URL
+	URL    string                                      // unencrypted thread: plain HTTPS CDN URL
 	FB     *waMediaTransport.WAMediaTransport_Integral // encrypted chat: decrypted by whatsmeow
 }
 
