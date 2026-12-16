@@ -27,7 +27,7 @@ Two Beeper-free paths for Facebook Messenger, next to the unchanged Beeper backe
 - The Beeper Facebook adapter files (`client.ts`, `sync.ts`, `image-sync.ts`) stay unchanged except the entry point choosing the factory.
 
 ### Allowed Dependencies
-- Existing `unzipper` dependency for reading zip exports in place. No new npm dependency.
+- `unzipper` for reading zip exports in place: already installed (optional transitive dependency of whatsapp-web.js), now a direct dependency at the same version, with local typings in `src/types/unzipper.d.ts`. No other new npm dependency.
 - Go modules: `go.mau.fi/mautrix-meta` (pinned commit), `go.mau.fi/whatsmeow`, `github.com/mattn/go-sqlite3`.
 
 ### Revalidation Triggers
@@ -73,19 +73,20 @@ src/platforms/facebook/
   direct/spool.ts          read complete lines from an offset; offset file load/save
   direct/mapping.ts        pure: spool record => Chat / Message / image items
   direct/sync.ts           createFacebookDirectAdapter
-  direct/login.ts          `khipu facebook login|status` (spawns fbbridge)
+  direct/cli.ts            `khipu facebook login|status|agent-plist` (spawns fbbridge for login)
   export/source.ts         folder or zip reader (list + read)
   export/parse.ts          pure: DYI and secure-storage JSON => conversations, mojibake fix
   export/importer.ts       writes conversations, photos; counts
   export/cli.ts            `khipu import facebook-export`
 src/doctor/facebook-checks.ts  pure checks for the direct backend
+src/types/unzipper.d.ts        minimal typings for unzipper
 ```
 
 ### Modified Files
 - `src/platforms/facebook/sync.ts`: `main()` uses `resolveFacebookFactory()`.
 - `src/watch.ts`: `facebook: (a, c) => resolveFacebookFactory()(a, c)`.
 - `src/platform-capabilities.ts`: facebook requirement `local-session` in both backends; configured without a Beeper token when direct.
-- `src/account-registry.ts`: synthesize a `default` facebook account when `FACEBOOK_BACKEND=direct`; legacy env vars include `FB_DIRECT_STATE_DIR`.
+- `src/account-registry.ts`: synthesize a `default` facebook account when `FACEBOOK_BACKEND=direct`, with no fields: `FB_DIRECT_STATE_DIR` is a base folder that `stateDirFor` joins with the account, so the folder is the same whether or not a Beeper token also defines the account.
 - `src/khipu.ts`: `import facebook-export`, `facebook login|status` routes and help.
 - `src/doctor.ts`: add facebook direct findings.
 - `.env.example`, `README.md`, `.kiro/steering/tech.md`.
@@ -138,10 +139,10 @@ Reads from `offset` to the last `\n`; a trailing partial line is left for next t
 `parseConversation(json, relPath): ParsedConversation | null`, `fixMojibake(s)`. DYI shape: `participants[].name`, `messages[].sender_name|timestamp_ms|content|photos[].uri|is_unsent`, `title`, `thread_path`. Secure-storage shape (field names unverified against a real export, so detection is tolerant): `participants` (strings or objects), `threadName`, `messages[].senderName|timestamp|text|media[].uri|isUnsent`. Owner detection: the export has no "is me" flag; the importer takes the owner's name from `--me <name>` or, when absent, the participant present in every conversation.
 
 ## Data Models
-No schema change. Chat `external_id`: direct backend uses `thread_id`; the importer uses the numeric suffix of `thread_path` (`inbox/name_1234567890` => `1234567890`), which is the same thread id Messenger uses, so import and live rows meet in one chat when the ids agree; otherwise `export:<thread_path>`. Message `external_id`: direct uses `message_id`; the importer uses `export:<sha1(chat, sender, timestamp_ms, text)>` (exports carry no message ids), stable across re-imports.
+No schema change. Chat `external_id`: direct backend uses `thread_id`; the importer uses the numeric suffix of `thread_path` (`inbox/name_1234567890` => `1234567890`), which is the same thread id Messenger uses, so import and live rows meet in one chat when the ids agree; otherwise `export:<thread_path>`. Message `external_id`: direct uses `message_id`; the importer uses `export:<sha1(chat, sender, timestamp_ms, text, photo file names, occurrence)>` (exports carry no message ids), stable across re-imports and across export layouts. Because the two id schemes never match, the importer skips a message when the chat already holds a non-export row with the same second and text (live capture stored it first). The first spool read and full re-reads run in a backfill ingest scope, so fbbridge's first snapshot does not count as new live messages.
 
 ## Error Handling
-- Sidecar: permanent session errors => status + exit 3, never auto-retried; transient socket errors => messagix backoff (1 s doubling, 5 min cap).
+- Sidecar: permanent session errors => status + exit 3 (exit 0 with `--launchd`, which the generated launchd agent uses so KeepAlive leaves it stopped), never auto-retried; a 10-minute status heartbeat while running; transient socket errors => messagix backoff (1 s doubling, 5 min cap).
 - Adapter: unreadable line => skipped and counted; DB error => throw, offset unchanged.
 - Importer: bad file => skipped and counted; summary without content.
 
