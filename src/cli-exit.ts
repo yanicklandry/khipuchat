@@ -12,6 +12,7 @@
 import { currentDb } from './db'
 import { endWhenIdle, releaseNativeResources } from './daemon-exit'
 import { MissingCredentialsError } from './platforms/missing-credentials'
+import { AccountsSyncFailedError } from './sync-runner-errors'
 
 export type CliMain = () => Promise<number | void>
 
@@ -24,6 +25,8 @@ export interface RunCliOptions {
   readonly release?: () => Promise<void>
   /** Test seam: ends the process with the code (default endWhenIdle). */
   readonly end?: (code: number) => void
+  /** Test seam: waits until stdout and stderr have written everything (default flushOutput). */
+  readonly flush?: () => Promise<void>
 }
 
 /**
@@ -32,7 +35,23 @@ export interface RunCliOptions {
  */
 export function defaultFormatError(err: unknown): unknown {
   if (err instanceof MissingCredentialsError) return `[${err.platform}] ${err.message}`
+  // Its message already lists each account's error; the stack of the summary says nothing.
+  if (err instanceof AccountsSyncFailedError) return err.message
   return err
+}
+
+const FLUSH_POLL_MS = 20
+
+/**
+ * Resolves once nothing is left to write on `streams`. Output to a pipe is asynchronous: a
+ * slow reader (`khipu search ... | less`) can leave writes pending, and the forced exit of
+ * endWhenIdle would drop them. Waits as long as a natural end would; the polling timer is
+ * ref'd only while something is still pending, so it adds nothing to an idle process.
+ */
+export async function flushOutput(streams: ReadonlyArray<{ readonly writableLength: number }> = [process.stdout, process.stderr]): Promise<void> {
+  while (streams.some((stream) => stream.writableLength > 0)) {
+    await new Promise((resolve) => setTimeout(resolve, FLUSH_POLL_MS))
+  }
 }
 
 /** The code main left in process.exitCode (a number or a numeric string), else 0. */
@@ -57,6 +76,8 @@ export async function runCli(main: CliMain, options: RunCliOptions = {}): Promis
     code = 1
   }
   await (options.release ?? (() => releaseNativeResources(currentDb(), { label })))()
+  // The forced-exit grace starts once the output is written, so it can never cut it short.
+  await (options.flush ?? flushOutput)()
   ;(options.end ?? ((c: number) => { endWhenIdle(c, { label }) }))(code)
   return code
 }

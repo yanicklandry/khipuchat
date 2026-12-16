@@ -4,6 +4,7 @@ import type { AccountRegistry } from './account-registry'
 import { loadRegistry } from './account-registry'
 import { getPlatformLastSyncedAt, setPlatformLastSyncedAt, rebuildFtsIndex } from './db'
 import { rebuildEmbeddings } from './index-embeddings'
+import { AccountsSyncFailedError } from './sync-runner-errors'
 import { runIngest } from './ingest-context'
 import { forgetQuarantined as forgetQuarantined_, withChatRunOptions } from './platforms/chat-quarantine'
 
@@ -142,7 +143,7 @@ export async function runSyncEntrypoint(
   const failures = outcomes.filter((o) => !o.ok)
   if (failures.length > 0) {
     const detail = failures.map((f) => `${f.account}: ${f.error}`).join('; ')
-    throw new Error(`${failures.length} of ${outcomes.length} account(s) failed to sync: ${detail}`)
+    throw new AccountsSyncFailedError(`${failures.length} of ${outcomes.length} account(s) failed to sync: ${detail}`)
   }
 
   return outcomes

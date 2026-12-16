@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { initDb } from '../src/db'
 import { EmbeddingsClosedError, embed } from '../src/embeddings'
-import { defaultFormatError, runCli } from '../src/cli-exit'
+import { defaultFormatError, flushOutput, runCli } from '../src/cli-exit'
+import { AccountsSyncFailedError } from '../src/sync-runner-errors'
 import { MissingCredentialsError } from '../src/platforms/missing-credentials'
 
 // The in-process half of src/cli-exit.ts; tests/cli-exit.test.ts runs the real entry points.
@@ -17,6 +18,7 @@ async function record(main: () => Promise<number | void>, formatError?: (err: un
   const code = await runCli(main, {
     ...(formatError !== undefined ? { formatError } : {}),
     release: async () => { steps.push('release') },
+    flush: async () => { steps.push('flush') },
     end: (c) => { steps.push(`end ${c}`) },
   })
   return { code, steps }
@@ -25,8 +27,8 @@ async function record(main: () => Promise<number | void>, formatError?: (err: un
 describe('runCli', () => {
   it('ends with the code main returns, after the release, never through process.exit', async () => {
     const exit = vi.spyOn(process, 'exit').mockImplementation((() => { throw new Error('process.exit') }) as never)
-    expect(await record(async () => 3)).toEqual({ code: 3, steps: ['release', 'end 3'] })
-    expect(await record(async () => 0)).toEqual({ code: 0, steps: ['release', 'end 0'] })
+    expect(await record(async () => 3)).toEqual({ code: 3, steps: ['release', 'flush', 'end 3'] })
+    expect(await record(async () => 0)).toEqual({ code: 0, steps: ['release', 'flush', 'end 0'] })
     expect(exit).not.toHaveBeenCalled()
   })
 
@@ -39,7 +41,7 @@ describe('runCli', () => {
   it('ends with 1 and prints the error when main throws, and still releases', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const boom = new Error('boom')
-    expect(await record(async () => { throw boom })).toEqual({ code: 1, steps: ['release', 'end 1'] })
+    expect(await record(async () => { throw boom })).toEqual({ code: 1, steps: ['release', 'flush', 'end 1'] })
     expect(errors).toHaveBeenCalledWith(boom)
   })
 
@@ -65,8 +67,30 @@ describe('defaultFormatError', () => {
     expect(defaultFormatError(err)).toBe('[discord] DISCORD_TOKEN is not set. Export it and re-run.')
   })
 
+  it('prints failed accounts as their one-line summary, without the stack', () => {
+    const err = new AccountsSyncFailedError('2 of 2 account(s) failed to sync: work: DISCORD_TOKEN is not set. Export it and re-run.')
+    expect(defaultFormatError(err)).toBe('2 of 2 account(s) failed to sync: work: DISCORD_TOKEN is not set. Export it and re-run.')
+  })
+
   it('keeps any other error whole, so its stack is printed', () => {
     const err = new Error('unexpected')
     expect(defaultFormatError(err)).toBe(err)
+  })
+})
+
+describe('flushOutput', () => {
+  it('resolves at once when nothing is pending', async () => {
+    await flushOutput([{ writableLength: 0 }, { writableLength: 0 }])
+  })
+
+  it('waits until every stream has written its pending output', async () => {
+    const stream = { writableLength: 10 }
+    let done = false
+    const flushed = flushOutput([stream, { writableLength: 0 }]).then(() => { done = true })
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect(done).toBe(false)
+    stream.writableLength = 0
+    await flushed
+    expect(done).toBe(true)
   })
 })

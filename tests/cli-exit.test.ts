@@ -158,6 +158,32 @@ describe.skipIf(!HAS_MODEL)('one-shot commands that used the embedding model end
   }, TEST_TIMEOUT_MS)
 })
 
+describe('output to a slow reader', () => {
+  it('is written whole before the command ends, the forced exit never cuts it short', async () => {
+    const r = setup()
+    // 2 MB of results through runCli, as `khipu search ... | less` with a reader that waits.
+    const script = path.join(r.dir, 'big-output.ts')
+    fs.writeFileSync(script, `import { runCli } from ${JSON.stringify(SRC('cli-exit'))}
+void runCli(async () => { for (let i = 0; i < 20_000; i++) console.log('result line '.padEnd(99, 'x')); return 0 })
+`)
+    const probe = pathToFileURL(path.join(r.dir, 'exit-probe.mjs')).href
+    const child = spawn(process.execPath, ['--import', TSX_LOADER, '--import', probe, script], { cwd: r.dir, env: r.env, stdio: ['ignore', 'pipe', 'pipe'] })
+    const closed = new Promise<[number | null, NodeJS.Signals | null]>((resolve) => child.on('close', (c, s) => resolve([c, s])))
+    let stderr = ''
+    child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString() })
+    child.stdout.pause()
+    await new Promise((resolve) => setTimeout(resolve, 2_500)) // longer than the 1 s forced-exit grace
+    let bytes = 0
+    child.stdout.on('data', (chunk: Buffer) => { bytes += chunk.length })
+    child.stdout.resume()
+    const [code, signal] = await closed
+    expect({ code, signal }, stderr).toEqual({ code: 0, signal: null })
+    expect(bytes).toBe(2_000_000)
+    expect(stderr).not.toContain('forcing exit')
+    expect(stderr).not.toContain(EXIT_MARKER)
+  }, TEST_TIMEOUT_MS)
+})
+
 describe('a built-in platform entry point with a missing credential', () => {
   it('exits 1 with the one-line message, not a stack trace (src/platforms/discord/sync.ts)', async () => {
     const r = setup()
