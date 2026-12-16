@@ -15,7 +15,10 @@ jobs:
         with:
           node-version: '24'
           cache: 'npm'
+      # Embeddings run on the CPU: skip onnxruntime-node's CUDA download (about 236 MB from nuget).
       - run: npm ci
+        env:
+          ONNXRUNTIME_NODE_INSTALL: skip
       - run: npm test
 
   docker-image:

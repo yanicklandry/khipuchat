@@ -1,0 +1,26 @@
+diff --git a/node_modules/chromium-bidi/lib/cjs/protocol-parser/protocol-parser.js b/node_modules/chromium-bidi/lib/cjs/protocol-parser/protocol-parser.js
+index 9b726b1..41e2514 100644
+--- a/node_modules/chromium-bidi/lib/cjs/protocol-parser/protocol-parser.js
++++ b/node_modules/chromium-bidi/lib/cjs/protocol-parser/protocol-parser.js
+@@ -66,7 +66,7 @@ function parseObject(obj, schema) {
+     if (parseResult.success) {
+         return parseResult.data;
+     }
+-    const errorMessage = parseResult.error.errors
++    const errorMessage = parseResult.error.issues
+         .map((e) => `${e.message} in ` +
+         `${e.path.map((p) => JSON.stringify(p)).join('/')}.`)
+         .join(' ');
+diff --git a/node_modules/chromium-bidi/lib/esm/protocol-parser/protocol-parser.js b/node_modules/chromium-bidi/lib/esm/protocol-parser/protocol-parser.js
+index a4daaae..702370b 100644
+--- a/node_modules/chromium-bidi/lib/esm/protocol-parser/protocol-parser.js
++++ b/node_modules/chromium-bidi/lib/esm/protocol-parser/protocol-parser.js
+@@ -29,7 +29,7 @@ export function parseObject(obj, schema) {
+     if (parseResult.success) {
+         return parseResult.data;
+     }
+-    const errorMessage = parseResult.error.errors
++    const errorMessage = parseResult.error.issues
+         .map((e) => `${e.message} in ` +
+         `${e.path.map((p) => JSON.stringify(p)).join('/')}.`)
+         .join(' ');

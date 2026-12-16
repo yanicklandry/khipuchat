@@ -10,7 +10,7 @@ RUN apt-get update \
 # No browser download, and no CUDA binaries on amd64 (embeddings run on the CPU).
 ENV PUPPETEER_SKIP_DOWNLOAD=true \
     PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true \
-    ONNXRUNTIME_NODE_INSTALL_CUDA=skip
+    ONNXRUNTIME_NODE_INSTALL=skip
 # .npmrc carries engine-strict. All dependencies are kept: the runtime needs tsx (a devDependency).
 COPY package*.json .npmrc ./
 # postinstall applies patches/ (whatsapp-web.js QR pairing fix) to node_modules.
