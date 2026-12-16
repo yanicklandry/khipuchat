@@ -47,7 +47,13 @@ type Status struct {
 	E2EE      bool   `json:"e2ee"`
 }
 
+// statusMu serialises status writes: the run loop, the E2EE goroutine and the
+// heartbeat all write the same file through the same temporary name.
+var statusMu sync.Mutex
+
 func writeStatus(p Paths, s Status) {
+	statusMu.Lock()
+	defer statusMu.Unlock()
 	s.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	data, _ := json.Marshal(s)
 	tmp := p.Status() + ".tmp"
@@ -129,7 +135,7 @@ func Login(ctx context.Context, p Paths, cookieFile string, log zerolog.Logger) 
 		}
 	}
 	writeStatus(p, Status{State: "logged_in", E2EE: true})
-	fmt.Printf("Signed in to Messenger as %q. E2EE device registered. Next: fbbridge run --state-dir %s\n", user.GetName(), p.Dir)
+	fmt.Printf("Signed in to Messenger. E2EE device registered. Next: fbbridge run --state-dir %s\n", p.Dir)
 	return nil
 }
 
@@ -142,11 +148,13 @@ type Bridge struct {
 	contacts *Contacts
 	selfID   int64
 	cli      *messagix.Client
-	wa       *whatsmeow.Client
+	wa       atomic.Pointer[whatsmeow.Client] // set once by connectE2EE, read by handlers
 	http     *http.Client
 	stop     context.CancelCauseFunc
 	e2eeOnce sync.Once
-	e2eeUp   atomic.Bool
+
+	typesMu     sync.Mutex
+	threadTypes map[string]string // thread id => "private" | "group", from thread records
 }
 
 // Run keeps one long-lived connection, like an open Messenger tab, until ctx
@@ -192,7 +200,7 @@ func Run(ctx context.Context, p Paths, maxDuration time.Duration, log zerolog.Lo
 		writeStatus(p, Status{State: "error", Message: err.Error()})
 		return err
 	}
-	writeStatus(p, Status{State: "running"})
+	writeStatus(p, Status{State: "running", E2EE: b.wa.Load() != nil})
 	// Heartbeat: khipu doctor warns when a running bridge stops refreshing its status.
 	heartbeat := time.NewTicker(HeartbeatInterval)
 	defer heartbeat.Stop()
@@ -201,19 +209,20 @@ func Run(ctx context.Context, p Paths, maxDuration time.Duration, log zerolog.Lo
 		case <-ctx.Done():
 			running = false
 		case <-heartbeat.C:
-			writeStatus(p, Status{State: "running", E2EE: b.e2eeUp.Load()})
+			writeStatus(p, Status{State: "running", E2EE: b.wa.Load() != nil})
 		}
 	}
 	b.cli.Disconnect()
-	if b.wa != nil {
-		b.wa.Disconnect()
+	wa := b.wa.Load()
+	if wa != nil {
+		wa.Disconnect()
 	}
 	if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.Canceled) && !errors.Is(cause, context.DeadlineExceeded) {
 		state, _ := classify(cause)
-		writeStatus(p, Status{State: state, Message: cause.Error(), E2EE: b.wa != nil})
+		writeStatus(p, Status{State: state, Message: cause.Error(), E2EE: wa != nil})
 		return cause
 	}
-	writeStatus(p, Status{State: "stopped", E2EE: b.wa != nil})
+	writeStatus(p, Status{State: "stopped", E2EE: wa != nil})
 	return nil
 }
 
@@ -250,8 +259,11 @@ func (b *Bridge) connectE2EE(ctx context.Context) {
 		b.log.Err(err).Msg("cannot connect the E2EE socket")
 		return
 	}
-	b.wa = wa
-	b.e2eeUp.Store(true)
+	if ctx.Err() != nil { // shutting down while connecting: Run will not see this client
+		wa.Disconnect()
+		return
+	}
+	b.wa.Store(wa)
 	writeStatus(b.p, Status{State: "running", E2EE: true})
 }
 
@@ -271,9 +283,32 @@ func (b *Bridge) handleTable(ctx context.Context, tbl *table.LSTable) {
 		return
 	}
 	head := ContactRecords(tbl, b.contacts)
-	head = append(head, ThreadRecords(tbl, b.contacts)...)
-	b.emit(ctx, TableMessages(tbl, b.selfID, b.contacts), head)
+	threads := ThreadRecords(tbl, b.contacts)
+	head = append(head, threads...)
+	msgs := TableMessages(tbl, b.selfID, b.contacts)
+	b.fillThreadTypes(threads, msgs)
+	b.emit(ctx, msgs, head)
 	_ = b.contacts.Save()
+}
+
+// fillThreadTypes remembers each thread's type and sets it on messages that
+// lack one, so a group's message never creates a private chat in khipuchat.
+func (b *Bridge) fillThreadTypes(threads []Record, msgs []Pending) {
+	b.typesMu.Lock()
+	defer b.typesMu.Unlock()
+	if b.threadTypes == nil {
+		b.threadTypes = map[string]string{}
+	}
+	for _, t := range threads {
+		if t.ThreadType != "" {
+			b.threadTypes[t.ThreadID] = t.ThreadType
+		}
+	}
+	for i := range msgs {
+		if msgs[i].Rec.ThreadType == "" {
+			msgs[i].Rec.ThreadType = b.threadTypes[msgs[i].Rec.ThreadID]
+		}
+	}
 }
 
 // emit downloads images, then writes thread/contact records and messages.
@@ -303,8 +338,8 @@ func (b *Bridge) download(ctx context.Context, img PendingImage) (string, error)
 	var data []byte
 	var err error
 	switch {
-	case img.FB != nil && b.wa != nil:
-		data, err = b.wa.DownloadFB(ctx, img.FB, whatsmeow.MediaImage)
+	case img.FB != nil && b.wa.Load() != nil:
+		data, err = b.wa.Load().DownloadFB(ctx, img.FB, whatsmeow.MediaImage)
 	case img.URL != "":
 		data, err = b.fetch(ctx, img.URL)
 	default:

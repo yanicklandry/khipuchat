@@ -182,7 +182,7 @@ export const facebookAdapter: PlatformAdapter = createFacebookAdapter('default',
 async function main(): Promise<void> {
   exitIfHostUnsupported('facebook')
   const db = initDb(resolveDbPathOrExit())
-  // Dynamic import breaks the sync <-> backend module cycle (backend imports
+  // Dynamic import breaks the cycle between sync and backend modules (backend imports
   // createFacebookAdapter from this module). FACEBOOK_BACKEND picks beeper or direct.
   const { resolveFacebookFactory } = await import('./backend')
   await runSyncEntrypoint('facebook', resolveFacebookFactory(), db, process.argv)

@@ -1,3 +1,4 @@
+import { agentLabel } from '../src/platforms/facebook/direct/paths'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import fs from 'fs'
 import os from 'os'
@@ -81,10 +82,14 @@ describe('khipu facebook status', () => {
 })
 
 describe('agent plist', () => {
-  it('maps exit 3 to 0 so launchd does not restart a session that needs the owner', () => {
-    const plist = agentPlist('com.khipuchat.fbbridge.default', "/opt/fb's/fbbridge", '/state/dir', '/state/dir/fbbridge.log')
-    expect(plist).toContain('[ &quot;$c&quot; -eq 3 ] &amp;&amp; exit 0')
-    expect(plist).toContain("'/opt/fb'\\''s/fbbridge' run --state-dir '/state/dir'")
+  it('runs fbbridge directly with --launchd so SIGTERM reaches it and a needed sign-in is not restarted', () => {
+    const plist = agentPlist('com.khipuchat.fbbridge.default', '/opt/fb&co/fbbridge', '/state/dir', '/state/dir/fbbridge.log')
+    expect(plist).toContain('<string>/opt/fb&amp;co/fbbridge</string>\n    <string>run</string>\n    <string>--state-dir</string>\n    <string>/state/dir</string>\n    <string>--launchd</string>')
+    expect(plist).not.toContain('/bin/sh')
     expect(plist).toContain('<key>SuccessfulExit</key><false/>')
+  })
+
+  it('gives distinct labels to accounts whose names differ only in punctuation', () => {
+    expect(agentLabel('a_b')).not.toBe(agentLabel('a-b'))
   })
 })

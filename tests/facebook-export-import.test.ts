@@ -8,6 +8,7 @@ vi.mock('../src/media-storage', () => ({ storeMedia: vi.fn().mockReturnValue('/m
 vi.mock('../src/ocr', () => ({ extractText: vi.fn().mockResolvedValue('ocr text') }))
 
 import { initDb, getDb } from '../src/db'
+import * as db from '../src/db'
 import { storeMedia } from '../src/media-storage'
 import { openExport } from '../src/platforms/facebook/export/source'
 import { conversationFiles, importExport } from '../src/platforms/facebook/export/importer'
@@ -136,7 +137,7 @@ describe('facebook export import', () => {
     const first = await importExport(await openExport([dir]), { account: 'default', me: null })
     expect(first).toEqual({
       conversations: 2, messagesAdded: 6, messagesPresent: 0,
-      photosStored: 1, photosMissing: 1, photosFailed: 0, skippedFiles: 1, ownerSource: 'profile',
+      photosStored: 1, photosMissing: 1, photosFailed: 0, skippedFiles: 1, ownerSource: 'profile', ownerMessages: 3, alreadyLive: 0,
     })
     expectImported()
     const second = await importExport(await openExport([dir]), { account: 'default', me: null })
@@ -197,6 +198,48 @@ describe('facebook export import', () => {
   })
 })
 
+describe('facebook export import: review fixes', () => {
+  const secure = {
+    'thread_a/messages.json': JSON.stringify({
+      participants: ['Owner Example', 'Friend Example'],
+      threadName: 'Friend Example',
+      messages: [{ senderName: 'Friend Example', timestamp: 1_700_000_000_000, text: 'encrypted hello' }],
+    }),
+  }
+
+  it('imports a secure-storage folder passed next to a DYI export', async () => {
+    writeFolder(path.join(dir, 'dyi'), exportFiles())
+    writeFolder(path.join(dir, 'e2ee'), secure)
+    const s = await importExport(await openExport([path.join(dir, 'dyi'), path.join(dir, 'e2ee')]), { account: 'default', me: null })
+    expect(s).toMatchObject({ conversations: 3, messagesAdded: 7 })
+  })
+
+  it('keeps message ids when a newer export moves its top folders', async () => {
+    writeFolder(path.join(dir, 'old'), exportFiles())
+    const moved = Object.fromEntries(Object.entries(exportFiles()).map(([k, v]) => [k.replace('your_facebook_activity/', ''), typeof v === 'string' ? v.replaceAll('your_facebook_activity/', '') : v]))
+    writeFolder(path.join(dir, 'new'), moved)
+    await importExport(await openExport([path.join(dir, 'old')]), { account: 'default', me: null })
+    const again = await importExport(await openExport([path.join(dir, 'new')]), { account: 'default', me: null })
+    expect(again).toMatchObject({ messagesAdded: 0, messagesPresent: 6 })
+  })
+
+  it('skips a message live capture already stored in the same chat', async () => {
+    writeFolder(dir, exportFiles())
+    const chatId = db.upsertChat({ external_id: '2222222222', account: 'default', name: 'Group Example', type: 'group', username: null, platform: 'facebook' })
+    db.insertMessage({ external_id: 'mid.live', chat_id: chatId, sender_id: '1', sender_name: null, text: 'hello group', type: 'text', timestamp: 1_700_000_100, is_sender: 0, reply_to_external_id: null, platform: 'facebook' })
+    const s = await importExport(await openExport([dir]), { account: 'default', me: null })
+    expect(s).toMatchObject({ messagesAdded: 5, alreadyLive: 1 })
+    expect(summaryLines(s).join('\n')).toContain('already stored by live capture')
+  })
+
+  it('warns when the owner name matches no message', async () => {
+    writeFolder(dir, exportFiles())
+    const s = await importExport(await openExport([dir]), { account: 'default', me: 'Renamed Example' })
+    expect(s.ownerMessages).toBe(0)
+    expect(summaryLines(s).join('\n')).toContain('No message matched your name')
+  })
+})
+
 describe('khipu import facebook-export CLI', () => {
   it('parses paths and options', () => {
     expect(parseExportArgs(['a.zip', 'b.zip', '--account', 'work', '--me=Some Name'])).toEqual({ paths: ['a.zip', 'b.zip'], account: 'work', me: 'Some Name', help: false })
@@ -225,6 +268,6 @@ describe('khipu import facebook-export CLI', () => {
     const io = { out: () => {}, err: (l: string) => err.push(l), exists: () => false, openArchive: () => {}, open: openExport, importExport }
     expect(await run(['/nope'], io)).toBe(1)
     expect(err[0]).toContain('Not found')
-    expect(summaryLines({ conversations: 1, messagesAdded: 1, messagesPresent: 0, photosStored: 0, photosMissing: 0, photosFailed: 0, skippedFiles: 0, ownerSource: 'none' }).join('\n')).toContain('--me')
+    expect(summaryLines({ conversations: 1, messagesAdded: 1, messagesPresent: 0, photosStored: 0, photosMissing: 0, photosFailed: 0, skippedFiles: 0, ownerSource: 'none', ownerMessages: 0, alreadyLive: 0 }).join('\n')).toContain('--me')
   })
 })

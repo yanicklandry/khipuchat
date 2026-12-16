@@ -41,6 +41,10 @@ export interface ImportSummary {
   photosFailed: number
   skippedFiles: number
   ownerSource: OwnerSource
+  /** Messages marked as sent by the owner (0 with a known owner means the name did not match). */
+  ownerMessages: number
+  /** Messages skipped because live capture already stored them (same time and text). */
+  alreadyLive: number
 }
 
 export interface ImportOptions {
@@ -54,7 +58,10 @@ export interface ImportOptions {
 const CHUNK = /(^|\/)message_\d+\.json$/
 const SECURE_SEGMENT = /secure|encrypted/i
 
-/** Files that should hold a conversation; anything else in the export is ignored, not counted. */
+/**
+ * Files that should hold a conversation, for the files of one input (folder or
+ * zip); anything else in the export is ignored, not counted.
+ */
 export function conversationFiles(files: readonly string[]): string[] {
   const chunks = files.filter((f) => CHUNK.test(f))
   const json = files.filter((f) => f.toLowerCase().endsWith('.json') && !CHUNK.test(f))
@@ -111,12 +118,18 @@ interface Pending { photo: string; externalId: string }
 
 export async function importExport(source: ExportSource, opts: ImportOptions): Promise<ImportSummary> {
   const log = opts.log ?? (() => {})
-  const files = conversationFiles(source.files())
+  // Per input: a secure-storage export passed next to DYI zips keeps all its JSON files.
+  const files = [...new Set(source.groups().flatMap(conversationFiles))].sort()
   const { owner, from } = await resolveOwner(source, files, opts.me)
   const summary: ImportSummary = {
     conversations: 0, messagesAdded: 0, messagesPresent: 0,
     photosStored: 0, photosMissing: 0, photosFailed: 0, skippedFiles: 0, ownerSource: from,
+    ownerMessages: 0, alreadyLive: 0,
   }
+  // A message live capture (fbbridge) already stored in this chat: same second, same text.
+  const liveCopy = getDb().prepare(
+    "SELECT 1 FROM messages WHERE chat_id = ? AND timestamp = ? AND external_id NOT LIKE 'export:%' AND IFNULL(text, '') = IFNULL(?, '') LIMIT 1",
+  )
   const seenThreads = new Set<string>()
   const touched = new Set<number>()
   // Repeat counters live per folder: all chunks of one DYI thread share a folder.
@@ -150,6 +163,10 @@ export async function importExport(source: ExportSource, opts: ImportOptions): P
     const photos: Pending[] = []
     for (const m of conv.messages) {
       const id = messageIdFor(conv.threadKey, m, occurrences)
+      const timestamp = Math.floor(m.timestampMs / 1000)
+      if (liveCopy.get(chatId, timestamp, m.text) !== undefined) { summary.alreadyLive++; continue }
+      const mine = owner !== null && m.senderName !== null && sameName(m.senderName, owner)
+      if (mine) summary.ownerMessages++
       const photo = m.photos.map((p) => source.resolve(p)).find((p): p is string => p !== null) ?? null
       if (m.photos.length > 0 && photo === null) summary.photosMissing++
       const type: MessageType = photo ? 'image' : m.text !== null ? 'text' : 'other'
@@ -160,8 +177,8 @@ export async function importExport(source: ExportSource, opts: ImportOptions): P
         sender_name: m.senderName,
         text: m.text,
         type,
-        timestamp: Math.floor(m.timestampMs / 1000),
-        is_sender: owner !== null && m.senderName !== null && sameName(m.senderName, owner) ? 1 : 0,
+        timestamp,
+        is_sender: mine ? 1 : 0,
         reply_to_external_id: null,
         platform: FACEBOOK,
       })

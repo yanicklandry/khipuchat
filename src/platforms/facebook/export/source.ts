@@ -16,6 +16,8 @@ export const MAX_FILE_BYTES = 256 * 1024 * 1024
 export interface ExportSource {
   /** Every file, as a `/`-separated path relative to the export root. */
   files(): readonly string[]
+  /** The same files grouped by the input (folder or zip) they come from, in input order. */
+  groups(): readonly (readonly string[])[]
   read(rel: string): Promise<Buffer>
   /** Find a path an export file refers to (exact, or under a top folder). */
   resolve(ref: string): string | null
@@ -73,10 +75,13 @@ async function zipBackend(file: string): Promise<Backend> {
 
 export async function openExport(inputs: readonly string[]): Promise<ExportSource> {
   const owner = new Map<string, Backend>()
+  const groups: string[][] = []
   for (const input of inputs) {
     const st = fs.statSync(input)
     const backend = st.isDirectory() ? folderBackend(input) : await zipBackend(input)
-    for (const f of backend.files) if (!owner.has(f)) owner.set(f, backend)
+    const mine: string[] = []
+    for (const f of backend.files) if (!owner.has(f)) { owner.set(f, backend); mine.push(f) }
+    groups.push(mine.sort())
   }
   const files = [...owner.keys()].sort()
   // Every path suffix that starts at a folder boundary, so a reference written
@@ -91,6 +96,7 @@ export async function openExport(inputs: readonly string[]): Promise<ExportSourc
   }
   return {
     files: () => files,
+    groups: () => groups,
     read: (rel) => {
       const b = owner.get(rel)
       return b ? b.read(rel) : Promise.reject(new Error('not in export'))

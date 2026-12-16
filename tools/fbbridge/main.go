@@ -5,7 +5,7 @@
 // never links it: it reads the NDJSON spool file this program writes.
 //
 //	fbbridge login  --state-dir DIR --cookies FILE   check cookies, register one E2EE device
-//	fbbridge run    --state-dir DIR [--max-seconds N] stay connected, append to DIR/spool.ndjson
+//	fbbridge run    --state-dir DIR [--max-seconds N] [--launchd] stay connected, append to DIR/spool.ndjson
 //	fbbridge status --state-dir DIR                  print DIR/status.json
 package main
 
@@ -24,7 +24,7 @@ import (
 
 const usage = `Usage:
   fbbridge login  --state-dir DIR --cookies FILE
-  fbbridge run    --state-dir DIR [--max-seconds N]
+  fbbridge run    --state-dir DIR [--max-seconds N] [--launchd]
   fbbridge status --state-dir DIR`
 
 func main() {
@@ -38,6 +38,7 @@ func main() {
 	cookieFile := fs.String("cookies", "", "cookie file (JSON object, JSON array or Cookie header)")
 	maxSeconds := fs.Int("max-seconds", 0, "stop after this many seconds (0 = run until stopped)")
 	verbose := fs.Bool("verbose", false, "debug logging")
+	launchd := fs.Bool("launchd", false, "exit 0 instead of 3 when the session needs the owner, so a KeepAlive agent does not restart it")
 	_ = fs.Parse(os.Args[2:])
 	if *stateDir == "" {
 		fmt.Fprintln(os.Stderr, "--state-dir is required\n"+usage)
@@ -78,6 +79,9 @@ func main() {
 		// 3 = needs the owner (logged out or checkpoint): a supervisor must not restart it.
 		if state, permanent := classify(err); permanent {
 			fmt.Fprintln(os.Stderr, "fbbridge: state", state, "- sign in to messenger.com in a browser, then run fbbridge login again")
+			if *launchd {
+				os.Exit(0)
+			}
 			os.Exit(3)
 		}
 		os.Exit(1)

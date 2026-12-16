@@ -1,3 +1,4 @@
+import { stateDirFor } from '../src/platforms/facebook/direct/paths'
 import { describe, it, expect } from 'vitest'
 import { resolveFacebookFactory, selectedFacebookBackend } from '../src/platforms/facebook/backend'
 import { createFacebookAdapter } from '../src/platforms/facebook/sync'
@@ -28,8 +29,16 @@ describe('direct backend configuration', () => {
     const env = { FACEBOOK_BACKEND: 'direct', FB_DIRECT_STATE_DIR: '/srv/fb' }
     const registry = loadRegistry(noConfig, env)
     expect(registry.listAccounts('facebook')).toEqual(['default'])
-    expect(registry.credentialsFor('facebook', 'default').fields).toEqual({ FB_DIRECT_STATE_DIR: '/srv/fb' })
+    expect(registry.credentialsFor('facebook', 'default').fields).toEqual({})
     expect(isConfigured('facebook', registry, env)).toBe(true)
+  })
+
+  it('keeps the same state folder whether or not the Beeper token is still set', () => {
+    const base = { FACEBOOK_BACKEND: 'direct', FB_DIRECT_STATE_DIR: '/base' }
+    for (const env of [base, { ...base, BEEPER_ACCESS_TOKEN: 'tok' }]) {
+      const registry = loadRegistry(noConfig, env)
+      expect(stateDirFor('default', registry.credentialsFor('facebook', 'default').fields, env)).toBe('/base/default')
+    }
   })
 
   it('keeps the beeper rule unchanged and ignores a Beeper token for direct', () => {

@@ -52,6 +52,10 @@ export function summaryLines(s: ImportSummary): string[] {
     `Done: ${s.conversations} conversations, ${s.messagesAdded} messages added, ${s.messagesPresent} already present.`,
     `Photos: ${s.photosStored} stored, ${s.photosMissing} not in the export, ${s.photosFailed} failed. Files skipped: ${s.skippedFiles}.`,
   ]
+  if (s.alreadyLive > 0) lines.push(`${s.alreadyLive} messages were already stored by live capture and were not added again.`)
+  if (s.ownerSource !== 'none' && s.ownerMessages === 0 && s.messagesAdded + s.messagesPresent > 0) {
+    lines.push('No message matched your name, so none is marked as sent by you. Re-run with --me "<your name as shown in the export>" (nothing is duplicated).')
+  }
   if (s.ownerSource === 'none') {
     lines.push('Could not tell which participant is you, so no message is marked as sent by you. Re-run with --me "<your name as shown in the export>" (nothing is duplicated).')
   }

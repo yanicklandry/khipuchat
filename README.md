@@ -435,7 +435,7 @@ If Facebook asks you to confirm your account, fbbridge stops and `khipu doctor` 
 
 More accounts: pass `--account <name>` to `login` and `agent-plist`, and list the accounts under `facebook` in `khipu.config.json`. Each account keeps its own folder under `~/.local/share/khipuchat/facebook/` (or `FB_DIRECT_STATE_DIR`).
 
-Known limits: live capture records messages from the moment fbbridge runs plus what Messenger shows on connect, not older history (use the export for that); history from the export and from fbbridge may appear as separate chats when Facebook uses different conversation ids for them; fbbridge relies on Messenger's private web protocol through mautrix-meta and can break when Facebook changes it (update `tools/fbbridge`, see its README). fbbridge is AGPL-3.0, built from source on your machine, and runs as a separate program.
+Known limits: live capture records messages from the moment fbbridge runs plus what Messenger shows on connect, not older history (use the export for that); in a chat both fill, the import skips messages fbbridge already stored (same second and text), but Facebook may use different conversation ids in the export, and those chats then stay separate; fbbridge relies on Messenger's private web protocol through mautrix-meta and can break when Facebook changes it (update `tools/fbbridge`, see its README). fbbridge is AGPL-3.0, built from source on your machine, and runs as a separate program.
 
 ## Multi-account configuration
 

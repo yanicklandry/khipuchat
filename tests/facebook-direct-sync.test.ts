@@ -11,6 +11,7 @@ import * as db from '../src/db'
 import { storeMedia } from '../src/media-storage'
 import { createFacebookDirectAdapter, ingestSpool } from '../src/platforms/facebook/direct/sync'
 import { loadOffset } from '../src/platforms/facebook/direct/spool'
+import { runIngest } from '../src/ingest-context'
 
 // Synthetic ids, names and texts only.
 const line = (o: Record<string, unknown>): string => JSON.stringify({ v: 1, ...o }) + '\n'
@@ -132,5 +133,15 @@ describe('direct Facebook adapter', () => {
     } finally {
       fs.rmSync(other, { recursive: true, force: true })
     }
+  })
+
+  it('stores the first read as backfill even inside a live sync, later reads as live', async () => {
+    const origins = () => (getDb().prepare('SELECT origin FROM message_events ORDER BY id').all() as Array<{ origin: string }>).map((r) => r.origin)
+    fs.writeFileSync(spool, line({ kind: 'message', thread_id: '200', message_id: 'old', text: 'a', timestamp_ms: 1 }))
+    const first = await runIngest('live', () => ingestSpool('default', dir, false))
+    expect(first.ok).toBe(true)
+    fs.appendFileSync(spool, line({ kind: 'message', thread_id: '200', message_id: 'new', text: 'b', timestamp_ms: 2 }))
+    await runIngest('live', () => ingestSpool('default', dir, false))
+    expect(origins()).toEqual(['backfill', 'live'])
   })
 })

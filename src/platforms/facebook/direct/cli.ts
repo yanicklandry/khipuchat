@@ -128,15 +128,14 @@ function status(deps: FacebookCliDeps): number {
 }
 
 const xml = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-const sh = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
 
 /**
- * A launchd agent for `fbbridge run`. Exit 3 (the session needs the owner) is
- * mapped to 0 so launchd does not restart it; other failures restart at most
- * every 5 minutes.
+ * A launchd agent for `fbbridge run --launchd`. fbbridge runs directly (so
+ * launchd's SIGTERM reaches it and it stops cleanly); with --launchd it exits 0
+ * when the session needs the owner, so launchd does not restart it. Other
+ * failures restart at most every 5 minutes.
  */
 export function agentPlist(label: string, bin: string, stateDir: string, logFile: string): string {
-  const command = `${sh(bin)} run --state-dir ${sh(stateDir)}; c=$?; [ "$c" -eq 3 ] && exit 0; exit "$c"`
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -144,9 +143,11 @@ export function agentPlist(label: string, bin: string, stateDir: string, logFile
   <key>Label</key><string>${xml(label)}</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/bin/sh</string>
-    <string>-c</string>
-    <string>${xml(command)}</string>
+    <string>${xml(bin)}</string>
+    <string>run</string>
+    <string>--state-dir</string>
+    <string>${xml(stateDir)}</string>
+    <string>--launchd</string>
   </array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key>

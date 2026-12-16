@@ -50,9 +50,9 @@ export function bridgeBinary(env: NodeJS.ProcessEnv = process.env): string {
   return env[BRIDGE_BIN_VAR] || path.join(REPO_ROOT, 'tools', 'fbbridge', 'bin', 'fbbridge')
 }
 
-/** The launchd label of an account's fbbridge agent. */
+/** The launchd label of an account's fbbridge agent: same segment as its state folder, so two accounts never share one. */
 export function agentLabel(account: string): string {
-  return `com.khipuchat.fbbridge.${account.replace(/[^A-Za-z0-9.-]/g, '-')}`
+  return `com.khipuchat.fbbridge.${safeSegment(account)}`
 }
 
 export const BUILD_HINT = 'Build it with: tools/fbbridge/build.sh (needs Go: brew install go)'

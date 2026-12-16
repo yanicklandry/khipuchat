@@ -20,6 +20,7 @@ import { isIndexed } from '../../../vec-db'
 import { embedNewChats, embedNewMessages } from '../../../index-embeddings'
 import type { AccountCredentials } from '../../../account-registry'
 import type { PlatformAdapter } from '../../types'
+import { runIngest } from '../../../ingest-context'
 import { needsOwner, readBridgeStatus, readContacts, stateDirFor, stateFiles } from './paths'
 import { loadOffset, readSpool, saveOffset, type MessageRecord, type SpoolImage } from './spool'
 import { mergeThread, toChat, toMessage, type ChatInfo } from './mapping'
@@ -98,8 +99,19 @@ async function storeImages(stateDir: string, chatId: number, rec: MessageRecord,
 /**
  * Ingest the spool of one account. Throws on an archive write failure (the
  * offset is then left where it was, so the next sync retries).
+ *
+ * The first read (no saved offset) and a full re-read are stored as backfill:
+ * fbbridge's first snapshot holds days or weeks of recent history, which must
+ * not wake triage or the notifier as if it had just arrived.
  */
 export async function ingestSpool(account: string, stateDir: string, fromStart: boolean): Promise<IngestCounts> {
+  if (!fromStart && fs.existsSync(stateFiles(stateDir).offset)) return ingest(account, stateDir, false)
+  const outcome = await runIngest('backfill', () => ingest(account, stateDir, fromStart))
+  if (!outcome.ok) throw outcome.error
+  return outcome.result
+}
+
+async function ingest(account: string, stateDir: string, fromStart: boolean): Promise<IngestCounts> {
   const counts: IngestCounts = { chats: 0, messages: 0, skippedLines: 0, imagesStored: 0, imagesMissing: 0, imagesFailed: 0 }
   const files = stateFiles(stateDir)
   if (!fs.existsSync(files.spool)) {

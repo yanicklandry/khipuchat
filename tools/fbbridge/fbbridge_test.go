@@ -187,3 +187,17 @@ func TestImageKeyIsSafe(t *testing.T) {
 		t.Fatalf("unsafe key %q", k)
 	}
 }
+
+func TestFillThreadTypes(t *testing.T) {
+	b := &Bridge{}
+	b.fillThreadTypes([]Record{{Kind: "thread", ThreadID: "900", ThreadType: "group"}}, nil)
+	msgs := []Pending{
+		{Rec: Record{Kind: "message", ThreadID: "900"}},
+		{Rec: Record{Kind: "message", ThreadID: "200"}},
+		{Rec: Record{Kind: "message", ThreadID: "300", ThreadType: "private"}},
+	}
+	b.fillThreadTypes(nil, msgs)
+	if msgs[0].Rec.ThreadType != "group" || msgs[1].Rec.ThreadType != "" || msgs[2].Rec.ThreadType != "private" {
+		t.Fatalf("unexpected types: %q %q %q", msgs[0].Rec.ThreadType, msgs[1].Rec.ThreadType, msgs[2].Rec.ThreadType)
+	}
+}

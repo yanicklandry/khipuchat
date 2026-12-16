@@ -150,10 +150,13 @@ export function ownerFromParticipants(conversations: readonly ParsedConversation
 
 /**
  * Stable message id: exports carry none. Same thread, sender, time and content
- * give the same id on every import; `occurrence` separates true repeats.
+ * (photos by file name) give the same id on every import, also from a newer
+ * export with another folder layout; `occurrence` separates true repeats.
  */
 export function exportMessageId(threadKey: string, m: ParsedMessage, occurrence: number): string {
   const h = createHash('sha1')
-  h.update([threadKey, m.senderName ?? '', String(m.timestampMs), m.text ?? '', m.photos.join('|'), String(occurrence)].join('\u0000'))
+  // Photo file names only: Facebook has moved the export's top folders between versions.
+  const photos = m.photos.map((p) => p.split('/').pop() ?? p).join('|')
+  h.update([threadKey, m.senderName ?? '', String(m.timestampMs), m.text ?? '', photos, String(occurrence)].join('\u0000'))
   return `export:${h.digest('hex').slice(0, 32)}`
 }

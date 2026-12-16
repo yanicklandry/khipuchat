@@ -128,12 +128,11 @@ function buildLegacyAccounts(
   }
 
   // Direct Facebook backend: same rule, a `default` account without any Beeper
-  // token. Its state dir defaults to ~/.local/share/khipuchat/facebook/default.
+  // token. No state-dir field: the env FB_DIRECT_STATE_DIR is a base folder that
+  // stateDirFor joins with the account, so the folder stays the same whether or
+  // not BEEPER_ACCESS_TOKEN is still set.
   if (selectedFacebookBackend(env) === 'direct' && !map.has('facebook')) {
-    const fields: Record<string, string> = {}
-    const stateDir = env['FB_DIRECT_STATE_DIR']
-    if (stateDir) fields['FB_DIRECT_STATE_DIR'] = stateDir
-    map.set('facebook', [{ name: 'default', fields }])
+    map.set('facebook', [{ name: 'default', fields: {} }])
   }
 
   return map

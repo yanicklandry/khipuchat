@@ -12,7 +12,7 @@ License: **AGPL-3.0** (see `LICENSE`), because it uses mautrix-meta. khipuchat i
 
 It only reads. It never sends messages, reactions, typing indicators, read receipts or presence. (Like every Messenger device, its protocol library acknowledges delivery of encrypted messages it receives.) It does not page through old history: import that with `khipu import facebook-export`.
 
-Exit codes: `0` stopped normally, `1` error, `2` usage, `3` the session needs you (logged out, checkpoint, challenge, consent or suspended). After `3`, sign in to messenger.com in a browser, then run `login` again. Do not restart it in a loop.
+Exit codes: `0` stopped normally, `1` error, `2` usage, `3` the session needs you (logged out, checkpoint, challenge, consent or suspended). After `3`, sign in to messenger.com in a browser, then run `login` again. Do not restart it in a loop. With `--launchd` (used by `khipu facebook agent-plist`) that case exits `0` instead, so a KeepAlive agent leaves it stopped; `status.json` still says why.
 
 ## Build
 
