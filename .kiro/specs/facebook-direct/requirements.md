@@ -40,7 +40,7 @@ The owner decided on 2026-12-17 to build this and accept Facebook's Terms of Ser
 5. When the same export is imported twice, the Export Importer shall not create duplicate chats or messages.
 6. If a file in the export cannot be read or does not look like a conversation, then the Export Importer shall skip it, count it, and continue.
 7. When the import finishes, the Export Importer shall print counts of conversations, messages, photos and skipped files, and shall not print message text, names or ids.
-8. The Export Importer shall make no network request.
+8. The Export Importer shall make no request to any Facebook or Meta server. (The shared OCR engine may fetch its language file once, as it does for every platform.)
 9. Where the owner names an account, the Export Importer shall store the conversations under that account; otherwise under `default`.
 
 ### Requirement 3: Direct backend sign-in

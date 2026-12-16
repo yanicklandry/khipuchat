@@ -1,6 +1,6 @@
 # Implementation Plan
 
-- [ ] 1. Foundation: sidecar and backend selection
+- [x] 1. Foundation: sidecar and backend selection
 - [x] 1.1 Build the fbbridge Go sidecar
   - Go program on mautrix-meta `messagix` + `whatsmeow`: `login` (cookie file, session check, one E2EE device registration), `run` (one long-lived read-only connection, NDJSON spool, image download, status file, exit 3 on a permanent session error), `status`.
   - Source, tests, `build.sh`, AGPL LICENSE and README committed; no binary (`bin/` ignored).
@@ -15,7 +15,7 @@
   - _Boundary: backend_
   - _Depends: 2.3_
 
-- [ ] 2. Core: direct backend
+- [x] 2. Core: direct backend
 - [x] 2.1 (P) Spool reader and offset store
   - Read complete lines from a byte offset, skip unreadable or unknown-version lines with a count, restart from 0 when the file shrank; offset file per state dir written atomically 0600.
   - Observable completion: unit tests cover a trailing partial line, a bad line, an unknown version and a shrunk file.
@@ -42,14 +42,14 @@
   - _Boundary: direct/login_
   - _Depends: 2.3_
 
-- [ ] 3. Core: export importer
+- [x] 3. Core: export importer
 - [x] 3.1 (P) Export parsing
   - Pure parser for the DYI shape and the secure-storage shape, mojibake repair, owner detection (`--me`, profile file, or the participant common to every conversation), stable message ids.
   - Observable completion: unit tests with synthetic JSON in both shapes, accented text and emoji repaired.
   - _Requirements: 2.1, 2.2, 2.3_
   - _Boundary: export/parse_
 
-- [ ] 3.2 Export source and importer
+- [x] 3.2 Export source and importer
   - Folder and zip sources (zip read in place), conversation discovery across inbox, archived, filtered, message request and cutover folders and the secure-storage export, photo storage with OCR, idempotent writes, per-file skip counts, summary without content, `khipu import facebook-export` with `--account` and `--me`.
   - Observable completion: integration tests import a synthetic folder and a synthetic zip twice with no duplicates and correct counts.
   - _Requirements: 2.1, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9_
