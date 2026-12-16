@@ -4,6 +4,9 @@ import * as path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import * as archiveChecks from '../src/doctor/archive-checks'
 import { parseDoctorArgs, readFileTail, runDoctor, type ArchiveChecks, type DoctorDeps } from '../src/doctor'
+import { registryFromReport } from '../src/plugins/platform-registry'
+
+const NO_PLUGIN_LIST = { listPath: '/run/khipu.plugins.json', listPresent: false, ignoredByProfile: false, loaded: [], skipped: [] }
 import type { CommandResult, CommandRunner } from '../src/sync-agent/launchctl'
 import { buildPathEnv, buildSyncAgentPlist } from '../src/sync-agent/plist'
 import { SYNC_AGENT_LABEL, resolveSyncAgentPaths } from '../src/sync-agent/settings'
@@ -94,6 +97,7 @@ function deps(overrides: Partial<DoctorDeps> = {}): DoctorDeps {
     exists: (file) => fs.existsSync(file),
     run: runner((label) => (label === SYNC_AGENT_LABEL ? ok(PRINT_RUNNING) : notFound)),
     loadArchiveChecks: async () => archive,
+    loadPlatforms: () => registryFromReport(NO_PLUGIN_LIST),
     ...overrides,
   }
 }

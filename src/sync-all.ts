@@ -3,8 +3,12 @@ import * as path from 'path'
 import { DeploymentConfigError, detectHostCapabilities } from './deployment'
 import { describeSkip, gatePlatform, type GateDeps } from './platform-capabilities'
 import { parseAccountArg } from './sync-runner'
+import { BUILTIN_PLATFORMS, type BuiltinPlatform, type Platform } from './platforms/types'
+import { logLoadReport } from './plugins/loader'
+import { getPlatformRegistry, type PlatformRegistry } from './plugins/platform-registry'
 
-export const PLATFORMS = ['telegram', 'imessage', 'discord', 'slack', 'email', 'whatsapp', 'signal', 'facebook', 'zalo'] as const
+/** The built-in platforms, in run order. Plugin platforms come from src/plugins/platform-registry.ts. */
+export const PLATFORMS: readonly BuiltinPlatform[] = BUILTIN_PLATFORMS
 
 const PROJECT_ROOT = path.join(__dirname, '..')
 const TSX_BIN = path.join(PROJECT_ROOT, 'node_modules', '.bin', 'tsx')
@@ -20,12 +24,15 @@ const NO_ACCOUNTS: NonNullable<GateDeps['registry']> = {
 
 export type SyncAllDeps = Omit<GateDeps, 'registry'>
 
+const PLUGIN_SYNC_ENTRY = path.join('src', 'plugins', 'sync-entry.ts')
+
 /**
  * Spawn each platform sync script serially.
  * A platform whose requirement the host does not meet is logged and skipped, and
  * is not a failure.
  * Forwards `--force`, `--backfill`, and `--account <name>` from argv to every child.
  * Appends `--backfill-only` to the telegram child so it exits after sync.
+ * Then runs each loaded plugin platform through the plugin sync entry, the same way.
  * Returns `true` if any child exited non-zero, `false` otherwise.
  * Throws DeploymentConfigError, before spawning anything, on an unknown profile.
  */
@@ -39,23 +46,30 @@ export async function runAllPlatforms(argv: readonly string[], deps: SyncAllDeps
 
   let anyFailed = false
 
-  for (const platform of PLATFORMS) {
-    const decision = gatePlatform(platform, { env, host, registry: NO_ACCOUNTS })
+  const runChild = async (platform: Platform, args: string[], platforms?: PlatformRegistry): Promise<void> => {
+    const decision = gatePlatform(platform, { env, host, registry: NO_ACCOUNTS, platforms })
     if (decision.kind === 'unsupported') {
       console.log(describeSkip(platform, decision))
-      continue
+      return
     }
-
-    const script = path.join('src', 'platforms', platform, 'sync.ts')
-    const extraArgs = platform === 'telegram' ? ['--backfill-only'] : []
-    const args = [TSX_BIN, script, ...forwarded, ...extraArgs]
-
-    const exitCode = await spawnChild(args)
-
+    const exitCode = await spawnChild([TSX_BIN, ...args])
     if (exitCode !== 0) {
       console.error(`[sync-all] ${platform} failed with exit code ${exitCode}`)
       anyFailed = true
     }
+  }
+
+  for (const platform of PLATFORMS) {
+    const script = path.join('src', 'platforms', platform, 'sync.ts')
+    const extraArgs = platform === 'telegram' ? ['--backfill-only'] : []
+    await runChild(platform, [script, ...forwarded, ...extraArgs])
+  }
+
+  // Plugin platforms after the built-ins, in list order; a failing one does not stop the rest.
+  const platforms = deps.platforms ?? getPlatformRegistry()
+  logLoadReport(platforms.report, (line) => console.warn(line))
+  for (const platform of platforms.pluginPlatforms()) {
+    await runChild(platform, [PLUGIN_SYNC_ENTRY, platform, ...forwarded], platforms)
   }
 
   return anyFailed

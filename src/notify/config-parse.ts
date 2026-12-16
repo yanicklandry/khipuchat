@@ -1,6 +1,6 @@
 // Pure validation of khipu.notify.json (version 1) into NotifyFileConfig (Req 4.7, 14.1, 14.2).
 // Every problem is reported with its setting path; nothing throws.
-import type { Platform } from '../platforms/types'
+import type { BuiltinPlatform } from '../platforms/types'
 import {
   Problems, bool, intIn, isHttpsOrLoopback, isObj, isTimeZone, level, parseTarget, unknownKeys, urgency,
   type ConfigProblem, type Obj,
@@ -14,7 +14,7 @@ export type { ConfigProblem } from './config-fields'
 
 const TOP_KEYS = ['version', 'public_base_url', 'targets', 'routing', 'quiet_hours', 'collapse', 'redaction',
   'callback_ttl_s', 'stale_after_s', 'system_alerts', 'open_links', 'default_timezone', '$comment']
-const LINK_PLATFORMS: readonly Platform[] = ['telegram', 'imessage', 'discord', 'slack', 'whatsapp', 'email', 'signal', 'facebook', 'zalo']
+const LINK_PLATFORMS: readonly BuiltinPlatform[] = ['telegram', 'imessage', 'discord', 'slack', 'whatsapp', 'email', 'signal', 'facebook', 'zalo']
 const LINK_PLACEHOLDERS = ['chat_external_id', 'message_external_id', 'account', 'chat_id', 'message_id']
 const ALERT_STATUSES: readonly AlertStatus[] = ['degraded', 'needs_reauth', 'restricted', 'misconfigured']
 const HHMM = /^([01][0-9]|2[0-3]):[0-5][0-9]$/
@@ -103,17 +103,17 @@ function patterns(p: Problems, value: unknown): RegExp[] {
   return out
 }
 
-function openLinks(p: Problems, value: unknown): Partial<Record<Platform, string>> {
+function openLinks(p: Problems, value: unknown): Partial<Record<BuiltinPlatform, string>> {
   if (value === undefined) return {}
   if (!isObj(value)) { p.add('open_links', 'must be an object keyed by platform'); return {} }
-  const out: Partial<Record<Platform, string>> = {}
+  const out: Partial<Record<BuiltinPlatform, string>> = {}
   for (const [key, tpl] of Object.entries(value)) {
     const path = `open_links.${key}`
     if (!(LINK_PLATFORMS as readonly string[]).includes(key)) { p.add(path, 'unknown platform'); continue }
     if (typeof tpl !== 'string' || tpl.length > 512 || !/^(https|slack|tg|discord):/.test(tpl)) { p.add(path, 'must start with https:, slack:, tg: or discord:'); continue }
     const bad = [...tpl.matchAll(/\{([^}]*)\}/g)].map((m) => m[1]).filter((n) => !LINK_PLACEHOLDERS.includes(n))
     if (bad.length > 0) { p.add(path, `unknown placeholder {${bad[0]}}`); continue }
-    out[key as Platform] = tpl
+    out[key as BuiltinPlatform] = tpl
   }
   return out
 }

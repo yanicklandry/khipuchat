@@ -1,7 +1,7 @@
 import * as fs from 'fs'
 import * as path from 'path'
 import * as dotenv from 'dotenv'
-import type { Platform } from './platforms/types'
+import type { BuiltinPlatform, Platform } from './platforms/types'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -23,14 +23,14 @@ export interface AccountRegistry {
 // ── Legacy env-var mappings per platform ──────────────────────────────────────
 
 /** Platforms that rely purely on the local system (no env vars needed). */
-const LOCAL_ONLY_PLATFORMS: ReadonlySet<Platform> = new Set([
+const LOCAL_ONLY_PLATFORMS: ReadonlySet<BuiltinPlatform> = new Set([
   'imessage',
   'whatsapp',
   'zalo',
 ])
 
 /** Env vars each platform reads from in a legacy (no config file) install. */
-export const LEGACY_ENV_VARS: Partial<Record<Platform, readonly string[]>> = {
+export const LEGACY_ENV_VARS: Partial<Record<BuiltinPlatform, readonly string[]>> = {
   telegram: ['TELEGRAM_API_ID', 'TELEGRAM_API_HASH', 'TELEGRAM_PHONE_NUMBER'],
   discord: ['DISCORD_TOKEN'],
   slack: ['SLACK_USER_TOKEN', 'SLACK_COOKIE'],
@@ -45,7 +45,7 @@ export const LEGACY_ENV_VARS: Partial<Record<Platform, readonly string[]>> = {
  * even though their presence/absence never affects whether the platform is
  * considered "configured" (LOCAL_ONLY_PLATFORMS always get a 'default' account).
  */
-const LOCAL_ONLY_OPTIONAL_ENV_VARS: Partial<Record<Platform, readonly string[]>> = {
+const LOCAL_ONLY_OPTIONAL_ENV_VARS: Partial<Record<BuiltinPlatform, readonly string[]>> = {
   whatsapp: ['WHATSAPP_SESSION'],
   zalo: ['ZALO_SESSION', 'ZALO_UID'],
 }
@@ -101,7 +101,7 @@ function buildLegacyAccounts(
   }
 
   // Env-var platforms: only synthesize if at least one var is set
-  for (const [platform, vars] of Object.entries(LEGACY_ENV_VARS) as [Platform, readonly string[]][]) {
+  for (const [platform, vars] of Object.entries(LEGACY_ENV_VARS) as [BuiltinPlatform, readonly string[]][]) {
     const fields: Record<string, string> = {}
     let anySet = false
     for (const v of vars) {

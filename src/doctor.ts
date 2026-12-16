@@ -23,6 +23,8 @@ import {
 import type { Finding } from './doctor/types'
 import { DEFAULT_STALE_HOURS, DOCTOR_USAGE } from './doctor/usage'
 import { hostRefusal } from './platform-capabilities'
+import { pluginFindings, withPluginDefaultAccounts } from './doctor/plugin-checks'
+import { createPlatformRegistryForEnv, registryFromReport, type PlatformRegistry } from './plugins/platform-registry'
 import { quarantineSettings } from './platforms/chat-quarantine-settings'
 import { MCP_HTTP_AGENT_LABEL, resolveMcpHttpAgentPaths } from './remote-mcp/agent-paths'
 import { formatSecretFileError, resolveSecretFiles } from './secret-files'
@@ -66,7 +68,17 @@ export interface DoctorDeps {
   readonly run: CommandRunner
   /** Rejects when the native SQLite module cannot load. */
   readonly loadArchiveChecks: () => Promise<ArchiveChecks>
+  /** Loads khipu.plugins.json for this env (beside the archive, or KHIPU_PLUGINS_CONFIG). */
+  readonly loadPlatforms: (env: NodeJS.ProcessEnv) => PlatformRegistry
 }
+
+const NO_PLUGINS: PlatformRegistry = registryFromReport({
+  listPath: 'khipu.plugins.json',
+  listPresent: false,
+  ignoredByProfile: false,
+  loaded: [],
+  skipped: [],
+})
 
 export type DoctorArgs =
   | { readonly kind: 'run'; readonly staleHours: number }
@@ -133,6 +145,13 @@ export async function runDoctor(argv: readonly string[], deps: DoctorDeps, outpu
       return []
     }
     return [{ status: 'error', check: 'secret files', message: formatSecretFileError(secrets.error) }]
+  })
+
+  // Plugin platforms count as known platforms in the checks below.
+  let platforms: PlatformRegistry = NO_PLUGINS
+  await guard('plugins', () => {
+    platforms = deps.loadPlatforms(env)
+    return pluginFindings(platforms.report)
   })
 
   const syncPaths = resolveSyncAgentPaths({ projectRoot: deps.projectRoot, homeDir: deps.homeDir, nodePath: deps.execPath })
@@ -207,7 +226,7 @@ export async function runDoctor(argv: readonly string[], deps: DoctorDeps, outpu
     } catch (err) {
       configReadError = errorCode(err)
     }
-    return checkCredentials({ configText, configReadError, env })
+    return checkCredentials({ configText, configReadError, env, pluginPlatforms: platforms.pluginPlatforms() })
   })
   await guard('freshness', async () => {
     let archive: ArchiveChecks
@@ -228,14 +247,14 @@ export async function runDoctor(argv: readonly string[], deps: DoctorDeps, outpu
     if (opened.kind === 'failed') return [opened.finding]
     try {
       const known = statuses as ReadonlyMap<string, AccountStatus> | null
-      const accounts = archive.listConfiguredAccounts(configPath, env)
+      const accounts = withPluginDefaultAccounts(archive.listConfiguredAccounts(configPath, env, platforms.allPlatforms()), platforms, env)
       return [
         ...archive.checkFreshness({
           accounts,
           reader: opened.reader,
           now,
           staleMs,
-          hostRefusal: (platform) => hostRefusalOrMessage(platform, env, deps.platform),
+          hostRefusal: (platform) => hostRefusalOrMessage(platform, env, deps.platform, platforms),
           logStatus: (subject) => known?.get(subject),
         }),
         ...archive.checkQuarantine({ accounts, reader: opened.reader, now, settings: quarantineSettings(env) }),
@@ -254,9 +273,10 @@ function hostRefusalOrMessage(
   platform: Parameters<typeof hostRefusal>[0],
   env: NodeJS.ProcessEnv,
   os: NodeJS.Platform,
+  platforms: PlatformRegistry,
 ): string | null {
   try {
-    return hostRefusal(platform, { env, host: detectHostCapabilities(env, os) })
+    return hostRefusal(platform, { env, host: detectHostCapabilities(env, os), platforms })
   } catch (err) {
     if (err instanceof DeploymentConfigError) return err.message
     throw err
@@ -353,6 +373,7 @@ export function createDoctorDeps(): DoctorDeps {
       archive.probeNativeModule()
       return archive
     },
+    loadPlatforms: (env) => createPlatformRegistryForEnv(env, cwd),
   }
 }
 

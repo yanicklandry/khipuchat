@@ -2,6 +2,14 @@ import { type QueryFilters } from './query-handlers'
 import { PLATFORMS } from './sync-all'
 import type { Platform } from './platforms/types'
 
+export interface FilterParseOptions {
+  /**
+   * Platform names accepted besides the built-ins: loaded plugin platforms and platforms
+   * present in the archive. Called only for a name that is not built in.
+   */
+  readonly knownPlatforms?: () => readonly string[]
+}
+
 export type FilterParseResult =
   | { ok: true; filters: QueryFilters; rest: string[] }
   | { ok: false; error: string }
@@ -51,7 +59,7 @@ function extractFlag(args: string[], flag: string): [string | undefined, string[
  * Strips each recognized flag and its value from argv, returning the remainder in `rest`.
  * Returns { ok: false, error } if any validation fails.
  */
-export function parseQueryFilters(argv: readonly string[]): FilterParseResult {
+export function parseQueryFilters(argv: readonly string[], options: FilterParseOptions = {}): FilterParseResult {
   let rest = [...argv]
   const filters: QueryFilters = {}
 
@@ -59,10 +67,13 @@ export function parseQueryFilters(argv: readonly string[]): FilterParseResult {
   let platform: string | undefined
   ;[platform, rest] = extractFlag(rest, '--platform')
   if (platform !== undefined) {
-    if (!(PLATFORMS as readonly string[]).includes(platform)) {
+    const builtin = (PLATFORMS as readonly string[]).includes(platform)
+    const extra = builtin ? [] : (options.knownPlatforms?.() ?? [])
+    if (!builtin && !extra.includes(platform)) {
+      const valid = [...PLATFORMS, ...extra.filter((name) => !(PLATFORMS as readonly string[]).includes(name))]
       return {
         ok: false,
-        error: `Invalid platform "${platform}". Valid platforms: ${PLATFORMS.join(', ')}`,
+        error: `Invalid platform "${platform}". Valid platforms: ${[...new Set(valid)].join(', ')}`,
       }
     }
     filters.platform = platform as Platform

@@ -6,6 +6,7 @@ import type { ChatResult, QueryFilters } from './query-handlers'
 import type { MessageResult } from './db'
 import { parseQueryFilters } from './cli-filters'
 import { formatPlatformLabel } from './cli'
+import { knownCliPlatforms } from './cli-platforms'
 
 const LIST_USAGE = `Usage: khipu list <subcommand> [options]
 
@@ -32,12 +33,14 @@ export interface ListDeps {
   handleListChats: (filters?: QueryFilters) => ChatResult[]
   handleListArchiveMessages: (filters?: QueryFilters) => { messages: MessageResult[]; has_more: boolean }
   listArchiveAccounts: () => { platform: string; account: string }[]
+  /** Plugin and archived platform names accepted by --platform besides the built-ins. */
+  knownPlatforms: () => readonly string[]
 }
 
 // ── Core logic ────────────────────────────────────────────────────────────────
 
 export async function runList(args: string[], deps: ListDeps): Promise<void> {
-  const parseResult = parseQueryFilters(args)
+  const parseResult = parseQueryFilters(args, { knownPlatforms: deps.knownPlatforms })
   if (!parseResult.ok) {
     console.error(parseResult.error)
     process.exit(1)
@@ -87,7 +90,7 @@ if (require.main === module) {
   initDb(resolveDbPathOrExit())
 
   const args = process.argv.slice(2)
-  runList(args, { handleListChats, handleListArchiveMessages, listArchiveAccounts }).catch(
+  runList(args, { handleListChats, handleListArchiveMessages, listArchiveAccounts, knownPlatforms: knownCliPlatforms }).catch(
     (err: unknown) => {
       console.error(err)
       process.exit(1)

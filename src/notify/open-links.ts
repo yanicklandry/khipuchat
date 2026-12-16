@@ -3,7 +3,7 @@
 // else, an error, a missing source, or a disallowed result gives null.
 import type Database from 'better-sqlite3-multiple-ciphers'
 import { createSlackStateStore } from '../platforms/slack/state-store'
-import type { Platform } from '../platforms/types'
+import { isBuiltinPlatform, type Platform } from '../platforms/types'
 import type { VerdictSource } from '../triage/outbox'
 import type { NotifyFileConfig } from './types'
 
@@ -40,7 +40,7 @@ export function resolveOpenUrl(deps: OpenLinkDeps, messageId: number, source: Ve
     const row = deps.db.prepare(`SELECT m.external_id AS mx, c.external_id AS cx, c.platform AS platform, c.account AS account,
       c.id AS chat_id, m.id AS message_id FROM messages m JOIN chats c ON c.id = m.chat_id WHERE m.id = ?`).get(messageId) as SourceRow | undefined
     if (row === undefined) return null
-    const template = deps.templates[row.platform]
+    const template = isBuiltinPlatform(row.platform) ? deps.templates[row.platform] : undefined
     if (template !== undefined) return allowed(fromTemplate(template, row))
     if (row.platform === 'slack') {
       const link = slackPermalink(deps.db, row)

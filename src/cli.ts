@@ -28,6 +28,7 @@ import {
 } from './mcp'
 import { listArchiveAccounts } from './query-handlers'
 import { parseQueryFilters } from './cli-filters'
+import { knownCliPlatforms } from './cli-platforms'
 import { rebuildEmbeddings } from './index-embeddings'
 
 // ── Pure helpers (exported for testing) ───────────────────────────────────────
@@ -177,7 +178,7 @@ async function main() {
     }
 
     case 'search': {
-      const parseResult = parseQueryFilters(rawRest)
+      const parseResult = parseQueryFilters(rawRest, { knownPlatforms: knownCliPlatforms })
       if (!parseResult.ok) {
         console.error(parseResult.error)
         process.exit(1)
