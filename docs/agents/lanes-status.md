@@ -1,6 +1,6 @@
 # Lanes status
 
-The control session keeps this page current (see `parallel-lanes.md` section 5). Updated 2026-12-16 (UTC+8). Waves 1 and 2 are done; wave 3 has one lane left (O).
+The control session keeps this page current (see `parallel-lanes.md` section 5). Updated 2026-12-16 (UTC+8). Waves 1, 2 and 3 are done.
 
 ## The 7 queued items and their lanes
 
@@ -34,7 +34,14 @@ Outside the 7:
 | slack thread replies posted after the parent was read (slack-all-workspaces req 5.2) | L | done: PR #26 | none |
 | quarantine a chat that fails on every sync (message-events follow-up, PR #23) | M | done: PR #28 | none |
 | action runner: commands left running when the daemon crashes | N | done: PR #27 | none |
-| daemon SIGABRT (`mutex lock failed`) when it stops | O | PR #30 open (cause: onnxruntime torn down by `process.exit()`); review, then master merge | none |
+| daemon SIGABRT (`mutex lock failed`) when it stops | O | done: PR #30 (the daemon no longer calls `process.exit()` once onnxruntime is loaded) | none |
+
+Wave 3 follow-ups, not started:
+
+- CLI paths that load the embedding model and then call `process.exit()` still abort the same way (for example `khipu sync --force`).
+- The Discord, email and Facebook syncs call `process.exit(1)` inside the daemon when a token is missing.
+- launchd `ExitTimeOut` is 40 s but the daemon's worst-case stop is now 42 s (`src/sync-agent/plist.ts`).
+- Plugin contract v1 reports failures per account, so plugin chats can never be quarantined.
 
 ## What the owner needs to do
 
