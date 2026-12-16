@@ -6,6 +6,7 @@
 import { loadRegistry, type AccountRegistry } from './account-registry'
 import { DeploymentConfigError, detectHostCapabilities, type DeploymentProfile, type HostCapabilities } from './deployment'
 import { selectedSignalBackend } from './platforms/signal/backend-select'
+import { selectedFacebookBackend } from './platforms/facebook/backend-select'
 import type { BuiltinPlatform, Platform, PlatformRequirement } from './platforms/types'
 import { getPlatformRegistry, type PlatformRegistry } from './plugins/platform-registry'
 
@@ -90,9 +91,10 @@ export function isConfigured(
     return (registry ?? loadRegistry(undefined, env)).listAccounts(platform).length > 0
   }
   if (CONFIGURED_BY_DEFAULT.has(platform)) return true
-  // A Beeper token says nothing about the signal-cli backend.
+  // A Beeper token says nothing about the signal-cli or direct Facebook backends.
   const signalCli = platform === 'signal' && selectedSignalBackend(env) === 'cli'
-  const vars = signalCli ? [] : (CREDENTIAL_ENV_VARS[platform] ?? [])
+  const facebookDirect = platform === 'facebook' && selectedFacebookBackend(env) === 'direct'
+  const vars = signalCli || facebookDirect ? [] : (CREDENTIAL_ENV_VARS[platform] ?? [])
   if (vars.some(name => (env[name] ?? '').length > 0)) return true
   return (registry ?? loadRegistry(undefined, env)).listAccounts(platform).length > 0
 }

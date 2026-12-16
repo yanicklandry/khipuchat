@@ -308,6 +308,7 @@ describe('gate module imports', () => {
     expect(runtimeImports('platform-capabilities.ts').sort()).toEqual([
       './account-registry',
       './deployment',
+      './platforms/facebook/backend-select',
       './platforms/signal/backend-select',
       './plugins/platform-registry',
     ])
@@ -328,5 +329,9 @@ describe('gate module imports', () => {
 
   it('keeps the Signal backend selector free of runtime imports', () => {
     expect(runtimeImports('platforms/signal/backend-select.ts')).toEqual([])
+  })
+
+  it('keeps the Facebook backend selector free of runtime imports', () => {
+    expect(runtimeImports('platforms/facebook/backend-select.ts')).toEqual([])
   })
 })

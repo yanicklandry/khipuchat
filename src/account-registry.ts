@@ -2,6 +2,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import * as dotenv from 'dotenv'
 import type { BuiltinPlatform, Platform } from './platforms/types'
+import { selectedFacebookBackend } from './platforms/facebook/backend-select'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -124,6 +125,15 @@ function buildLegacyAccounts(
     const socket = env['SIGNAL_CLI_SOCKET']
     if (socket) fields['SIGNAL_CLI_SOCKET'] = socket
     map.set('signal', [{ name: 'default', fields }])
+  }
+
+  // Direct Facebook backend: same rule, a `default` account without any Beeper
+  // token. Its state dir defaults to ~/.local/share/khipuchat/facebook/default.
+  if (selectedFacebookBackend(env) === 'direct' && !map.has('facebook')) {
+    const fields: Record<string, string> = {}
+    const stateDir = env['FB_DIRECT_STATE_DIR']
+    if (stateDir) fields['FB_DIRECT_STATE_DIR'] = stateDir
+    map.set('facebook', [{ name: 'default', fields }])
   }
 
   return map

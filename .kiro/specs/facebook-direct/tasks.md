@@ -8,7 +8,7 @@
   - _Requirements: 3.1, 3.2, 3.3, 3.4, 4.1, 7.1, 7.2, 7.3, 7.4, 7.5_
   - _Boundary: tools/fbbridge_
 
-- [ ] 1.2 Add the FACEBOOK_BACKEND selector
+- [x] 1.2 Add the FACEBOOK_BACKEND selector
   - Import-free `backend-select.ts` (`beeper` default, `direct`), `backend.ts` returning the factory; the Facebook sync entry and the watch daemon use it; the capability gate and the legacy registry treat `direct` as configured without a Beeper token.
   - Observable completion: unit tests show default `beeper`, `direct` selected case-insensitively, facebook configured with only `FACEBOOK_BACKEND=direct`, and a `default` account synthesized.
   - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5_
