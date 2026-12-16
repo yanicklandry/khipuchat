@@ -38,30 +38,31 @@ Outside the 7:
 
 Wave 3 follow-ups:
 
-- done: PR #31. Commands that load the embedding model end without `process.exit()`; the Discord, email, Facebook and Signal adapters no longer stop the daemon on a missing token; the sync agent's launchd `ExitTimeOut` is 60 s. The installed agent keeps 40 s until the owner re-runs `khipu setup-sync` (`khipu doctor` warns until then).
+- done: PR #31. Commands that load the embedding model end without `process.exit()`; the Discord, email, Facebook and Signal adapters no longer stop the daemon on a missing token; the sync agent's launchd `ExitTimeOut` is 60 s. The installed agent was reinstalled with `khipu setup-sync` on 2026-12-16 (owner OK), so it has 60 s too.
 - done: 5a999bb. During PR #31 a test imported `src/watch.ts` unmocked, so the real daemon ran inside vitest (copied 18 real iMessages into the lane's worktree archive, opened a Zalo QR login that was never scanned). The worktree is removed. `src/watch-guard.ts` now makes the daemon refuse to start under vitest unless the test opts in with `KHIPU_ALLOW_DAEMON_IN_TESTS=1` after mocking.
 - Plugin contract v1 reports failures per account, so plugin chats can never be quarantined.
 
 ## What the owner needs to do
 
 Decisions lanes are waiting on:
-- [x] PR #17: how to land the daemon sync-time write (D1). Owner chose (a) on 2026-12-13: Telegram, Signal and Facebook syncs first report a failure when a chat fails, then #17 merges. Lane C is on it.
+- [ ] facebook-direct: a Facebook Messenger sync without Beeper. Discovery found only unofficial clients (Terms of Service and account-ban risk); see `.kiro/specs/facebook-direct/brief.md`. Build it anyway, or keep Facebook on Beeper?
+- [ ] Search: whether to offer raw FTS5 syntax as an explicit option (PR #12).
+- [x] PR #17 (D1): owner chose (a) on 2026-12-13; merged.
 
-Known gaps found by lanes (to fix in a later PR):
-- slack-all-workspaces: a thread reply posted after its parent was first read is never fetched (requirement 5.2 needs a design change).
-- Until PR #17 merges, the daemon labels every event `backfill` and `khipu doctor` shows an old "last sync" for accounts the daemon syncs every minute.
-- Search: whether to offer raw FTS5 syntax as an explicit option (PR #12).
+Known gaps found by lanes:
+- [x] slack-all-workspaces: late thread replies (requirement 5.2), fixed by PR #26.
+- [x] Daemon event labels and sync time, fixed by PR #17.
 
 Open owner questions from merged lanes:
 - [x] triage-agent (PR #22): messages a `skip` rule drops are still sent to the model as context for a later message in the same chat. Owner decision 2026-12-13: keep showing them (documented in `docs/TRIAGE.md`).
-- [ ] message-events (PR #23): a chat that fails on every run keeps its account's sync time from moving (`khipu doctor` warns). A follow-up to quarantine such chats was proposed.
+- [x] message-events (PR #23): a chat that fails on every run is now quarantined (PR #28).
 
 To turn on live triage on this Mac:
 - [ ] Write `khipu.triage.json` from `khipu.triage.example.json` (see `docs/TRIAGE.md`).
-- [ ] Update dependencies in the main checkout (`npm ci` under Node 24; PR #19 changed them), then restart the sync agent so it runs the new code: `launchctl kickstart -k gui/$(id -u)/com.khipuchat.sync`. Check with `node bin/khipu doctor`.
+- [x] Update dependencies in the main checkout (`npm ci` under Node 24) and restart the sync agent (done 2026-12-13).
 
 Follow-ups noted by lanes (not started):
-- If the daemon crashes, a command the action runner started keeps running until it ends.
+- [x] If the daemon crashes, a command the action runner started keeps running: fixed by PR #27.
 - Laptop actions (action-runner group 9, optional) are not built.
 
 Gates later lanes will raise (have them ready):
@@ -72,8 +73,8 @@ Gates later lanes will raise (have them ready):
 - [ ] llm-provider (optional): a live Muse Spark check with a real key; the command is in PR #16.
 
 Hands-on, no lane can do these:
-- [ ] Zalo: the saved session was rejected. Remove `.zalo_session.json`, run `node bin/khipu sync zalo` (Node 24) and scan the QR code.
-- [ ] iMessage: give Full Disk Access to the Node 24 binary (`$HOME/.nvm/versions/node/v24.15.0/bin/node`), then restart the agent: `launchctl kickstart -k gui/$(id -u)/com.khipuchat.sync`.
+- [x] Zalo: QR relinked 2026-12-16; the daemon syncs Zalo again.
+- [x] iMessage: Full Disk Access granted to the Node 24 binary 2026-12-16; `khipu doctor` reports 0 errors. The newest iMessage on this Mac is 163 days old: turn on Messages in iCloud if newer ones should arrive.
 - [ ] zalo-history-probe-window task 4: run `node bin/khipu import zalo-history` on Zalo PC once logged in and once logged out.
 - [ ] WhatsApp: wait for a whatsapp-web.js release with the pairing fixes (see `patches/README.md`), then link again.
 - [ ] Optional: publish the remote MCP endpoint (Tailscale Funnel), delete the old Zalo backup.
