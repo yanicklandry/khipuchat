@@ -4,8 +4,7 @@
   ],
   "ready": [],
   "in-progress": [
-    "zalo-history-probe-window",
-    "plugin-system"
+    "zalo-history-probe-window"
   ],
   "done": [
     "platform-abstraction",
@@ -47,7 +46,8 @@
     "triage-agent",
     "notifier",
     "action-runner",
-    "setup-sync-stale-path"
+    "setup-sync-stale-path",
+    "plugin-system"
   ],
   "failed": [],
   "retryCount": {
