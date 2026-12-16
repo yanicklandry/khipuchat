@@ -36,6 +36,10 @@ Outside the 7:
 | action runner: commands left running when the daemon crashes | N | done: PR #27 | none |
 | daemon SIGABRT (`mutex lock failed`) when it stops | O | done: PR #30 (the daemon no longer calls `process.exit()` once onnxruntime is loaded) | none |
 
+Wave 4:
+
+- P `deps-security` (started 2026-12-16): clear the 33 Dependabot alerts (tar via onnxruntime-node, puppeteer's extract-zip, basic-ftp and zod, whatsapp-web.js's unzipper) with safe bumps or overrides.
+
 Wave 3 follow-ups:
 
 - done: PR #31. Commands that load the embedding model end without `process.exit()`; the Discord, email, Facebook and Signal adapters no longer stop the daemon on a missing token; the sync agent's launchd `ExitTimeOut` is 60 s. The installed agent was reinstalled with `khipu setup-sync` on 2026-12-16 (owner OK), so it has 60 s too.
