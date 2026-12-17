@@ -375,7 +375,13 @@ By default Facebook Messenger syncs through Beeper Desktop. With `FACEBOOK_BACKE
 
 ### Import your history from Facebook's exports
 
-1. On facebook.com: **Settings**, **Accounts Center**, **Your information and permissions**, **Download your information**. Choose **Specific types of information**, tick **Messages**, then **Download to device** with **Date range: All time**, **Format: JSON**, **Media quality: High**. Facebook emails you when the files are ready; download every part.
+1. Open Accounts Center's [Your information and permissions](https://accountscenter.facebook.com/info_and_permissions) page (on facebook.com: **Settings**, **Accounts Center**, **Your information and permissions**), then **Export your information** (older wording: **Download your information**), **Create export**, pick your Facebook profile, then **Export to device**. Set:
+   - **Customize information**: only **Messages** (the screen then shows "1 information type selected")
+   - **Date range**: **All time**
+   - **Format**: **JSON** (not HTML)
+   - **Media quality**: **Higher quality**, so photos are full size (lower quality also imports, with smaller photos)
+
+   Then **Start export**. Facebook emails you when the files are ready; download every part.
 2. For end-to-end encrypted chats, which the export above does not include: in Messenger, **Settings**, **Privacy and safety**, **End-to-end encrypted chats**, **Message storage**, and download your secure storage data (names can differ between app versions).
 3. Import (pass every zip part, or the unzipped folder):
 

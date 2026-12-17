@@ -15,6 +15,9 @@ Accepts the "Download Your Information" export in JSON format (a folder, or one
 or more zip files: pass every part of a split export) and the Messenger
 end-to-end encrypted chats export (secure storage). Re-running never duplicates.
 
+Request the export at https://accountscenter.facebook.com/info_and_permissions
+(Download your information, Messages, Format JSON, Date range All time).
+
 Options:
   --account <name>   Store under this Facebook account (default: "default")
   --me "<name>"      Your name as shown in the export, to mark the messages you sent.
