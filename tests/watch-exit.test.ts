@@ -6,9 +6,11 @@ import * as path from 'path'
 import { pathToFileURL } from 'url'
 import * as zlib from 'zlib'
 
-// How the sync daemon ends on SIGTERM. Once an onnxruntime session exists, process.exit()
-// aborts the process ("libc++abi: ... mutex lock failed: Invalid argument", SIGABRT); the
-// daemon must end its event loop instead. Same sandbox as watch-gating.test.ts: a throwaway
+// How the sync daemon ends on SIGTERM: it ends its event loop instead of calling
+// process.exit(), and forces the exit only when something still holds the loop
+// (src/daemon-exit.ts). onnxruntime-node 1.21 aborted on any process.exit() once a session
+// existed (SIGABRT, "libc++abi: ... mutex lock failed"); 1.30 does not, and the forced exit
+// after the model ran checks that it stays so. Same sandbox as watch-gating.test.ts: a throwaway
 // copy of the project, a temporary HOME, working directory and archive, a minimal env, and a
 // stubbed Telegram adapter, so no real platform, account or archive is reachable.
 
@@ -200,6 +202,22 @@ describe('sync daemon exit on SIGTERM', () => {
     expect(result).toEqual({ code: 0, signal: null })
     expect(run.stderr()).toContain('forcing exit')
     expect(run.stderr()).toContain(`${EXIT_MARKER} 0`)
+  }, 60_000)
+
+  it.skipIf(!HAS_MODEL)('forces the exit through process.exit(), code 0 and no abort, after a cycle used the embedding model', async () => {
+    // onnxruntime-node 1.21 killed this exit with SIGABRT ("mutex lock failed"); 1.30 does not.
+    shareModelCache()
+    stubTelegram(`const { embed } = await import('../../embeddings'); await embed(['hello'])
+    console.log('${CYCLE_DONE}'); await new Promise(() => { setInterval(() => undefined, 1_000) })`)
+    const run = startDaemon()
+    await waitForOutput(run, CYCLE_DONE)
+
+    // 15 s cycle drain, then the forced exit.
+    const result = await Promise.race([(run.child.kill('SIGTERM'), run.exit), delay(30_000).then(() => 'still running' as const)])
+    expect(result).toEqual({ code: 0, signal: null })
+    expect(run.stderr()).toContain('forcing exit')
+    expect(run.stderr()).toContain(`${EXIT_MARKER} 0`)
+    expect(run.stderr()).not.toContain('mutex lock failed')
   }, 60_000)
 
   it.skipIf(!HAS_MODEL)('exits 0 without the onnxruntime abort after a cycle used the embedding model', async () => {

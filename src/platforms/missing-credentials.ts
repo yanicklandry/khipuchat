@@ -1,6 +1,6 @@
 // What an adapter reports when it has no usable credential. It throws instead of ending the
 // process: the same adapter runs inside the sync daemon, where process.exit() would stop every
-// other platform (and, once the embedding model is loaded, abort the process). The daemon logs
+// other platform. The daemon logs
 // the message for that account and carries on; a standalone `khipu sync <platform>` prints it
 // and exits 1 (src/cli-exit.ts).
 
