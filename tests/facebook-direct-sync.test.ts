@@ -235,6 +235,20 @@ describe('direct Facebook adapter: spool segments', () => {
     expect(events()).toBe(4)
   })
 
+  it('never deletes a legacy file that appears after the segments, unread', async () => {
+    seg(1, m('a'))
+    seg(2, m('b'))
+    await ingestSpool('default', dir, false)
+    // An older fbbridge is started again and writes spool.ndjson.
+    fs.writeFileSync(spool, m('late'))
+    await ingestSpool('default', dir, false)
+    expect(fs.readFileSync(spool, 'utf8')).toBe(m('late'))
+    // A full re-read picks it up, then it may go.
+    await ingestSpool('default', dir, true)
+    expect(ids()).toEqual(['a', 'b', 'late'])
+    expect(fs.existsSync(spool)).toBe(false)
+  })
+
   it('attaches images a media record brings after its message, even from a later segment', async () => {
     fs.mkdirSync(path.join(dir, 'media'))
     const img = path.join(dir, 'media', 'mid_slow_0.jpg')
@@ -248,6 +262,9 @@ describe('direct Facebook adapter: spool segments', () => {
     expect(messages().find((r) => r['external_id'] === 'slow')).toMatchObject({ type: 'image', media_file_path: '/media/facebook/stored.jpg', ocr_text: 'ocr text' })
     // A media record for a chat the archive does not hold stores nothing.
     add(2, line({ kind: 'media', thread_id: '999', message_id: 'x', images: [{ path: img }] }))
+    expect(await ingestSpool('default', dir, false)).toMatchObject({ imagesStored: 0, imagesMissing: 1 })
+    // A media record whose message is not archived is counted, not stored.
+    add(2, line({ kind: 'media', thread_id: '200', message_id: 'never-written', images: [{ path: img }] }))
     expect(await ingestSpool('default', dir, false)).toMatchObject({ imagesStored: 0, imagesMissing: 1 })
     expect(storeMedia).toHaveBeenCalledTimes(1)
   })

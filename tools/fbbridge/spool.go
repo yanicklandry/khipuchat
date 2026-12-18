@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"sync"
+	"syscall"
 )
 
 // SpoolVersion is the version of the NDJSON line format. khipuchat skips lines
@@ -108,6 +110,27 @@ type Spool struct {
 	f        *os.File
 	size     int64
 	unsealed bool // the current segment may end without a newline (failed write)
+	lock     *os.File
+}
+
+// ErrSpoolLocked: another fbbridge already writes this spool.
+var ErrSpoolLocked = errors.New("another fbbridge is already running on this state folder")
+
+// lockDir takes an exclusive lock on dir/.lock for the life of the process:
+// two bridges on one spool would rotate past each other's segments.
+func lockDir(dir string) (*os.File, error) {
+	f, err := os.OpenFile(filepath.Join(dir, ".lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		f.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, ErrSpoolLocked
+		}
+		return nil, err
+	}
+	return f, nil
 }
 
 // OpenSpool opens the newest segment in dir (creating dir and segment 1 if
@@ -129,14 +152,20 @@ func OpenSpool(dir string, maxBytes int64) (*Spool, error) {
 	if len(segs) > 0 {
 		n = segs[len(segs)-1]
 	}
-	s := &Spool{dir: dir, maxBytes: maxBytes}
+	lock, err := lockDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	s := &Spool{dir: dir, maxBytes: maxBytes, lock: lock}
 	if err := s.open(n, len(segs) == 0); err != nil {
+		lock.Close()
 		return nil, err
 	}
 	if s.size > 0 {
 		last := make([]byte, 1)
 		if _, err := s.f.ReadAt(last, s.size-1); err != nil && err != io.EOF {
 			s.f.Close()
+			lock.Close()
 			return nil, err
 		}
 		s.unsealed = last[0] != '\n'
@@ -237,5 +266,10 @@ func (s *Spool) Segment() int {
 func (s *Spool) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.f.Close()
+	err := s.f.Close()
+	if s.lock != nil {
+		s.lock.Close() // releases the flock
+		s.lock = nil
+	}
+	return err
 }

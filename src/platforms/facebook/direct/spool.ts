@@ -154,7 +154,13 @@ export function readSpool(file: string, offset: number, maxBytes: number = MAX_R
   const length = Math.min(size - start, maxBytes)
   const more = start + length < size
   const buf = Buffer.alloc(length)
-  const fd = fs.openSync(file, 'r')
+  let fd: number
+  try {
+    fd = fs.openSync(file, 'r')
+  } catch {
+    // Deleted since the stat (another sync pruned it): nothing to read here.
+    return { records: [], nextOffset: start, skipped: 0, restarted, more: false, size: 0 }
+  }
   try {
     let read = 0
     while (read < length) {
@@ -277,13 +283,18 @@ export function readSegments(stateDir: string, pos: SpoolPosition, maxBytes: num
  * Delete the segments before `pos` (the caller saved `pos` first, so they are
  * archived). Nothing is deleted when no segment at or after `pos` exists: the
  * spool was replaced and those segments are unread.
+ *
+ * The legacy file (segment 0) is deleted only when `legacyRead` says this read
+ * moved past it: a spool.ndjson that appears later (an older fbbridge started
+ * again) was never read and is kept.
  */
-export function pruneSegments(stateDir: string, pos: SpoolPosition): number {
+export function pruneSegments(stateDir: string, pos: SpoolPosition, legacyRead = false): number {
   const segs = listSegments(stateDir)
   if (!segs.some((n) => n >= pos.segment)) return 0
   let removed = 0
   for (const n of segs) {
     if (n >= pos.segment) break
+    if (n === 0 && !legacyRead) continue
     try {
       fs.unlinkSync(segmentPath(stateDir, n))
       removed++
@@ -316,14 +327,25 @@ export function pendingBytes(stateDir: string): number {
 const validCount = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0
 
 /**
- * The saved position, { segment: 0, offset: 0 } when absent or unreadable. A
- * file from before segments holds only an offset: it is an offset into the
- * legacy file, segment 0.
+ * The saved position, { segment: 0, offset: 0 } when absent or unreadable.
+ *
+ * File shape: `{"segment":0,"offset":N}` in the legacy file, and
+ * `{"segment":N,"segment_offset":M}` in a numbered segment. A file from
+ * before segments holds only `offset`: an offset into the legacy file. A
+ * numbered segment's offset is kept out of `offset` on purpose: an older
+ * khipuchat (rolled back) then reads its legacy file from the start, which
+ * dedup makes safe, instead of skipping bytes of a new file.
  */
 export function loadPosition(stateDir: string): SpoolPosition {
   try {
-    const raw = JSON.parse(fs.readFileSync(stateFiles(stateDir).offset, 'utf8')) as { segment?: unknown; offset?: unknown }
-    return { segment: validCount(raw.segment) ? raw.segment : 0, offset: validCount(raw.offset) ? raw.offset : 0 }
+    const raw = JSON.parse(fs.readFileSync(stateFiles(stateDir).offset, 'utf8')) as {
+      segment?: unknown
+      offset?: unknown
+      segment_offset?: unknown
+    }
+    const segment = validCount(raw.segment) ? raw.segment : 0
+    const offset = segment === 0 ? raw.offset : raw.segment_offset
+    return { segment, offset: validCount(offset) ? offset : 0 }
   } catch {
     return { segment: 0, offset: 0 }
   }
@@ -334,6 +356,7 @@ export function savePosition(stateDir: string, pos: SpoolPosition): void {
   const target = stateFiles(stateDir).offset
   fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 })
   const tmp = `${target}.${process.pid}.tmp`
-  fs.writeFileSync(tmp, JSON.stringify({ segment: pos.segment, offset: pos.offset }), { mode: 0o600 })
+  const body = pos.segment === 0 ? { segment: 0, offset: pos.offset } : { segment: pos.segment, segment_offset: pos.offset }
+  fs.writeFileSync(tmp, JSON.stringify(body), { mode: 0o600 })
   fs.renameSync(tmp, target)
 }

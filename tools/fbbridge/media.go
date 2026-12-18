@@ -67,6 +67,7 @@ func (q *MediaQueue) Enqueue(threadID, messageID string, images []PendingImage) 
 	q.closeMu.RLock()
 	defer q.closeMu.RUnlock()
 	if q.closed {
+		q.log.Warn().Str("message", messageID).Msg("bridge stopping; message kept without its image")
 		return false
 	}
 	select {

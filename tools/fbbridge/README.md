@@ -32,9 +32,10 @@ The binary is `tools/fbbridge/bin/fbbridge` (not committed). Tests: `cd tools/fb
 The spool is a folder of numbered segment files, `DIR/spool/00000001.ndjson`, `00000002.ndjson`, and so on (mode 0600, folder 0700). fbbridge appends to the newest segment. Before a write that would take it past 8 MiB, it creates the next segment and writes there from then on.
 
 - fbbridge never writes to a segment again once a newer one exists, and never deletes one. A newer segment existing is how a reader knows a segment is complete.
-- khipuchat reads the segments in order from its saved position (`DIR/khipu-offset.json`, `{"segment":N,"offset":BYTES}`), saves the new position only after the archive writes succeed, and only then deletes the segments before that position. A crash at any step re-reads some lines (the archive ignores a message it already holds, by chat and message id) and never skips one.
+- khipuchat reads the segments in order from its saved position (`DIR/khipu-offset.json`: `{"segment":N,"segment_offset":BYTES}`, or `{"segment":0,"offset":BYTES}` in the legacy file), saves the new position only after the archive writes succeed, and only then deletes the segments before that position. A crash at any step re-reads some lines (the archive ignores a message it already holds, by chat and message id) and never skips one.
+- `khipu sync --force` re-reads only the segments still on disk: older ones were deleted once archived.
 - A write cut short by a crash leaves half a line at the end of the newest segment. On the next start fbbridge ends it with a newline, so the next record starts on its own line and only the cut record is lost; a reader counts the half line as skipped.
-- Upgrade: bridges before segments wrote one file, `DIR/spool.ndjson`. The new fbbridge leaves it alone; khipuchat reads it as segment 0 (from the old bare `{"offset":BYTES}`), before every numbered segment, and deletes it once read and a numbered segment exists. Do not run an old and a new fbbridge on the same folder at once.
+- Upgrade: bridges before segments wrote one file, `DIR/spool.ndjson`. The new fbbridge leaves it alone; khipuchat reads it as segment 0 (from the old bare `{"offset":BYTES}`), before every numbered segment, and deletes it once a sync has read it and moved on to a numbered segment. A `spool.ndjson` that appears later (an older fbbridge started again) is kept unread until `khipu sync --force` reads it. fbbridge holds a lock on `DIR/spool/.lock`: a second bridge on the same folder refuses to start.
 - Delete `DIR/spool/` only together with `DIR/khipu-offset.json`: a new segment 1 under an old saved position of segment 1 or more would be read from that position.
 
 ### Lines
@@ -49,9 +50,9 @@ One JSON object per line, always with `"v": 1`:
 {"v":1,"kind":"media","thread_id":"200","message_id":"3EB0EXAMPLE","images":[{"path":"/abs/media/3EB0EXAMPLE_0.jpg","mime":"image/jpeg","width":640,"height":480}]}
 ```
 
-A message with images is written at once with `images_pending` (how many images are downloading). A `media` record with the same `thread_id` and `message_id` follows, later in the spool, with the images that downloaded; none follows when every download failed (the message is kept without its image). Messages stay in event order; media records only add images to a message already written.
+A message with images is written at once with `images_pending` (how many images are downloading). A `media` record with the same `thread_id` and `message_id` follows, later in the spool, with the images that downloaded (each image is written to a temporary file and renamed, so a file in `media/` is always whole); none follows when every download failed (the message is kept without its image). Messages stay in event order; media records only add images to a message already written.
 
-A change old readers would misread needs a new version number here and in `src/platforms/facebook/direct/spool.ts`. Added fields and kinds that old readers skip keep version 1 (`images_pending` and `media` were added this way: an older khipuchat stores such a message without its image).
+A change old readers would misread needs a new version number here and in `src/platforms/facebook/direct/spool.ts`. Added fields and kinds that old readers skip keep version 1 (`images_pending` and `media` were added this way).
 
 ## Updating upstream
 

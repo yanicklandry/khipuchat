@@ -92,6 +92,10 @@ describe('position store', () => {
     expect(loadPosition(dir)).toEqual({ segment: 0, offset: 0 })
     savePosition(dir, { segment: 3, offset: 1234 })
     expect(loadPosition(dir)).toEqual({ segment: 3, offset: 1234 })
+    // A numbered segment's offset is not under "offset": a rolled-back khipuchat reads a legacy file from 0.
+    expect(JSON.parse(fs.readFileSync(path.join(dir, 'khipu-offset.json'), 'utf8'))).toEqual({ segment: 3, segment_offset: 1234 })
+    savePosition(dir, { segment: 0, offset: 55 })
+    expect(JSON.parse(fs.readFileSync(path.join(dir, 'khipu-offset.json'), 'utf8'))).toEqual({ segment: 0, offset: 55 })
     expect(fs.statSync(path.join(dir, 'khipu-offset.json')).mode & 0o777).toBe(0o600)
     fs.writeFileSync(path.join(dir, 'khipu-offset.json'), '{"offset":777}')
     expect(loadPosition(dir)).toEqual({ segment: 0, offset: 777 })
@@ -176,7 +180,10 @@ describe('segments', () => {
     seg(3, msg('c'))
     expect(pruneSegments(dir, { segment: 9, offset: 0 })).toBe(0)
     expect(listSegments(dir)).toEqual([0, 1, 2, 3])
-    expect(pruneSegments(dir, { segment: 2, offset: 10 })).toBe(2)
+    // The legacy file goes only when this read moved past it.
+    expect(pruneSegments(dir, { segment: 2, offset: 10 })).toBe(1)
+    expect(listSegments(dir)).toEqual([0, 2, 3])
+    expect(pruneSegments(dir, { segment: 2, offset: 10 }, true)).toBe(1)
     expect(listSegments(dir)).toEqual([2, 3])
     expect(pruneSegments(dir, { segment: 2, offset: 10 })).toBe(0)
   })

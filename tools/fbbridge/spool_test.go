@@ -334,3 +334,43 @@ func TestMediaQueueIsBoundedAndCloses(t *testing.T) {
 	}
 	close(release)
 }
+
+func TestSecondBridgeOnTheSameSpoolIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	a, err := OpenSpool(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenSpool(dir, 0); !errors.Is(err, ErrSpoolLocked) {
+		t.Fatalf("want ErrSpoolLocked, got %v", err)
+	}
+	a.Close()
+	b, err := OpenSpool(dir, 0)
+	if err != nil {
+		t.Fatalf("the lock must be released on Close: %v", err)
+	}
+	b.Close()
+	if segs, _ := Segments(dir); len(segs) != 1 {
+		t.Fatalf("the lock file is not a segment: %v", segs)
+	}
+}
+
+func TestImagesAreWrittenWhole(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "mid_0.jpg")
+	if err := writeFileAtomic(path, []byte("fake-jpeg")); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFileAtomic(path, []byte("fake-jpeg-2")); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(path)
+	info, _ := os.Stat(path)
+	entries, _ := os.ReadDir(dir)
+	if string(data) != "fake-jpeg-2" || info.Mode().Perm() != 0o600 || len(entries) != 1 {
+		t.Fatalf("data %q, mode %v, %d files (temporary files left?)", data, info.Mode().Perm(), len(entries))
+	}
+	if err := writeFileAtomic(filepath.Join(dir, "missing", "x.jpg"), []byte("x")); err == nil {
+		t.Fatal("write into a missing folder succeeded")
+	}
+}

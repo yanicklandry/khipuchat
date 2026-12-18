@@ -77,7 +77,10 @@ async function storeImages(stateDir: string, chatId: number, rec: ImageItem, cou
   if (!img) return
   try {
     const dbId = getMessageIdByExternalId(chatId, rec.message_id)
-    if (dbId === null) return
+    if (dbId === null) {
+      counts.imagesMissing++ // a media record whose message the archive does not hold
+      return
+    }
     const row = getDb().prepare('SELECT media_file_path, ocr_text FROM messages WHERE id = ?').get(dbId) as
       | { media_file_path: string | null; ocr_text: string | null }
       | undefined
@@ -188,9 +191,10 @@ async function ingest(account: string, stateDir: string, fromStart: boolean): Pr
     })()
     for (const { chatId, rec } of withImages) await storeImages(stateDir, chatId, rec, counts)
     if (read.next.segment !== pos.segment || read.next.offset !== pos.offset || read.restarted) savePosition(stateDir, read.next)
+    const before = pos
     pos = read.next
     // Only after the position is saved: a crash before this line re-reads, never skips.
-    pruneSegments(stateDir, pos)
+    pruneSegments(stateDir, read.next, before.segment === 0)
     if (!read.more) break
   }
 

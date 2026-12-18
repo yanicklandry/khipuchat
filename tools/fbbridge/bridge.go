@@ -191,7 +191,7 @@ func Run(ctx context.Context, p Paths, maxDuration time.Duration, log zerolog.Lo
 	}
 	b := &Bridge{p: p, log: log, spool: spool, contacts: NewContacts(p.Contacts()), http: &http.Client{Timeout: 60 * time.Second}, stop: stop}
 	b.media = NewMediaQueue(MediaWorkers, MediaQueueSize, b.download, spool.Write, log)
-	defer b.media.Close(MediaGrace) // runs before spool.Close: queued images still reach the spool
+	defer b.media.Close(MediaGrace) // early returns; idempotent. Runs before spool.Close: queued images still reach the spool
 	defer b.contacts.Save()
 	b.cli = messagix.NewClient(newCookies(values), log, &messagix.Config{})
 	b.cli.SetEventHandler(b.onMetaEvent)
@@ -221,6 +221,8 @@ func Run(ctx context.Context, p Paths, maxDuration time.Duration, log zerolog.Lo
 		}
 	}
 	b.cli.Disconnect()
+	// Let queued downloads finish while the E2EE client can still fetch encrypted media.
+	b.media.Close(MediaGrace)
 	wa := b.wa.Load()
 	if wa != nil {
 		wa.Disconnect()
@@ -332,6 +334,7 @@ func (b *Bridge) emit(_ context.Context, msgs []Pending, head []Record) {
 	}
 	if err := b.spool.Write(out...); err != nil {
 		b.log.Err(err).Msg("cannot write the spool file")
+		return // no media record for messages that are not in the spool
 	}
 	for _, m := range msgs {
 		b.media.Enqueue(m.Rec.ThreadID, m.Rec.MessageID, m.Images)
@@ -359,7 +362,36 @@ func (b *Bridge) download(ctx context.Context, img PendingImage) (string, error)
 	if len(data) == 0 {
 		return "", errors.New("empty image")
 	}
-	return path, os.WriteFile(path, data, 0o600)
+	return path, writeFileAtomic(path, data)
+}
+
+// writeFileAtomic writes to a temporary file and renames it into place, so a
+// file at path is always complete: two jobs for the same image, or a crash
+// during the write, never leave a truncated image that a later Stat accepts.
+func writeFileAtomic(path string, data []byte) (err error) {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			tmp.Close()
+			_ = os.Remove(tmp.Name())
+		}
+	}()
+	if err = tmp.Chmod(0o600); err != nil {
+		return err
+	}
+	if _, err = tmp.Write(data); err != nil {
+		return err
+	}
+	if err = tmp.Sync(); err != nil {
+		return err
+	}
+	if err = tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 func (b *Bridge) fetch(ctx context.Context, url string) ([]byte, error) {
