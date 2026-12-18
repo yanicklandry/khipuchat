@@ -99,8 +99,9 @@ export async function embedOne(text: string): Promise<Float32Array> {
 
 /**
  * Refuses every later embed() for the life of the process: a sync cycle still running after
- * the daemon's shutdown must not load a new ONNX session (src/daemon-exit.ts). The loaded
- * session is left alone: disposing it does not prevent the exit abort and only adds time.
+ * the daemon's shutdown must not start loading the model (native work that would hold the
+ * event loop) or embed rows into an archive that is being closed (src/daemon-exit.ts).
+ * The loaded session is left alone: the process is ending anyway.
  */
 export function closeEmbeddings(): void {
   _closed = true

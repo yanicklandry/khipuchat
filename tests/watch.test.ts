@@ -37,7 +37,7 @@ vi.mock('../src/daemon-services', () => ({
   runSinglePass: vi.fn().mockResolvedValue(undefined),
 }))
 
-// The daemon ends through these instead of process.exit() (onnxruntime abort, src/daemon-exit.ts).
+// The daemon ends through these instead of process.exit() (src/daemon-exit.ts).
 vi.mock('../src/daemon-exit', () => ({
   releaseNativeResources: vi.fn().mockResolvedValue(undefined),
   endWhenIdle: vi.fn(),

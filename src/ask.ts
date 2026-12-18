@@ -119,6 +119,6 @@ export async function main(argv: readonly string[], deps: AskMainDeps = {}): Pro
 }
 
 if (require.main === module) {
-  // Not process.exit(): a semantic search tool call loads the embedding model (src/cli-exit.ts).
+  // runCli, not process.exit(): it closes the archive and lets the output flush (src/cli-exit.ts).
   void runCli(() => main(process.argv.slice(2)))
 }
