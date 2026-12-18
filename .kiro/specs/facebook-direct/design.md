@@ -58,7 +58,7 @@ The AGPL boundary is the file system: khipuchat reads files `fbbridge` writes an
 |---|---|---|
 | Live protocol | Go, `messagix` (mautrix-meta, AGPL-3.0, Dec 2026) | Only maintained client that handles Messenger E2EE (via whatsmeow) |
 | E2EE device store | whatsmeow `sqlstore` + `mattn/go-sqlite3` | What mautrix-meta uses; keys persist so the device registers once |
-| IPC | NDJSON spool file, append-only | Survives restarts of either side; offset makes reads incremental and retry-safe |
+| IPC | NDJSON spool, append-only segments, rotated | Survives restarts of either side; offset makes reads incremental and retry-safe |
 | Import | TypeScript, `unzipper` (existing) | Reads zip entries in place, no extraction, no zip-slip surface |
 
 ## File Structure Plan
@@ -94,8 +94,8 @@ src/types/unzipper.d.ts        minimal typings for unzipper
 ## System Flows
 
 1. **Sign-in**: owner exports `c_user`, `xs`, `datr` cookies from messenger.com => `khipu facebook login --cookies FILE` => spawns `fbbridge login` => `LoadMessagesPage` validates => cookies saved 0600 => `RegisterE2EE` (ICDC) once => `status.json` = `logged_in`.
-2. **Live**: launchd keeps `fbbridge run` alive => initial inbox table => lightspeed socket => `ConnectedEvent` => E2EE socket => every table and `FBMessage` becomes spool records (images downloaded first) => on `PermanentErrorEvent`, logged-out or checkpoint: status written, exit code 3, launchd `KeepAlive.SuccessfulExit=false` plus the exit-code rule keeps it down.
-3. **Sync**: daemon poll => direct adapter reads spool from offset => complete lines only => map, upsert chats, insert messages, store images => offset saved only after all writes succeed.
+2. **Live**: launchd keeps `fbbridge run` alive => initial inbox table => lightspeed socket => `ConnectedEvent` => E2EE socket => every table and `FBMessage` becomes spool records at once, in event order; images go to a bounded download queue (4 workers, 4096 waiting jobs, 2 min per download; a job that does not fit is dropped with a warning) that appends a `media` record when they are ready, so the event handlers never wait on a download => on `PermanentErrorEvent`, logged-out or checkpoint: status written, exit code 3, launchd `KeepAlive.SuccessfulExit=false` plus the exit-code rule keeps it down.
+3. **Sync**: daemon poll => direct adapter reads the segments from the saved position => complete lines only => map, upsert chats, insert messages, store images (from a message record or a later media record) => position saved only after all writes succeed => segments before the saved position deleted.
 4. **Import**: open folder or zip => find conversation JSON files => parse (DYI or secure-storage shape) => upsert chat, insert messages atomically per conversation, store photos => print counts.
 
 ## Requirements Traceability
@@ -116,18 +116,26 @@ src/types/unzipper.d.ts        minimal typings for unzipper
 One JSON object per line, `"v": 1`:
 - `{"kind":"thread","thread_id","thread_type":"private|group","name"}`
 - `{"kind":"contact","contact_id","name"}`
-- `{"kind":"message","thread_id","thread_type?","message_id","sender_id","sender_name?","is_from_me?","text?","timestamp_ms","reply_to?","e2ee?","images?":[{"path","mime","width","height"}],"other?"}`
+- `{"kind":"message","thread_id","thread_type?","message_id","sender_id","sender_name?","is_from_me?","text?","timestamp_ms","reply_to?","e2ee?","images?":[{"path","mime","width","height"}],"images_pending?","other?"}`
+- `{"kind":"media","thread_id","message_id","images":[{"path","mime","width","height"}]}` (added 2026-12-18): the images of a message written earlier with `images_pending`, once downloaded.
+
+Files (rotation, 2026-12-18): segments `<stateDir>/spool/00000001.ndjson`, ... fbbridge appends to the newest and creates the next (O_EXCL) before a write that would pass 8 MiB; it never writes to a segment once a newer one exists and never deletes one. The pre-rotation single file `<stateDir>/spool.ndjson` reads as segment 0, before the numbered ones; the new bridge never writes to it. On start, fbbridge ends a half line left by a crash with a newline. Full contract: `tools/fbbridge/README.md`.
 
 `thread_id` is the lightspeed thread key, or the chat JID user for E2EE chats (for a 1:1 chat both are the other person's id, so the two map to one chat). Unknown `v` or `kind` lines are skipped.
 
 ### direct/spool.ts
 ```ts
-export interface SpoolRead { records: SpoolRecord[]; nextOffset: number; skipped: number }
-export function readSpool(file: string, offset: number): SpoolRead
-export function loadOffset(stateDir: string): number
-export function saveOffset(stateDir: string, offset: number): void
+export interface SpoolRead { records: SpoolRecord[]; nextOffset: number; skipped: number; restarted: boolean; more: boolean; size: number }
+export function readSpool(file: string, offset: number, maxBytes?: number): SpoolRead
+export interface SpoolPosition { segment: number; offset: number }   // segment 0 = legacy spool.ndjson
+export function listSegments(stateDir: string): number[]
+export function readSegments(stateDir: string, pos: SpoolPosition, maxBytes?: number): SegmentRead   // { records, next, skipped, restarted, more }
+export function pruneSegments(stateDir: string, pos: SpoolPosition): number
+export function pendingBytes(stateDir: string): number
+export function loadPosition(stateDir: string): SpoolPosition   // a bare {"offset"} from before rotation => segment 0
+export function savePosition(stateDir: string, pos: SpoolPosition): void
 ```
-Reads from `offset` to the last `\n`; a trailing partial line is left for next time. If the file is shorter than the offset (replaced), reads from 0 (dedupe keeps it safe).
+`readSpool` reads one file from `offset` to the last `\n`; a trailing partial line is left for next time. If the file is shorter than the offset (replaced), reads from 0 (dedupe keeps it safe). `readSegments` reads within one segment per call; it decides a segment is complete (a newer one exists) before reading it, so a line written during the read is never lost, and moves `next` to the start of the following segment once a complete one is read to its end (half a line left there is skipped and counted). A saved segment that is gone moves to the next one present; when none at or after it exists, the spool was replaced and reading starts over from the lowest. `pruneSegments` deletes segments before the saved position, and nothing when no segment at or after it exists; the legacy file only in the sync that read past it. The position file is `{"segment":0,"offset"}` in the legacy file and `{"segment","segment_offset"}` in a numbered segment, so a rolled-back adapter reads a legacy file from 0 instead of skipping bytes. fbbridge locks `spool/.lock` (one bridge per folder) and writes images through a temporary file and rename.
 
 ### direct/mapping.ts (pure)
 `toChat(rec, account, storedName)`, `toMessage(rec, chatId)`, chat-name rule: a real name wins; else the stored real name; else the contact name for a 1:1 thread; else the id only when nothing is stored.

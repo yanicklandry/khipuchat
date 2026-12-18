@@ -57,7 +57,7 @@ export function toChat(threadId: string, account: string, info: ChatInfo, stored
 }
 
 export function toMessage(rec: MessageRecord, chatId: number, contactName: string | null | undefined): Message {
-  const hasImage = (rec.images?.length ?? 0) > 0
+  const hasImage = (rec.images?.length ?? 0) > 0 || (rec.images_pending ?? 0) > 0
   const text = rec.text && rec.text.length > 0 ? rec.text : null
   const senderName = rec.sender_name ?? (isRealName(contactName, rec.sender_id ?? '') ? contactName : null)
   return {

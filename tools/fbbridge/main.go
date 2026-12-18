@@ -5,7 +5,7 @@
 // never links it: it reads the NDJSON spool file this program writes.
 //
 //	fbbridge login  --state-dir DIR --cookies FILE   check cookies, register one E2EE device
-//	fbbridge run    --state-dir DIR [--max-seconds N] [--launchd] stay connected, append to DIR/spool.ndjson
+//	fbbridge run    --state-dir DIR [--max-seconds N] [--launchd] stay connected, append to DIR/spool/
 //	fbbridge status --state-dir DIR                  print DIR/status.json
 package main
 

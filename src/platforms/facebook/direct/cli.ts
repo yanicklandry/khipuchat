@@ -12,7 +12,7 @@ import path from 'path'
 import { loadRegistry, type AccountRegistry } from '../../../account-registry'
 import { selectedFacebookBackend } from '../backend-select'
 import { BUILD_HINT, agentLabel, bridgeBinary, needsOwner, readBridgeStatus, stateDirFor, stateFiles } from './paths'
-import { loadOffset } from './spool'
+import { pendingBytes } from './spool'
 
 export const FACEBOOK_USAGE = `Usage: khipu facebook <command>
 
@@ -114,12 +114,7 @@ function status(deps: FacebookCliDeps): number {
     const files = stateFiles(dir)
     const signedIn = deps.exists(files.cookies)
     const st = readBridgeStatus(dir)
-    let pending = 0
-    try {
-      pending = Math.max(0, fs.statSync(files.spool).size - loadOffset(dir))
-    } catch {
-      pending = 0
-    }
+    const pending = pendingBytes(dir)
     const state = st ? `${st.state}${st.updatedAt ? ` (${ago(st.updatedAt, deps.now())})` : ''}${st.e2ee ? ', encrypted chats on' : ''}` : 'never ran'
     deps.out(`facebook/${account}: ${signedIn ? 'signed in' : 'not signed in'}, bridge ${state}, ${pending} bytes waiting for sync`)
     if (st && needsOwner(st.state)) deps.out(`  fix: sign in to messenger.com in a browser, then khipu facebook login --account ${account} --cookies <file>`)
