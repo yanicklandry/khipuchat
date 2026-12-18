@@ -1,10 +1,17 @@
-// How the sync daemon ends. Once an onnxruntime inference session exists (semantic search
-// embeddings), process.exit() kills the process with SIGABRT and
-// "libc++abi: ... mutex lock failed: Invalid argument" on macOS: onnxruntime's native state is
-// torn down by exit() before Node has released it. Disposing the session first does not help;
-// letting the event loop end by itself does. So the daemon releases what would keep the loop
-// alive, sets the exit code and lets Node finish, with a short forced exit only if something
-// still holds it (a sync cycle stuck past the drain, for example: that exit can still abort).
+// How the sync daemon ends. It releases what would keep the event loop alive (refuses new
+// embedding runs, stops the OCR worker thread, closes the archive), sets the exit code and lets
+// Node finish by itself, so pending output is written and nothing is cut short. If something
+// still holds the loop after a short grace (a sync cycle stuck past the drain, a client a
+// platform left open), the exit is forced and what held the loop is logged.
+//
+// History: this began as a workaround (PRs #30, #31). With onnxruntime-node 1.21, process.exit()
+// once an inference session existed killed the process on macOS (SIGABRT, "libc++abi: ... mutex
+// lock failed"). onnxruntime-node 1.30 (PR #32) no longer does: on 2026-12-18 every
+// process.exit() tried after embed(), during an inference, after the OCR worker ran and at the
+// end of `khipu index` exited 0. So the forced exit no longer aborts (it can still drop output
+// not yet written). tests/watch-exit.test.ts forces it after the model ran; that case needs the
+// real model, so it runs only where it is cached (the owner's Mac, not CI): run it after any
+// onnxruntime or transformers upgrade.
 import type Database from 'better-sqlite3-multiple-ciphers'
 import { closeEmbeddings } from './embeddings'
 import { terminateOcr } from './ocr'
@@ -42,9 +49,9 @@ export interface ReleaseDeps {
 }
 
 /**
- * Refuses new embedding runs (a late cycle must not load a new ONNX session), stops the OCR
- * worker thread (a live Worker keeps the event loop alive), then closes the archive, if one
- * was opened. Never rejects.
+ * Refuses new embedding runs (a late cycle must not start loading the model, or embed rows it
+ * can no longer store, while the process ends), stops the OCR worker thread (a live Worker
+ * keeps the event loop alive), then closes the archive, if one was opened. Never rejects.
  */
 export async function releaseNativeResources(database: Database.Database | null, deps: ReleaseDeps = {}): Promise<void> {
   const label = deps.label ?? '[sync]'
@@ -74,9 +81,8 @@ export function describeActiveResources(resources: readonly string[] = process.g
 
 /**
  * Ends the process with `code` once the event loop is empty, without process.exit().
- * If something still holds the loop after `graceMs`, logs what it is and forces the exit
- * (which may then abort as described above). The fallback timer is unref'd, so it never
- * keeps the process alive itself.
+ * If something still holds the loop after `graceMs`, logs what it is and forces the exit.
+ * The fallback timer is unref'd, so it never keeps the process alive itself.
  */
 export function endWhenIdle(
   code: number,

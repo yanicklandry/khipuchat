@@ -43,7 +43,7 @@ Wave 4:
 - Known limits: the secure-storage JSON shape is unverified; export and live chats may not merge when their ids differ. Fixed by S `fbbridge-limits` (2026-12-18): the spool rotates (segments, pruned after ingest) and image downloads no longer block the event handler.
 - done: P `deps-security`, PR #32 (c6e1621). Dependabot alerts 33 => 2. `@huggingface/transformers` ^4.3.2 (onnxruntime-node 1.30, no tar; embeddings match within 2e-7, no re-index), scoped overrides for unzipper, basic-ftp, glob/minimatch and zod (+ `patches/chromium-bidi+14.0.0.patch`), `ONNXRUNTIME_NODE_INSTALL=skip` in CI and Docker.
 - Left: extract-zip (2 alerts), no patched release; dropping it needs puppeteer 25+ under whatsapp-web.js, so a real WhatsApp QR pairing test (owner).
-- Follow-up: on onnxruntime 1.30, `process.exit()` after loading the model no longer aborts on macOS, so the workaround in `src/daemon-exit.ts` and `src/cli-exit.ts` may be removable.
+- done (Lane T `exit-workaround`, 2026-12-18): on onnxruntime-node 1.30, `process.exit()` no longer aborts on macOS: 35 runs (after `embed()`, during an inference, after the OCR worker, OCR + embed, the `khipu index` work, and `khipu index` through runCli) all exited 0 with no `mutex lock failed`. Nothing in `src/daemon-exit.ts` or `src/cli-exit.ts` existed only for the abort: the natural end, OCR stop, archive close, refusal of late embeds and the logged forced exit each keep a reason of their own, so the code stays and its comments now say so. `tests/watch-exit.test.ts` forces a `process.exit()` after the model ran; it skips without the cached model (so in CI), hence run it on the Mac after any onnxruntime or transformers upgrade.
 
 Wave 3 follow-ups:
 

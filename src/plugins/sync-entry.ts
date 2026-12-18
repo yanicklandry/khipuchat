@@ -83,6 +83,6 @@ async function main(argv: readonly string[]): Promise<number> {
 }
 
 if (require.main === module) {
-  // Not process.exit(): a --force run loads the embedding model (src/cli-exit.ts).
+  // runCli, not process.exit(): it closes the archive and lets the output flush (src/cli-exit.ts).
   void runCli(() => main(process.argv.slice(2)), { formatError: errorMessage })
 }

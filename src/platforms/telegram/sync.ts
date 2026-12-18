@@ -453,8 +453,8 @@ async function main(): Promise<number | void> {
   // A failed chat keeps the old sync time for the next run; the listener still starts.
   const listen = !backfillOnly && (failure === null || failure instanceof ChatSyncFailedError)
   if (!listen) {
-    // Returns to runCli instead of process.exit(): the sync may have loaded the embedding
-    // model. The client must go too, or its connection would hold the process open.
+    // Returns to runCli instead of process.exit(), so the archive is closed and the output
+    // flushed. The client must go too, or its connection would hold the process open.
     await client.destroy().catch((err: unknown) => { console.error('[telegram] client close failed:', err) })
     return failure === null ? 0 : 1
   }
