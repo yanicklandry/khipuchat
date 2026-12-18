@@ -2,20 +2,31 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
+	"io"
 	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
 	"sync"
 )
 
 // SpoolVersion is the version of the NDJSON line format. khipuchat skips lines
-// with a version it does not know, so a format change needs a new number.
+// with a version it does not know, so a change old readers would misread needs
+// a new number. Additive fields and kinds that old readers skip keep version 1.
 const SpoolVersion = 1
 
-// Record is one line of the spool file. Kind is "thread", "contact" or "message".
+// SegmentMaxBytes is the size past which the spool rolls to a new segment.
+const SegmentMaxBytes = 8 << 20
+
+// Record is one line of the spool. Kind is "thread", "contact", "message" or
+// "media" (the images of a message written earlier, once downloaded).
 type Record struct {
 	V    int    `json:"v"`
 	Kind string `json:"kind"`
 
-	// thread and message
+	// thread, message and media
 	ThreadID   string `json:"thread_id,omitempty"`
 	ThreadType string `json:"thread_type,omitempty"` // "private" or "group"
 	Name       string `json:"name,omitempty"`        // thread name or contact name
@@ -23,7 +34,7 @@ type Record struct {
 	// contact
 	ContactID string `json:"contact_id,omitempty"`
 
-	// message
+	// message and media
 	MessageID   string  `json:"message_id,omitempty"`
 	SenderID    string  `json:"sender_id,omitempty"`
 	SenderName  string  `json:"sender_name,omitempty"`
@@ -33,6 +44,9 @@ type Record struct {
 	ReplyTo     string  `json:"reply_to,omitempty"`
 	E2EE        bool    `json:"e2ee,omitempty"`
 	Images      []Image `json:"images,omitempty"`
+	// ImagesPending is how many images are being downloaded for this message:
+	// a "media" record with the same thread_id and message_id follows when they are ready.
+	ImagesPending int `json:"images_pending,omitempty"`
 	// Other content the bridge saw but does not archive (video, audio, file, sticker).
 	Other string `json:"other,omitempty"`
 }
@@ -45,20 +59,129 @@ type Image struct {
 	Height int64  `json:"height,omitempty"`
 }
 
-// Spool appends records to a file, one JSON object per line. Each record is
-// written with a single write call, so a reader never sees half a line except
-// at the very end of the file while a write is in progress.
-type Spool struct {
-	mu sync.Mutex
-	f  *os.File
+var segmentName = regexp.MustCompile(`^(\d{8})\.ndjson$`)
+
+// SegmentPath is the file of segment n (n >= 1) in a spool directory.
+func SegmentPath(dir string, n int) string {
+	return filepath.Join(dir, fmt.Sprintf("%08d.ndjson", n))
 }
 
-func OpenSpool(path string) (*Spool, error) {
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+// Segments lists the segment numbers in dir, lowest first.
+func Segments(dir string) ([]int, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var out []int
+	for _, e := range entries {
+		m := segmentName.FindStringSubmatch(e.Name())
+		if m == nil || !e.Type().IsRegular() {
+			continue
+		}
+		if n, err := strconv.Atoi(m[1]); err == nil && n > 0 {
+			out = append(out, n)
+		}
+	}
+	sort.Ints(out)
+	return out, nil
+}
+
+// Spool appends records to numbered segment files in a directory, one JSON
+// object per line. Each batch is written with a single write call, so a reader
+// never sees half a line except at the end of the newest segment while a write
+// is in progress.
+//
+// Rotation: before a batch that would push the current segment past maxBytes,
+// the next segment is created (O_EXCL) and all later writes go there. The
+// bridge never writes to a segment again once a newer one exists, and never
+// deletes one: khipuchat deletes a segment after its committed read position
+// has moved past it. So "a newer segment exists" tells a reader a segment is
+// complete.
+type Spool struct {
+	mu       sync.Mutex
+	dir      string
+	maxBytes int64
+	n        int // current segment number
+	f        *os.File
+	size     int64
+	unsealed bool // the current segment may end without a newline (failed write)
+}
+
+// OpenSpool opens the newest segment in dir (creating dir and segment 1 if
+// needed). maxBytes <= 0 means SegmentMaxBytes. A newest segment that ends in
+// half a line (a crash during a write) is sealed with a newline first, so the
+// next record starts on its own line.
+func OpenSpool(dir string, maxBytes int64) (*Spool, error) {
+	if maxBytes <= 0 {
+		maxBytes = SegmentMaxBytes
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	segs, err := Segments(dir)
 	if err != nil {
 		return nil, err
 	}
-	return &Spool{f: f}, nil
+	n := 1
+	if len(segs) > 0 {
+		n = segs[len(segs)-1]
+	}
+	s := &Spool{dir: dir, maxBytes: maxBytes}
+	if err := s.open(n, len(segs) == 0); err != nil {
+		return nil, err
+	}
+	if s.size > 0 {
+		last := make([]byte, 1)
+		if _, err := s.f.ReadAt(last, s.size-1); err != nil && err != io.EOF {
+			s.f.Close()
+			return nil, err
+		}
+		s.unsealed = last[0] != '\n'
+	}
+	return s, nil
+}
+
+// open makes segment n current. create requires the file to be new.
+func (s *Spool) open(n int, create bool) error {
+	flags := os.O_APPEND | os.O_CREATE | os.O_RDWR
+	if create {
+		flags |= os.O_EXCL
+	}
+	f, err := os.OpenFile(SegmentPath(s.dir, n), flags, 0o600)
+	if err != nil {
+		return err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return err
+	}
+	if create {
+		syncDir(s.dir)
+	}
+	s.n, s.f, s.size = n, f, info.Size()
+	return nil
+}
+
+// syncDir makes a new file's directory entry durable (best effort).
+func syncDir(dir string) {
+	if d, err := os.Open(dir); err == nil {
+		_ = d.Sync()
+		d.Close()
+	}
+}
+
+// rotate starts the next segment. Called with mu held, between batches.
+func (s *Spool) rotate() error {
+	old := s.f
+	if err := s.open(s.n+1, true); err != nil {
+		return err
+	}
+	s.unsealed = false
+	return old.Close()
 }
 
 func (s *Spool) Write(records ...Record) error {
@@ -77,10 +200,38 @@ func (s *Spool) Write(records ...Record) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err := s.f.Write(buf); err != nil {
+	if s.unsealed {
+		// The segment ends in half a line: end it, so it is skipped alone.
+		buf = append([]byte{'\n'}, buf...)
+	}
+	var rotateErr error
+	if s.size > 0 && s.size+int64(len(buf)) > s.maxBytes {
+		// A failed rotation keeps writing to the current segment: it grows, nothing is lost.
+		if rotateErr = s.rotate(); rotateErr == nil && buf[0] == '\n' {
+			buf = buf[1:]
+		}
+	}
+	n, err := s.f.Write(buf)
+	s.size += int64(n)
+	if err != nil {
+		s.unsealed = n > 0 || s.unsealed
 		return err
 	}
-	return s.f.Sync()
+	s.unsealed = false
+	if err := s.f.Sync(); err != nil {
+		return err
+	}
+	if rotateErr != nil {
+		return fmt.Errorf("records written, but starting a new spool segment failed: %w", rotateErr)
+	}
+	return nil
+}
+
+// Segment is the current segment number (for tests and logs).
+func (s *Spool) Segment() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.n
 }
 
 func (s *Spool) Close() error {

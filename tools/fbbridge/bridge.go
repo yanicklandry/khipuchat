@@ -33,8 +33,13 @@ func (p Paths) Cookies() string  { return filepath.Join(p.Dir, "cookies.json") }
 func (p Paths) Device() string   { return filepath.Join(p.Dir, "e2ee-device.db") }
 func (p Paths) Contacts() string { return filepath.Join(p.Dir, "contacts.json") }
 func (p Paths) Status() string   { return filepath.Join(p.Dir, "status.json") }
-func (p Paths) Spool() string    { return filepath.Join(p.Dir, "spool.ndjson") }
 func (p Paths) Media() string    { return filepath.Join(p.Dir, "media") }
+
+// SpoolDir holds the spool segments (00000001.ndjson, ...). LegacySpool is the
+// single file versions before segments wrote; khipuchat still reads it (as
+// segment 0) and deletes it once read. The bridge never writes to it again.
+func (p Paths) SpoolDir() string    { return filepath.Join(p.Dir, "spool") }
+func (p Paths) LegacySpool() string { return filepath.Join(p.Dir, "spool.ndjson") }
 
 // HeartbeatInterval is how often a running bridge rewrites status.json.
 const HeartbeatInterval = 10 * time.Minute
@@ -152,6 +157,7 @@ type Bridge struct {
 	http     *http.Client
 	stop     context.CancelCauseFunc
 	e2eeOnce sync.Once
+	media    *MediaQueue
 
 	typesMu     sync.Mutex
 	threadTypes map[string]string // thread id => "private" | "group", from thread records
@@ -171,7 +177,7 @@ func Run(ctx context.Context, p Paths, maxDuration time.Duration, log zerolog.Lo
 	if err := os.MkdirAll(p.Media(), 0o700); err != nil {
 		return err
 	}
-	spool, err := OpenSpool(p.Spool())
+	spool, err := OpenSpool(p.SpoolDir(), 0)
 	if err != nil {
 		return err
 	}
@@ -184,6 +190,8 @@ func Run(ctx context.Context, p Paths, maxDuration time.Duration, log zerolog.Lo
 		defer cancel()
 	}
 	b := &Bridge{p: p, log: log, spool: spool, contacts: NewContacts(p.Contacts()), http: &http.Client{Timeout: 60 * time.Second}, stop: stop}
+	b.media = NewMediaQueue(MediaWorkers, MediaQueueSize, b.download, spool.Write, log)
+	defer b.media.Close(MediaGrace) // runs before spool.Close: queued images still reach the spool
 	defer b.contacts.Save()
 	b.cli = messagix.NewClient(newCookies(values), log, &messagix.Config{})
 	b.cli.SetEventHandler(b.onMetaEvent)
@@ -311,22 +319,22 @@ func (b *Bridge) fillThreadTypes(threads []Record, msgs []Pending) {
 	}
 }
 
-// emit downloads images, then writes thread/contact records and messages.
-// A failed image download keeps the message, without the image.
-func (b *Bridge) emit(ctx context.Context, msgs []Pending, head []Record) {
+// emit writes thread/contact records and messages at once, in event order,
+// then hands images to the media queue: a download never holds up the event
+// handler. A message with images says how many are pending; a "media" record
+// follows when they are downloaded. A failed download keeps the message,
+// without the image.
+func (b *Bridge) emit(_ context.Context, msgs []Pending, head []Record) {
 	out := head
 	for _, m := range msgs {
-		for _, img := range m.Images {
-			if path, err := b.download(ctx, img); err == nil {
-				m.Rec.Images = append(m.Rec.Images, Image{Path: path, Mime: img.Mime, Width: img.Width, Height: img.Height})
-			} else {
-				b.log.Warn().Err(err).Msg("image download failed")
-			}
-		}
+		m.Rec.ImagesPending = len(m.Images)
 		out = append(out, m.Rec)
 	}
 	if err := b.spool.Write(out...); err != nil {
 		b.log.Err(err).Msg("cannot write the spool file")
+	}
+	for _, m := range msgs {
+		b.media.Enqueue(m.Rec.ThreadID, m.Rec.MessageID, m.Images)
 	}
 }
 
