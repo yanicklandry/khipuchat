@@ -8,9 +8,9 @@ import * as path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createPluginRunDir, type PluginRunDir } from './helpers/plugin-run-dir'
 
-// How one-shot commands end once they used the embedding model. With an onnxruntime session
-// loaded, process.exit() aborts the process ("libc++abi: ... mutex lock failed", SIGABRT), so
-// these commands must end their event loop instead (src/cli-exit.ts). Each case runs the real
+// How one-shot commands end once they used the embedding model: they end their event loop
+// instead of calling process.exit() (src/cli-exit.ts), and nothing aborts (onnxruntime-node
+// 1.21 did, with SIGABRT and "mutex lock failed"; 1.30 does not). Each case runs the real
 // entry point in a child process on a temporary archive and HOME; the real model is shared
 // read-only from the owner's cache, and the cases that need it skip when it is absent.
 

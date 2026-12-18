@@ -1,11 +1,11 @@
 // How one-shot commands end: `khipu sync <platform>`, `khipu index`, the query CLI, `khipu ask`
-// and plugin syncs. Same cause as the daemon's exit (src/daemon-exit.ts): once the embedding
-// model (onnxruntime) is loaded, process.exit() kills the process with SIGABRT and
-// "libc++abi: ... mutex lock failed". So a command's main returns its exit code instead of
-// calling process.exit(); runCli then refuses new embedding runs, stops the OCR worker, closes
-// the archive, sets process.exitCode and lets Node end. If something still holds the event
-// loop (a client a platform left open), the exit is forced after a short grace and what held
-// it is logged: a command never hangs because of this.
+// and plugin syncs. They end the way the daemon does (src/daemon-exit.ts): a command's main
+// returns its exit code instead of calling process.exit(); runCli then refuses new embedding
+// runs, stops the OCR worker, closes the archive, waits for stdout and stderr to be written,
+// sets process.exitCode and lets Node end. If something still holds the event loop (a client a
+// platform left open), the exit is forced after a short grace and what held it is logged: a
+// command never hangs because of this. (Written in PR #31 to avoid the onnxruntime 1.21 exit
+// abort, which 1.30 no longer has; see src/daemon-exit.ts.)
 //
 // Not for servers (mcp, web, ingress, a listener that runs until stopped): their main resolves
 // while they keep serving, and runCli would close the archive under them.
