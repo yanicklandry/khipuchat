@@ -4,7 +4,7 @@
 // result gives null (the notification simply has no Open link).
 import type Database from 'better-sqlite3-multiple-ciphers'
 import { createSlackStateStore } from '../platforms/slack/state-store'
-import { isBuiltinPlatform, pluginPlatformsOf, type Platform } from '../platforms/types'
+import { builtinTypoHint, isBuiltinPlatform, pluginPlatformsOf, type Platform } from '../platforms/types'
 import type { VerdictSource } from '../triage/outbox'
 import type { NotifyFileConfig } from './types'
 
@@ -69,5 +69,5 @@ export function openLinkWarnings(db: Database.Database, templates: NotifyFileCon
     return [`[notify] could not check open_links platforms: ${err instanceof Error ? err.message : String(err)}`]
   }
   return plugins.filter((k) => !known.has(k)).map((k) =>
-    `[notify] warning: open_links.${k}: no built-in or plugin platform named '${k}' has messages in the archive; the template is unused until a plugin named '${k}' syncs`)
+    `[notify] warning: open_links.${k}${builtinTypoHint(k)}: no built-in or plugin platform named '${k}' has chats in the archive; the template is unused until a plugin named '${k}' syncs`)
 }

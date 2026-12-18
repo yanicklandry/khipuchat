@@ -55,6 +55,33 @@ export function checkPlatformName(name: string): PlatformNameCheck {
   return { kind: 'invalid' }
 }
 
+function editDistance(a: string, b: string): number {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i]
+    for (let j = 1; j <= b.length; j++) row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+    prev = row
+  }
+  return prev[b.length]
+}
+
+/** The built-in platform a name is probably a typo of (edit distance 1 or 2), or null. */
+export function nearBuiltinPlatform(name: string): BuiltinPlatform | null {
+  let best: BuiltinPlatform | null = null
+  let bestDistance = 3
+  for (const b of BUILTIN_PLATFORMS) {
+    const d = editDistance(name, b)
+    if (d > 0 && d < bestDistance) { best = b; bestDistance = d }
+  }
+  return best
+}
+
+/** A " (did you mean 'telegram'?)" hint for a likely typo of a built-in name, else ''. */
+export function builtinTypoHint(name: string): string {
+  const near = nearBuiltinPlatform(name)
+  return near === null ? '' : ` (did you mean '${near}'?)`
+}
+
 /** The plugin platform names among `names` (for example the archive's platforms): built-in, reserved and malformed names are dropped. */
 export function pluginPlatformsOf(names: Iterable<string>): Set<PluginPlatform> {
   const out = new Set<PluginPlatform>()

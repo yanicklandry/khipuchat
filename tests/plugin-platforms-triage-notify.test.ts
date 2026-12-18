@@ -10,7 +10,7 @@ import { runTriageCli } from '../src/triage/cli'
 import type { VerdictSource } from '../src/triage/outbox'
 import { matchMessage } from '../src/triage/rules-match'
 import { parseRules } from '../src/triage/rules-parse'
-import { archivePluginPlatforms, unknownPlatformWarnings } from '../src/triage/rules-platforms'
+import { archivePluginPlatforms, platformLintWarnings, unknownPlatformWarnings } from '../src/triage/rules-platforms'
 import { platformWarningLogger } from '../src/triage/runtime'
 import type { ChatInfo, MatchInput } from '../src/triage/types'
 import { BASE_FILE } from './fixtures/notify-fixtures'
@@ -64,9 +64,20 @@ describe('triage platform: rules on a plugin platform', () => {
     }
   })
 
-  it('a built-in name in a rule is always the built-in, even when the archive has a plugin row named like it', () => {
+  it('a built-in name in a rule is always the built-in: no archive read, no warning, built-in matching', () => {
     const set = ruleSet({ rules: [{ id: 'r', policy: 'skip', match: { platform: 'telegram' } }] })
     expect(unknownPlatformWarnings(set, new Set())).toEqual([])
+    expect(platformLintWarnings(set, () => { throw new Error('must not open the archive') })).toEqual([])
+    expect(matchMessage(set, input('telegram')).rule?.id).toBe('r')
+  })
+
+  it('hints at the built-in name for a near miss, once per rule even when listed twice', () => {
+    const set = ruleSet({ rules: [{ id: 'r', policy: 'skip', match: { platform: ['telegam', 'Telegam', 'whatsap'] } }] })
+    expect(unknownPlatformWarnings(set, new Set())).toEqual([
+      expect.stringMatching(/^rule 'r': platform 'telegam' \(did you mean 'telegram'\?\) is not a built-in platform/),
+      expect.stringMatching(/^rule 'r': platform 'whatsap' \(did you mean 'whatsapp'\?\)/),
+    ])
+    expect(unknownPlatformWarnings(ruleSet({ rules: [{ id: 'r', policy: 'skip', match: { platform: PLUGIN } }] }), new Set())[0]).not.toMatch(/did you mean/)
   })
 
   it('warns about a plugin id with no chats in the archive, and stops once the plugin has synced', () => {
@@ -74,7 +85,7 @@ describe('triage platform: rules on a plugin platform', () => {
     const db = getDb()
     expect(archivePluginPlatforms(db)).toEqual(new Set())
     expect(unknownPlatformWarnings(set, archivePluginPlatforms(db))).toEqual([
-      expect.stringMatching(/^rule 'r': platform 'echo-lane' is not a built-in platform and no plugin platform by that name has messages in the archive/),
+      expect.stringMatching(/^rule 'r': platform 'echo-lane' is not a built-in platform and no plugin platform by that name has chats in the archive/),
     ])
     seedChat({ platform: PLUGIN, externalId: 'room-1' })
     seedChat({ platform: 'telegram', externalId: 'tg-1' })
@@ -96,6 +107,12 @@ describe('triage platform: rules on a plugin platform', () => {
     const failing = platformWarningLogger(() => { throw new Error('db closed') }, (l) => { lines.push(l) })
     expect(() => { failing(set) }).not.toThrow()
     expect(lines.at(-1)).toBe('[triage] could not check rule platforms: db closed')
+    let fail = true
+    const retried = platformWarningLogger(() => { if (fail) throw new Error('busy'); return new Set<string>() }, (l) => { lines.push(l) })
+    retried(set)
+    fail = false
+    retried(set)
+    expect(lines.at(-1)).toMatch(/^\[triage\] warning: rule 'r': platform 'echo-lane'/)
   })
 
   describe('khipu triage test --rules', () => {
@@ -108,11 +125,11 @@ describe('triage platform: rules on a plugin platform', () => {
     })
     afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }) })
 
-    const run = async (): Promise<string[]> => {
+    const run = async (openDb: () => ReturnType<typeof getDb> = () => getDb()): Promise<string[]> => {
       const out: string[] = []
       const code = await runTriageCli(['test', '--rules'], {
         env: { KHIPU_TRIAGE_CONFIG: rulesPath }, out: (l) => { out.push(l) }, err: (l) => { out.push(l) },
-        openDb: () => getDb(), slack: { watchedFor: () => [] }, nowMs: () => NOW_S * 1000, llmDeps: { writeStderr: () => {} },
+        openDb, slack: { watchedFor: () => [] }, nowMs: () => NOW_S * 1000, llmDeps: { writeStderr: () => {} },
       })
       expect(code).toBe(0)
       return out.filter((l) => l.startsWith('warning:'))
@@ -122,6 +139,13 @@ describe('triage platform: rules on a plugin platform', () => {
       expect(await run()).toEqual([expect.stringMatching(/^warning: rule 'echo': platform 'echo-lane' is not a built-in platform/)])
       storePlain(seedChat({ platform: PLUGIN, externalId: 'room-1' }))
       expect(await run()).toEqual([])
+    })
+
+    it('opens no archive for rules without a plugin platform, and turns an archive error into a warning', async () => {
+      const broken = (): never => { throw new Error('archive unavailable') }
+      expect(await run(broken)).toEqual(['warning: could not check rule platforms against the archive: archive unavailable'])
+      fs.writeFileSync(rulesPath, JSON.stringify({ version: 1, rules: [{ id: 'k', policy: 'skip', match: { platform: 'slack', keywords: 'x' } }] }))
+      expect(await run(broken)).toEqual([])
     })
   })
 })
@@ -176,6 +200,9 @@ describe('notify open_links for a plugin platform', () => {
     seedChat({ platform: PLUGIN, externalId: 'room-1' })
     expect(openLinkWarnings(getDb(), templates)).toEqual([])
     expect(openLinkWarnings(getDb(), { telegram: 'tg://x?{chat_id}' })).toEqual([])
+    expect(openLinkWarnings(getDb(), { telegam: TEMPLATE })).toEqual([expect.stringContaining("open_links.telegam (did you mean 'telegram'?)")])
+    const closed = { prepare: () => { throw new Error('closed') } } as unknown as ReturnType<typeof getDb>
+    expect(openLinkWarnings(closed, templates)).toEqual(['[notify] could not check open_links platforms: closed'])
   })
 })
 

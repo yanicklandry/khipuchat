@@ -77,7 +77,7 @@ function readEnumList<T extends string>(o: Obj, key: string, values: readonly T[
 
 /**
  * Platform names: built-in names, or plugin platform ids (lowercase letters, digits and
- * hyphens). Whether a plugin id is known is a lint warning (rules-lint), not a parse error:
+ * hyphens). Whether a plugin id is known is a warning (rules-platforms.ts), not a parse error:
  * a plugin that has not written to the archive yet must not reject the whole rules file.
  */
 function readPlatformList(o: Obj, path: string, p: Problems): Platform[] | null {

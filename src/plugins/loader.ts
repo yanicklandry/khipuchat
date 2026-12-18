@@ -9,7 +9,6 @@ import { SUPPORTED_PLUGIN_API_VERSIONS, type HostRequirement, type KhipuPlugin }
 import { readPluginList } from './plugin-list-file'
 
 // The name rules live in platforms/types so triage and notify can check names without loading plugin code.
-export { PLUGIN_NAME_PATTERN }
 
 const HOST_REQUIREMENTS: readonly HostRequirement[] = ['macos', 'local-session', 'network']
 

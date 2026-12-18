@@ -99,7 +99,7 @@ export type ChatSelector =
   | { readonly kind: 'name_or_external'; readonly value: string }
 
 export interface RuleConditions {
-  /** Built-in names or plugin platform ids (lowercased); unknown plugin ids are lint warnings. */
+  /** Built-in names or plugin platform ids (lowercased); unknown plugin ids are warnings (rules-platforms.ts). */
   readonly platform: readonly Platform[] | null
   readonly account: readonly string[] | null
   readonly chat: readonly ChatSelector[] | null

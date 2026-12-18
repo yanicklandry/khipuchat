@@ -13,7 +13,7 @@ import { createJudgeClients, createLlmJudge } from './judge'
 import { createLlmBudget } from './llm-budget'
 import { evaluateMessage, type PipelineDeps } from './pipeline'
 import { formatProblem } from './rules-parse'
-import { archivePluginPlatforms, unknownPlatformWarnings } from './rules-platforms'
+import { archivePluginPlatforms, namesPluginPlatforms, unknownPlatformWarnings } from './rules-platforms'
 import { createRulesSource, loadRulesFile } from './rules-source'
 import type { ChatInfo, DecisionDraft, TriageRuleSet } from './types'
 
@@ -77,16 +77,17 @@ export function loggingCatalog(inner: ActionCatalog, log: (line: string) => void
 
 /**
  * Logs unknown plugin platform ids once per rules version (at start and after each reload).
- * A lookup error is logged and the rules are used as they are.
+ * A lookup error is logged, the rules are used as they are, and the next call checks again.
  */
 export function platformWarningLogger(knownPlugins: () => ReadonlySet<string>, log: (line: string) => void): (set: TriageRuleSet) => void {
   let checked: string | null = null
   return (set) => {
     if (set.fingerprint === checked) return
-    checked = set.fingerprint
-    if (!set.rules.some((r) => r.match.platform !== null)) return
+    if (!namesPluginPlatforms(set)) { checked = set.fingerprint; return }
     try {
-      for (const w of unknownPlatformWarnings(set, knownPlugins())) log(`[triage] warning: ${w}`)
+      const warnings = unknownPlatformWarnings(set, knownPlugins())
+      checked = set.fingerprint
+      for (const w of warnings) log(`[triage] warning: ${w}`)
     } catch (err) {
       log(`[triage] could not check rule platforms: ${err instanceof Error ? err.message : String(err)}`)
     }
