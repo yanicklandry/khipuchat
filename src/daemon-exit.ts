@@ -8,8 +8,10 @@
 // once an inference session existed killed the process on macOS (SIGABRT, "libc++abi: ... mutex
 // lock failed"). onnxruntime-node 1.30 (PR #32) no longer does: on 2026-12-18 every
 // process.exit() tried after embed(), during an inference, after the OCR worker ran and at the
-// end of `khipu index` exited 0. The forced exit is therefore safe; tests/watch-exit.test.ts
-// checks it after the model ran, so a regression shows up there.
+// end of `khipu index` exited 0. So the forced exit no longer aborts (it can still drop output
+// not yet written). tests/watch-exit.test.ts forces it after the model ran; that case needs the
+// real model, so it runs only where it is cached (the owner's Mac, not CI): run it after any
+// onnxruntime or transformers upgrade.
 import type Database from 'better-sqlite3-multiple-ciphers'
 import { closeEmbeddings } from './embeddings'
 import { terminateOcr } from './ocr'

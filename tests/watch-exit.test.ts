@@ -215,6 +215,7 @@ describe('sync daemon exit on SIGTERM', () => {
     // 15 s cycle drain, then the forced exit.
     const result = await Promise.race([(run.child.kill('SIGTERM'), run.exit), delay(30_000).then(() => 'still running' as const)])
     expect(result).toEqual({ code: 0, signal: null })
+    expect(run.stderr()).toContain('forcing exit')
     expect(run.stderr()).toContain(`${EXIT_MARKER} 0`)
     expect(run.stderr()).not.toContain('mutex lock failed')
   }, 60_000)
