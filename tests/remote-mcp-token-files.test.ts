@@ -100,10 +100,17 @@ describe('khipu mcp --http with only MCP_TOKEN_<CLIENT>_FILE set (through the ro
   })
 
   it('resolves a _FILE setting written in the .env of the current directory too', async () => {
-    const readEnvFile = (file: string): string | null =>
-      file === path.join(process.cwd(), '.env') ? `${SETTING}_FILE=${tokenFile}\n` : null
-
-    expect(await khipuMain(['mcp', '--http'], {}, readEnvFile)).toBe(0)
+    // A cwd other than the project root, so only the current-directory .env can supply it.
+    const cwd = fs.mkdtempSync(path.join(dir, 'cwd-'))
+    fs.writeFileSync(path.join(cwd, '.env'), `${SETTING}_FILE=${tokenFile}\n`)
+    const previousCwd = process.cwd()
+    process.chdir(cwd)
+    try {
+      expect(await khipuMain(['mcp', '--http'], {}, (file) =>
+        file.startsWith(fs.realpathSync(cwd)) || file.startsWith(cwd) ? fs.readFileSync(file, 'utf8') : null)).toBe(0)
+    } finally {
+      process.chdir(previousCwd)
+    }
 
     const childEnv = capture.spawns[0].env as NodeJS.ProcessEnv
     expect(childEnv[SETTING]).toBe(token)

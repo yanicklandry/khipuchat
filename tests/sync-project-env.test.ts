@@ -82,19 +82,25 @@ const dotEnvText = (values: readonly string[], names: readonly string[]): string
   names.map((name, i) => `${name}=${values[i]}\n`).join('')
 
 /** Runs `khipu sync <platform>`'s script by hand and returns the credentials the client got. */
-function syncByHand(p: Platform, processEnv: NodeJS.ProcessEnv = {}): { recorded: string[] | null; stderr: string } {
+function syncByHand(
+  p: Platform,
+  processEnv: NodeJS.ProcessEnv = {},
+  options: { launchedWithArchiveSetting?: boolean } = {},
+): { recorded: string[] | null; stderr: string } {
   const marker = path.join(tmp, `${p.name}-${Math.random().toString(36).slice(2)}.json`)
+  const env: NodeJS.ProcessEnv = {
+    PATH: process.env['PATH'],
+    HOME: tmp,
+    OLLAMA_HOST: 'http://127.0.0.1:1',
+    KHIPUCHAT_EMBED_MOCK: '1',
+    KHIPU_DB_PATH: path.join(tmp, 'archive.db'),
+    KHIPU_TEST_MARKER: marker,
+    ...processEnv,
+  }
+  if (options.launchedWithArchiveSetting === false) delete env['KHIPU_DB_PATH']
   const result = spawnSync(process.execPath, [TSX_BIN, path.join(project, 'src', 'platforms', p.name, 'sync.ts')], {
     cwd: runDir,
-    env: {
-      PATH: process.env['PATH'],
-      HOME: tmp,
-      OLLAMA_HOST: 'http://127.0.0.1:1',
-      KHIPUCHAT_EMBED_MOCK: '1',
-      KHIPU_DB_PATH: path.join(tmp, 'archive.db'),
-      KHIPU_TEST_MARKER: marker,
-      ...processEnv,
-    },
+    env,
     input: '',
     encoding: 'utf8',
     timeout: TIMEOUT_MS,
@@ -141,6 +147,19 @@ describe.each(PLATFORMS)('khipu sync $name by hand, no khipu.config.json', (p) =
     expect(recorded, stderr).toEqual(fromRunDir)
   }, TIMEOUT_MS + 5_000)
 
+  it('does not let a run-directory .env redirect the archive', () => {
+    clearDotEnvs()
+    fs.writeFileSync(path.join(runDir, '.env'),
+      dotEnvText(fromFile, p.names) + 'KHIPU_DB_PATH=./stray.db\nDB_KEY=stray-key\n')
+
+    // Started without an archive setting: the run-directory .env must not supply one.
+    const { recorded, stderr } = syncByHand(p, {}, { launchedWithArchiveSetting: false })
+
+    expect(recorded, stderr).toEqual(fromFile)
+    expect(fs.existsSync(path.join(runDir, 'stray.db'))).toBe(false)
+    expect(fs.existsSync(path.join(project, 'khipuchat.db'))).toBe(true)
+  }, TIMEOUT_MS + 5_000)
+
   it('still reports the missing credential when neither .env nor the process has one', () => {
     clearDotEnvs()
 
@@ -159,6 +178,12 @@ describe('loadProjectEnv', () => {
     const env: NodeJS.ProcessEnv = { KEPT: 'process', EMPTIED: '' }
     loadProjectEnv(env, files({ '/run': 'KEPT=file\nEMPTIED=file\nADDED=file\n' }), '/run')
     expect(env).toEqual({ KEPT: 'process', EMPTIED: '', ADDED: 'file' })
+  })
+
+  it('never copies the archive settings', () => {
+    const env: NodeJS.ProcessEnv = {}
+    loadProjectEnv(env, files({ '/run': 'KHIPU_DB_PATH=./x.db\nDB_KEY=k\nDB_KEY_FILE=/k\nOTHER=1\n' }), '/run')
+    expect(env).toEqual({ OTHER: '1' })
   })
 
   it('lets the current directory win over the project root', () => {
