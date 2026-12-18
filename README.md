@@ -147,6 +147,8 @@ Either log in once before installing, by running `khipu sync whatsapp` or `khipu
 
 Once the file lists any account, platforms left out of it are not synced, even if their credentials are in `.env`.
 
+Without a `khipu.config.json`, `khipu sync discord`, `khipu sync email` and `khipu sync facebook` read their credentials from the project `.env` (and the `.env` of the current folder, which wins); a variable set in the shell wins over both.
+
 **Full Disk Access and credentials.** To sync iMessage, grant Full Disk Access (System Settings, Privacy & Security) to the Node binary named in the install report. Access granted to your terminal does not apply to the agent. Variables set only in a shell profile do not reach the agent either, so put credentials in `.env` or `khipu.config.json`.
 
 ## Daily workflow

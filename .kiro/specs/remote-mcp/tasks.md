@@ -106,13 +106,13 @@
   - _Requirements: 2.5, 7.6, 8.1, 8.2, 8.3, 8.4, 8.5_
   - _Boundary: SpecAlignment_
 
-- [ ] 7. Verify token files through the CLI router (blocked until cloud-deployment 1.4 lands)
+- [x] 7. Verify token files through the CLI router
   - With cloud-deployment's secret-file loader in place, start `khipu mcp --http` with only `MCP_TOKEN_<CLIENT>_FILE` set and show the client authenticates with the file's token; without the loader's resolution (direct start), show startup fails naming the unresolved setting
   - A test (or a recorded manual check if the router cannot be driven in tests) demonstrates both outcomes
   - _Requirements: 2.5_
   - _Boundary: Validation (tests only)_
   - _Depends: 4.3, 6.2, cloud-deployment 1.4_
-  - _Blocked: cloud-deployment task 1.4 (secret-file loader) is not implemented yet; tracked in GitHub issue #10_
+  - Test: `tests/remote-mcp-token-files.test.ts` (router recorded, endpoint config and auth driven in process, no port bound)
 
 ## Implementation Notes
 - 3.2: tool-error audit lines log only the error type name, never the message, because tool errors can echo argument values (Req 6.2); design.md updated to match.
