@@ -4,6 +4,7 @@ import { exitIfHostUnsupported } from '../../platform-capabilities'
 import { resolveDbPathOrExit } from '../../db-path'
 import { runSyncEntrypoint } from '../../sync-runner'
 import { runCli } from '../../cli-exit'
+import { loadProjectEnv } from '../../project-env'
 import { MissingCredentialsError } from '../missing-credentials'
 import { isIndexed } from '../../vec-db'
 import { embedNewMessages, embedNewChats } from '../../index-embeddings'
@@ -141,6 +142,8 @@ export const emailAdapter: PlatformAdapter = createEmailAdapter('default', {
 })
 
 async function main(): Promise<void> {
+  // A hand-run sync loads no .env of its own; without it the credentials below stay empty.
+  loadProjectEnv()
   exitIfHostUnsupported('email')
   const db = initDb(resolveDbPathOrExit())
   await runSyncEntrypoint('email', createEmailAdapter, db, process.argv)

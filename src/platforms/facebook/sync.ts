@@ -13,6 +13,7 @@ import { exitIfHostUnsupported } from '../../platform-capabilities'
 import { resolveDbPathOrExit } from '../../db-path'
 import { runSyncEntrypoint } from '../../sync-runner'
 import { runCli } from '../../cli-exit'
+import { loadProjectEnv } from '../../project-env'
 import { MissingCredentialsError } from '../missing-credentials'
 import { isIndexed } from '../../vec-db'
 import { embedNewMessages, embedNewChats } from '../../index-embeddings'
@@ -180,6 +181,8 @@ export const facebookAdapter: PlatformAdapter = createFacebookAdapter('default',
 })
 
 async function main(): Promise<void> {
+  // A hand-run sync loads no .env of its own; without it the credentials below stay empty.
+  loadProjectEnv()
   exitIfHostUnsupported('facebook')
   const db = initDb(resolveDbPathOrExit())
   // Dynamic import breaks the cycle between sync and backend modules (backend imports

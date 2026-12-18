@@ -1,7 +1,6 @@
 import { spawn } from 'child_process'
-import * as fs from 'fs'
 import * as path from 'path'
-import * as dotenv from 'dotenv'
+import { projectDotEnv, readEnvFileIfPresent, type ReadEnvFile } from './project-env'
 import { PLATFORMS } from './sync-all'
 import { loadRegistry } from './account-registry'
 import { ASK_USAGE } from './ask-usage'
@@ -470,21 +469,9 @@ export function spawnScript(
   })
 }
 
-/** Contents of a .env file, null when it is absent or unreadable. */
-export type ReadEnvFile = (file: string) => string | null
-
-function readEnvFileIfPresent(file: string): string | null {
-  try {
-    return fs.readFileSync(file, 'utf8')
-  } catch {
-    return null
-  }
-}
-
 /** What the .env of the project root and of the current directory define; the latter wins. */
 function dotEnvSettings(readEnvFile: ReadEnvFile): Record<string, string> {
-  const dirs = [PROJECT_ROOT, process.cwd()]
-  return Object.assign({}, ...dirs.map((dir) => dotenv.parse(readEnvFile(path.join(dir, '.env')) ?? '')))
+  return projectDotEnv(readEnvFile)
 }
 
 const FILE_SUFFIX = /_FILE$/
