@@ -28,6 +28,43 @@ export function isBuiltinPlatform(name: string): name is BuiltinPlatform {
   return BUILTIN_SET.has(name)
 }
 
+/** Shape of a plugin platform name: a lowercase letter, then lowercase letters, digits or hyphens. */
+export const PLUGIN_NAME_PATTERN = /^[a-z][a-z0-9-]*$/
+
+/**
+ * Names no plugin can take besides the built-in platforms: `all` is the `khipu sync all`
+ * keyword; `constructor` would hit Object.prototype in platform-keyed lookups.
+ */
+export const RESERVED_PLATFORM_NAMES: ReadonlySet<string> = new Set(['all', 'constructor'])
+
+export type PlatformNameCheck =
+  | { readonly kind: 'builtin'; readonly name: BuiltinPlatform }
+  | { readonly kind: 'plugin'; readonly name: PluginPlatform }
+  | { readonly kind: 'reserved' }
+  | { readonly kind: 'invalid' }
+
+/**
+ * What a platform name in a config file can be, without loading plugin code: a built-in, a
+ * name a plugin could register, or neither. A built-in name is always the built-in, so a
+ * plugin id can never shadow it (the loader refuses such plugins too).
+ */
+export function checkPlatformName(name: string): PlatformNameCheck {
+  if (isBuiltinPlatform(name)) return { kind: 'builtin', name }
+  if (RESERVED_PLATFORM_NAMES.has(name)) return { kind: 'reserved' }
+  if (PLUGIN_NAME_PATTERN.test(name)) return { kind: 'plugin', name: name as PluginPlatform }
+  return { kind: 'invalid' }
+}
+
+/** The plugin platform names among `names` (for example the archive's platforms): built-in, reserved and malformed names are dropped. */
+export function pluginPlatformsOf(names: Iterable<string>): Set<PluginPlatform> {
+  const out = new Set<PluginPlatform>()
+  for (const n of names) {
+    const c = checkPlatformName(n)
+    if (c.kind === 'plugin') out.add(c.name)
+  }
+  return out
+}
+
 /** What a platform needs from the host in order to run. */
 export type PlatformRequirement = 'macos' | 'local-session' | 'network'
 

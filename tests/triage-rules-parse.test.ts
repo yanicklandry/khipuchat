@@ -72,7 +72,7 @@ describe('parseRules (Req 2.1 to 2.4, 2.7, 8.3)', () => {
     [{ version: 1, rules: [{ id: 'a', policy: 'skip', urgency: 'meh' }] }, 'rules[0](a).urgency'],
     [{ version: 1, rules: [{ id: 'a', policy: 'skip', colour: 'red' }] }, 'rules[0](a).colour'],
     [{ version: 1, rules: [{ id: 'a', policy: 'skip', match: { colour: 'red' } }] }, 'rules[0](a).match.colour'],
-    [{ version: 1, rules: [{ id: 'a', policy: 'skip', match: { platform: 'myspace' } }] }, 'rules[0](a).match.platform'],
+    [{ version: 1, rules: [{ id: 'a', policy: 'skip', match: { platform: 'my_space' } }] }, 'rules[0](a).match.platform'],
     [{ version: 1, rules: [{ id: 'a', policy: 'skip', match: { keywords: [] } }] }, 'rules[0](a).match.keywords'],
     [{ version: 1, rules: [{ id: 'a', policy: 'skip', match: { regex: '(' } }] }, 'rules[0](a).match.regex'],
     [{ version: 1, rules: [{ id: 'a', policy: 'skip', match: { regex: 'a'.repeat(501) } }] }, 'rules[0](a).match.regex'],

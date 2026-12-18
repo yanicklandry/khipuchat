@@ -1,9 +1,10 @@
 // The Open URL for a verdict's source message (Req 1.7, 8.1). A configured per-platform
-// template wins; Slack without one gets a permalink from the stored workspace URL; anything
-// else, an error, a missing source, or a disallowed result gives null.
+// template wins (built-in platform or plugin platform id); Slack without one gets a permalink
+// from the stored workspace URL; anything else, an error, a missing source, or a disallowed
+// result gives null (the notification simply has no Open link).
 import type Database from 'better-sqlite3-multiple-ciphers'
 import { createSlackStateStore } from '../platforms/slack/state-store'
-import { isBuiltinPlatform, type Platform } from '../platforms/types'
+import { isBuiltinPlatform, pluginPlatformsOf, type Platform } from '../platforms/types'
 import type { VerdictSource } from '../triage/outbox'
 import type { NotifyFileConfig } from './types'
 
@@ -40,7 +41,7 @@ export function resolveOpenUrl(deps: OpenLinkDeps, messageId: number, source: Ve
     const row = deps.db.prepare(`SELECT m.external_id AS mx, c.external_id AS cx, c.platform AS platform, c.account AS account,
       c.id AS chat_id, m.id AS message_id FROM messages m JOIN chats c ON c.id = m.chat_id WHERE m.id = ?`).get(messageId) as SourceRow | undefined
     if (row === undefined) return null
-    const template = isBuiltinPlatform(row.platform) ? deps.templates[row.platform] : undefined
+    const template = Object.hasOwn(deps.templates, row.platform) ? deps.templates[row.platform] : undefined
     if (template !== undefined) return allowed(fromTemplate(template, row))
     if (row.platform === 'slack') {
       const link = slackPermalink(deps.db, row)
@@ -50,4 +51,23 @@ export function resolveOpenUrl(deps: OpenLinkDeps, messageId: number, source: Ve
   } catch {
     return null
   }
+}
+
+/**
+ * One warning per open_links key that is neither a built-in platform nor a plugin platform with
+ * chats in the archive. The notifier never loads plugin code: a plugin id becomes known with
+ * its plugin's first synced chat. A lookup error gives one warning, never a throw.
+ */
+export function openLinkWarnings(db: Database.Database, templates: NotifyFileConfig['open_links']): string[] {
+  const plugins = Object.keys(templates).filter((k) => !isBuiltinPlatform(k))
+  if (plugins.length === 0) return []
+  let known: ReadonlySet<string>
+  try {
+    const rows = db.prepare('SELECT DISTINCT platform FROM chats').all() as { platform: string }[]
+    known = pluginPlatformsOf(rows.map((r) => r.platform))
+  } catch (err) {
+    return [`[notify] could not check open_links platforms: ${err instanceof Error ? err.message : String(err)}`]
+  }
+  return plugins.filter((k) => !known.has(k)).map((k) =>
+    `[notify] warning: open_links.${k}: no built-in or plugin platform named '${k}' has messages in the archive; the template is unused until a plugin named '${k}' syncs`)
 }

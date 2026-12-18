@@ -192,7 +192,7 @@ Settings:
 | `callback_ttl_s` | Button link lifetime, 300 to 604800 s (default one day). |
 | `stale_after_s` | Older decisions are not sent (60 to 604800 s, default 6 hours). |
 | `system_alerts` | Which account statuses alert, at what urgency, and whether to send "healthy again". |
-| `open_links` | Per-platform Open link templates (`https:`, `slack:`, `tg:` or `discord:`), with `{chat_external_id}`, `{message_external_id}`, `{account}`, `{chat_id}`, `{message_id}`. Slack gets a permalink without a template. |
+| `open_links` | Per-platform Open link templates (`https:`, `slack:`, `tg:` or `discord:`), with `{chat_external_id}`, `{message_external_id}`, `{account}`, `{chat_id}`, `{message_id}`. Keys are built-in platform names or plugin platform ids (`"my-platform": "https://..."`). Slack gets a permalink without a template; any other platform without one gets no Open link. A plugin id that has no chats in the archive yet is accepted with a `[notify] warning:` line at startup; the reserved names `all` and `constructor` and malformed keys are config errors. |
 | `default_timezone` | Quiet-hours zone when the presence zone is unknown. |
 
 When the presence zone is unknown the quiet hours use `default_timezone`, then the server's

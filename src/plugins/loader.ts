@@ -4,16 +4,12 @@
 import * as fs from 'node:fs'
 import { createRequire } from 'node:module'
 import type { HostCapabilities } from '../deployment'
-import { isBuiltinPlatform, type PluginPlatform } from '../platforms/types'
+import { PLUGIN_NAME_PATTERN, RESERVED_PLATFORM_NAMES, isBuiltinPlatform, type PluginPlatform } from '../platforms/types'
 import { SUPPORTED_PLUGIN_API_VERSIONS, type HostRequirement, type KhipuPlugin } from './contract'
 import { readPluginList } from './plugin-list-file'
 
-export const PLUGIN_NAME_PATTERN = /^[a-z][a-z0-9-]*$/
-
-/** Names a plugin cannot take besides the built-in platforms: `khipu sync all` is a command. */
-// `all` is the `khipu sync all` keyword; `constructor` would hit Object.prototype in
-// platform-keyed lookups (labels, icons).
-const RESERVED_NAMES: ReadonlySet<string> = new Set(['all', 'constructor'])
+// The name rules live in platforms/types so triage and notify can check names without loading plugin code.
+export { PLUGIN_NAME_PATTERN }
 
 const HOST_REQUIREMENTS: readonly HostRequirement[] = ['macos', 'local-session', 'network']
 
@@ -135,7 +131,7 @@ function validateShape(candidate: unknown): Validation {
     return { ok: false, reason: { kind: 'unsupported-version', declared: apiVersion, supported: SUPPORTED_PLUGIN_API_VERSIONS } }
   }
   if (!PLUGIN_NAME_PATTERN.test(name)) return { ok: false, reason: { kind: 'invalid-name', name } }
-  if (isBuiltinPlatform(name) || RESERVED_NAMES.has(name)) return { ok: false, reason: { kind: 'builtin-conflict', name } }
+  if (isBuiltinPlatform(name) || RESERVED_PLATFORM_NAMES.has(name)) return { ok: false, reason: { kind: 'builtin-conflict', name } }
   // A frozen snapshot: later changes to the plugin's own object cannot rename it.
   const plugin: KhipuPlugin = Object.freeze({
     apiVersion,
