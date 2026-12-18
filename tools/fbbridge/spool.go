@@ -113,6 +113,10 @@ type Spool struct {
 	lock     *os.File
 }
 
+// ErrWrittenRotateFailed wraps a failed rotation after the records were
+// written (to the current segment): the caller must treat them as written.
+var ErrWrittenRotateFailed = errors.New("records written, but starting a new spool segment failed")
+
 // ErrSpoolLocked: another fbbridge already writes this spool.
 var ErrSpoolLocked = errors.New("another fbbridge is already running on this state folder")
 
@@ -144,17 +148,19 @@ func OpenSpool(dir string, maxBytes int64) (*Spool, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
+	// Lock before listing: another bridge may rotate until it lets go.
+	lock, err := lockDir(dir)
+	if err != nil {
+		return nil, err
+	}
 	segs, err := Segments(dir)
 	if err != nil {
+		lock.Close()
 		return nil, err
 	}
 	n := 1
 	if len(segs) > 0 {
 		n = segs[len(segs)-1]
-	}
-	lock, err := lockDir(dir)
-	if err != nil {
-		return nil, err
 	}
 	s := &Spool{dir: dir, maxBytes: maxBytes, lock: lock}
 	if err := s.open(n, len(segs) == 0); err != nil {
@@ -248,10 +254,11 @@ func (s *Spool) Write(records ...Record) error {
 	}
 	s.unsealed = false
 	if err := s.f.Sync(); err != nil {
-		return err
+		// The bytes are in the file; only durability is in doubt.
+		return fmt.Errorf("%w (sync: %w)", ErrWrittenRotateFailed, err)
 	}
 	if rotateErr != nil {
-		return fmt.Errorf("records written, but starting a new spool segment failed: %w", rotateErr)
+		return fmt.Errorf("%w: %w", ErrWrittenRotateFailed, rotateErr)
 	}
 	return nil
 }

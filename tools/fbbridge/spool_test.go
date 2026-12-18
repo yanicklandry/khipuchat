@@ -374,3 +374,49 @@ func TestImagesAreWrittenWhole(t *testing.T) {
 		t.Fatal("write into a missing folder succeeded")
 	}
 }
+
+func TestFailedRotationStillCountsAsWritten(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores folder permissions")
+	}
+	dir := t.TempDir()
+	s, err := OpenSpool(dir, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	_ = s.Write(msg(0))
+	if err := os.Chmod(dir, 0o500); err != nil { // no new segment can be created
+		t.Fatal(err)
+	}
+	defer os.Chmod(dir, 0o700)
+	err = s.Write(msg(1))
+	if !errors.Is(err, ErrWrittenRotateFailed) {
+		t.Fatalf("want ErrWrittenRotateFailed, got %v", err)
+	}
+	wantIDs(t, readAll(t, dir), 2)
+}
+
+func TestImagesStillQueuedWhenTheWriteLandedButRotationFailed(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores folder permissions")
+	}
+	got := make(chan string, 1)
+	dir := filepath.Join(t.TempDir(), "spool")
+	s, _ := OpenSpool(dir, 100)
+	defer s.Close()
+	_ = s.Write(msg(0))
+	var media []Record
+	b := &Bridge{log: zerolog.Nop(), spool: s}
+	b.media = NewMediaQueue(1, 4, func(_ context.Context, img PendingImage) (string, error) {
+		got <- img.Key
+		return "/state/media/" + img.Key + ".jpg", nil
+	}, func(r ...Record) error { media = append(media, r...); return nil }, zerolog.Nop())
+	_ = os.Chmod(dir, 0o500)
+	defer os.Chmod(dir, 0o700)
+	b.emit(context.Background(), []Pending{imageMsg("mid.img")}, nil)
+	b.media.Close(5 * time.Second)
+	if len(media) != 1 || media[0].MessageID != "mid.img" {
+		t.Fatalf("the image of a written message must still be downloaded: %+v", media)
+	}
+}

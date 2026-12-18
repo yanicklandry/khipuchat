@@ -241,8 +241,10 @@ describe('direct Facebook adapter: spool segments', () => {
     await ingestSpool('default', dir, false)
     // An older fbbridge is started again and writes spool.ndjson.
     fs.writeFileSync(spool, m('late'))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     await ingestSpool('default', dir, false)
     expect(fs.readFileSync(spool, 'utf8')).toBe(m('late'))
+    expect(warn.mock.calls.join(' ')).toContain('older fbbridge may be running')
     // A full re-read picks it up, then it may go.
     await ingestSpool('default', dir, true)
     expect(ids()).toEqual(['a', 'b', 'late'])

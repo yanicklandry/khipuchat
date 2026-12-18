@@ -157,8 +157,10 @@ export function readSpool(file: string, offset: number, maxBytes: number = MAX_R
   let fd: number
   try {
     fd = fs.openSync(file, 'r')
-  } catch {
+  } catch (err) {
     // Deleted since the stat (another sync pruned it): nothing to read here.
+    // Any other error fails the sync, which retries: an unreadable segment is never skipped.
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
     return { records: [], nextOffset: start, skipped: 0, restarted, more: false, size: 0 }
   }
   try {
@@ -243,6 +245,8 @@ export interface SegmentRead {
   restarted: boolean
   /** True when the caller should read again (more in this segment, or a following one). */
   more: boolean
+  /** The complete segment this read finished, with its size when read (set when `next` moved past it). */
+  completed?: { segment: number; size: number }
 }
 
 /**
@@ -276,7 +280,14 @@ export function readSegments(stateDir: string, pos: SpoolPosition, maxBytes: num
     return { records: r.records, next: { segment: cur.segment, offset: r.nextOffset }, skipped: r.skipped, restarted, more: r.more }
   }
   const halfLine = r.size > r.nextOffset ? 1 : 0
-  return { records: r.records, next: { segment: following, offset: 0 }, skipped: r.skipped + halfLine, restarted, more: true }
+  return {
+    records: r.records,
+    next: { segment: following, offset: 0 },
+    skipped: r.skipped + halfLine,
+    restarted,
+    more: true,
+    completed: { segment: cur.segment, size: r.size },
+  }
 }
 
 /**
@@ -284,17 +295,26 @@ export function readSegments(stateDir: string, pos: SpoolPosition, maxBytes: num
  * archived). Nothing is deleted when no segment at or after `pos` exists: the
  * spool was replaced and those segments are unread.
  *
- * The legacy file (segment 0) is deleted only when `legacyRead` says this read
- * moved past it: a spool.ndjson that appears later (an older fbbridge started
- * again) was never read and is kept.
+ * The legacy file (segment 0) is deleted only when `legacyReadSize` says this
+ * read finished it, and only if it still has that size: a spool.ndjson that
+ * appears later, or grows after the read (an older fbbridge started again),
+ * was not fully read and is kept.
  */
-export function pruneSegments(stateDir: string, pos: SpoolPosition, legacyRead = false): number {
+export function pruneSegments(stateDir: string, pos: SpoolPosition, legacyReadSize?: number): number {
   const segs = listSegments(stateDir)
   if (!segs.some((n) => n >= pos.segment)) return 0
   let removed = 0
   for (const n of segs) {
     if (n >= pos.segment) break
-    if (n === 0 && !legacyRead) continue
+    if (n === 0) {
+      let size: number | undefined
+      try {
+        size = fs.statSync(segmentPath(stateDir, 0)).size
+      } catch {
+        size = undefined
+      }
+      if (legacyReadSize === undefined || size !== legacyReadSize) continue
+    }
     try {
       fs.unlinkSync(segmentPath(stateDir, n))
       removed++
@@ -305,14 +325,19 @@ export function pruneSegments(stateDir: string, pos: SpoolPosition, legacyRead =
   return removed
 }
 
-/** Bytes written but not yet read, across segments. */
+/** True when a legacy spool.ndjson exists behind the saved position: unread (an older fbbridge wrote it) or left by a crash. */
+export function strayLegacy(stateDir: string, pos: SpoolPosition): boolean {
+  return pos.segment > 0 && listSegments(stateDir).includes(0)
+}
+
+/** Bytes written but not yet read, across segments (a stray legacy file counts in full). */
 export function pendingBytes(stateDir: string): number {
   const pos = loadPosition(stateDir)
   const segs = listSegments(stateDir)
   const restarted = !segs.some((n) => n >= pos.segment)
   let total = 0
   for (const n of segs) {
-    if (!restarted && n < pos.segment) continue
+    if (!restarted && n < pos.segment && n !== 0) continue
     let size = 0
     try {
       size = fs.statSync(segmentPath(stateDir, n)).size

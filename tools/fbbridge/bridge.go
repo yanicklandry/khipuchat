@@ -334,7 +334,9 @@ func (b *Bridge) emit(_ context.Context, msgs []Pending, head []Record) {
 	}
 	if err := b.spool.Write(out...); err != nil {
 		b.log.Err(err).Msg("cannot write the spool file")
-		return // no media record for messages that are not in the spool
+		if !errors.Is(err, ErrWrittenRotateFailed) {
+			return // no media record for messages that are not in the spool
+		}
 	}
 	for _, m := range msgs {
 		b.media.Enqueue(m.Rec.ThreadID, m.Rec.MessageID, m.Images)
@@ -379,9 +381,6 @@ func writeFileAtomic(path string, data []byte) (err error) {
 			_ = os.Remove(tmp.Name())
 		}
 	}()
-	if err = tmp.Chmod(0o600); err != nil {
-		return err
-	}
 	if _, err = tmp.Write(data); err != nil {
 		return err
 	}
@@ -391,7 +390,11 @@ func writeFileAtomic(path string, data []byte) (err error) {
 	if err = tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), path)
+	if err = os.Rename(tmp.Name(), path); err != nil {
+		return err
+	}
+	syncDir(filepath.Dir(path)) // the media record that names this file is fsynced too
+	return nil
 }
 
 func (b *Bridge) fetch(ctx context.Context, url string) ([]byte, error) {

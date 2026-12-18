@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -183,7 +183,8 @@ describe('segments', () => {
     // The legacy file goes only when this read moved past it.
     expect(pruneSegments(dir, { segment: 2, offset: 10 })).toBe(1)
     expect(listSegments(dir)).toEqual([0, 2, 3])
-    expect(pruneSegments(dir, { segment: 2, offset: 10 }, true)).toBe(1)
+    expect(pruneSegments(dir, { segment: 2, offset: 10 }, 1)).toBe(0) // grew since it was read: kept
+    expect(pruneSegments(dir, { segment: 2, offset: 10 }, Buffer.byteLength(msg('old')))).toBe(1)
     expect(listSegments(dir)).toEqual([2, 3])
     expect(pruneSegments(dir, { segment: 2, offset: 10 })).toBe(0)
   })
@@ -197,6 +198,25 @@ describe('segments', () => {
     expect(pendingBytes(dir)).toBe(one - 10)
     savePosition(dir, { segment: 9, offset: 10 })
     expect(pendingBytes(dir)).toBe(2 * one)
+    // A legacy file behind the position is unread data: it counts in full.
+    savePosition(dir, { segment: 2, offset: one })
+    fs.writeFileSync(file, msg('late'))
+    expect(pendingBytes(dir)).toBe(Buffer.byteLength(msg('late')))
+  })
+
+  it('fails the read on an unreadable segment instead of skipping it, but reads a pruned one as empty', () => {
+    seg(1, msg('a'))
+    seg(2, msg('b'))
+    const open = vi.spyOn(fs, 'openSync')
+    open.mockImplementationOnce(() => {
+      throw Object.assign(new Error('permission denied'), { code: 'EACCES' })
+    })
+    expect(() => readSegments(dir, { segment: 1, offset: 0 })).toThrow('permission denied')
+    open.mockImplementationOnce(() => {
+      throw Object.assign(new Error('gone'), { code: 'ENOENT' })
+    })
+    expect(readSegments(dir, { segment: 1, offset: 0 })).toMatchObject({ records: [], next: { segment: 2, offset: 0 } })
+    open.mockRestore()
   })
 
   it('accepts media records with images and message records with pending images', () => {

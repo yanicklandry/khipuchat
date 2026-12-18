@@ -24,7 +24,7 @@ import type { AccountCredentials } from '../../../account-registry'
 import type { PlatformAdapter } from '../../types'
 import { runIngest } from '../../../ingest-context'
 import { needsOwner, readBridgeStatus, readContacts, stateDirFor, stateFiles } from './paths'
-import { listSegments, loadPosition, pruneSegments, readSegments, savePosition, type SpoolImage, type SpoolPosition } from './spool'
+import { listSegments, loadPosition, pruneSegments, readSegments, savePosition, strayLegacy, type SpoolImage, type SpoolPosition } from './spool'
 import { mergeThread, toChat, toMessage, type ChatInfo } from './mapping'
 
 const FACEBOOK: Platform = 'facebook'
@@ -148,6 +148,12 @@ async function ingest(account: string, stateDir: string, fromStart: boolean): Pr
   const chatIds = new Map<string, number>()
   const touched = new Set<number>()
   let pos: SpoolPosition = fromStart ? { segment: 0, offset: 0 } : loadPosition(stateDir)
+  if (strayLegacy(stateDir, pos)) {
+    console.warn(
+      `[facebook] direct backend: ${files.spool} is behind the read position, so it is not read. An older fbbridge may be running: ` +
+        `rebuild it (tools/fbbridge/build.sh) and restart it, then run khipu sync --force to read that file.`,
+    )
+  }
 
   const chatIdFor = (threadId: string, hint?: 'private' | 'group'): number => {
     const known = chatIds.get(threadId)
@@ -191,10 +197,9 @@ async function ingest(account: string, stateDir: string, fromStart: boolean): Pr
     })()
     for (const { chatId, rec } of withImages) await storeImages(stateDir, chatId, rec, counts)
     if (read.next.segment !== pos.segment || read.next.offset !== pos.offset || read.restarted) savePosition(stateDir, read.next)
-    const before = pos
     pos = read.next
     // Only after the position is saved: a crash before this line re-reads, never skips.
-    pruneSegments(stateDir, read.next, before.segment === 0)
+    pruneSegments(stateDir, pos, read.completed?.segment === 0 ? read.completed.size : undefined)
     if (!read.more) break
   }
 
