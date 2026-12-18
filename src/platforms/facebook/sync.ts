@@ -10,9 +10,10 @@ import Database from 'better-sqlite3-multiple-ciphers'
 import type { Chat, Message } from '../../db'
 import { initDb, upsertChat, insertMessage, insertMessagesAtomically, getLastSyncedId } from '../../db'
 import { exitIfHostUnsupported } from '../../platform-capabilities'
-import { resolveDbPathOrExit } from '../../db-path'
+import { LAUNCH_ENV, resolveDbPathOrExit } from '../../db-path'
 import { runSyncEntrypoint } from '../../sync-runner'
 import { runCli } from '../../cli-exit'
+import { loadProjectEnv } from '../../project-env'
 import { MissingCredentialsError } from '../missing-credentials'
 import { isIndexed } from '../../vec-db'
 import { embedNewMessages, embedNewChats } from '../../index-embeddings'
@@ -180,8 +181,10 @@ export const facebookAdapter: PlatformAdapter = createFacebookAdapter('default',
 })
 
 async function main(): Promise<void> {
+  // A hand-run sync loads no .env of its own; without it the credentials below stay empty.
+  loadProjectEnv()
   exitIfHostUnsupported('facebook')
-  const db = initDb(resolveDbPathOrExit())
+  const db = initDb(resolveDbPathOrExit({ env: LAUNCH_ENV }))
   // Dynamic import breaks the cycle between sync and backend modules (backend imports
   // createFacebookAdapter from this module). FACEBOOK_BACKEND picks beeper or direct.
   const { resolveFacebookFactory } = await import('./backend')
