@@ -77,10 +77,12 @@ export function loggingCatalog(inner: ActionCatalog, log: (line: string) => void
 
 /**
  * Logs unknown plugin platform ids once per rules version (at start and after each reload).
- * A lookup error is logged, the rules are used as they are, and the next call checks again.
+ * A lookup error is logged once per rules version, the rules are used as they are, and the next
+ * call checks again quietly.
  */
 export function platformWarningLogger(knownPlugins: () => ReadonlySet<string>, log: (line: string) => void): (set: TriageRuleSet) => void {
   let checked: string | null = null
+  let failedFor: string | null = null
   return (set) => {
     if (set.fingerprint === checked) return
     if (!namesPluginPlatforms(set)) { checked = set.fingerprint; return }
@@ -89,6 +91,8 @@ export function platformWarningLogger(knownPlugins: () => ReadonlySet<string>, l
       checked = set.fingerprint
       for (const w of warnings) log(`[triage] warning: ${w}`)
     } catch (err) {
+      if (failedFor === set.fingerprint) return
+      failedFor = set.fingerprint
       log(`[triage] could not check rule platforms: ${err instanceof Error ? err.message : String(err)}`)
     }
   }

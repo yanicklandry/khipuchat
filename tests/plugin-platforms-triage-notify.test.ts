@@ -77,7 +77,9 @@ describe('triage platform: rules on a plugin platform', () => {
       expect.stringMatching(/^rule 'r': platform 'telegam' \(did you mean 'telegram'\?\) is not a built-in platform/),
       expect.stringMatching(/^rule 'r': platform 'whatsap' \(did you mean 'whatsapp'\?\)/),
     ])
-    expect(unknownPlatformWarnings(ruleSet({ rules: [{ id: 'r', policy: 'skip', match: { platform: PLUGIN } }] }), new Set())[0]).not.toMatch(/did you mean/)
+    for (const id of [PLUGIN, 'lark', 'line']) {
+      expect(unknownPlatformWarnings(ruleSet({ rules: [{ id: 'r', policy: 'skip', match: { platform: id } }] }), new Set())[0], id).not.toMatch(/did you mean/)
+    }
   })
 
   it('warns about a plugin id with no chats in the archive, and stops once the plugin has synced', () => {
@@ -107,6 +109,10 @@ describe('triage platform: rules on a plugin platform', () => {
     const failing = platformWarningLogger(() => { throw new Error('db closed') }, (l) => { lines.push(l) })
     expect(() => { failing(set) }).not.toThrow()
     expect(lines.at(-1)).toBe('[triage] could not check rule platforms: db closed')
+    const before = lines.length
+    failing(set)
+    failing(set)
+    expect(lines.length).toBe(before) // a lasting failure is logged once per rules version
     let fail = true
     const retried = platformWarningLogger(() => { if (fail) throw new Error('busy'); return new Set<string>() }, (l) => { lines.push(l) })
     retried(set)

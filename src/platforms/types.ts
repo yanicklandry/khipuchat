@@ -65,10 +65,10 @@ function editDistance(a: string, b: string): number {
   return prev[b.length]
 }
 
-/** The built-in platform a name is probably a typo of (edit distance 1 or 2), or null. */
+/** The built-in platform a name is probably a typo of (edit distance 1, or 2 for names over 5 characters), or null. */
 export function nearBuiltinPlatform(name: string): BuiltinPlatform | null {
   let best: BuiltinPlatform | null = null
-  let bestDistance = 3
+  let bestDistance = name.length > 5 ? 3 : 2
   for (const b of BUILTIN_PLATFORMS) {
     const d = editDistance(name, b)
     if (d > 0 && d < bestDistance) { best = b; bestDistance = d }
