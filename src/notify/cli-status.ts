@@ -3,6 +3,7 @@
 import { getVerdictConsumerStatus } from '../triage/outbox'
 import { getApprovalConsumerStatus } from './approvals'
 import { describeProblems, notifyConfigPath, resolveNotifyConfig } from './config'
+import { openLinkWarnings } from './open-links'
 import { iso, type NotifyCliCtx } from './cli-shared'
 import { toRow } from './store'
 import { NOTIFICATION_STATUSES, type NotificationStatus } from './types'
@@ -32,6 +33,7 @@ export function runStatus(ctx: NotifyCliCtx): number {
   }
   out(`callbacks: ${config.callbacks.available ? 'enabled' : `disabled (${config.callbacks.reason ?? ''})`}`)
   const db = ctx.db()
+  for (const w of openLinkWarnings(db, config.file.open_links)) out(w)
   const feed = getVerdictConsumerStatus().find((c) => c.consumer === 'notifier')
   out(feed === undefined ? 'verdict feed: notifier not registered yet (starts with the sync daemon)' : `verdict feed: position ${feed.last_decision_id}, ${feed.pending_important} important pending`)
   const since = Math.floor(ctx.nowMs() / 1000) - 86_400

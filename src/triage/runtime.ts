@@ -13,8 +13,9 @@ import { createJudgeClients, createLlmJudge } from './judge'
 import { createLlmBudget } from './llm-budget'
 import { evaluateMessage, type PipelineDeps } from './pipeline'
 import { formatProblem } from './rules-parse'
+import { archivePluginPlatforms, namesPluginPlatforms, unknownPlatformWarnings } from './rules-platforms'
 import { createRulesSource, loadRulesFile } from './rules-source'
-import type { ChatInfo, DecisionDraft } from './types'
+import type { ChatInfo, DecisionDraft, TriageRuleSet } from './types'
 
 export interface StartTriageOptions {
   readonly env?: NodeJS.ProcessEnv
@@ -74,6 +75,29 @@ export function loggingCatalog(inner: ActionCatalog, log: (line: string) => void
   }
 }
 
+/**
+ * Logs unknown plugin platform ids once per rules version (at start and after each reload).
+ * A lookup error is logged once per rules version, the rules are used as they are, and the next
+ * call checks again quietly.
+ */
+export function platformWarningLogger(knownPlugins: () => ReadonlySet<string>, log: (line: string) => void): (set: TriageRuleSet) => void {
+  let checked: string | null = null
+  let failedFor: string | null = null
+  return (set) => {
+    if (set.fingerprint === checked) return
+    if (!namesPluginPlatforms(set)) { checked = set.fingerprint; return }
+    try {
+      const warnings = unknownPlatformWarnings(set, knownPlugins())
+      checked = set.fingerprint
+      for (const w of warnings) log(`[triage] warning: ${w}`)
+    } catch (err) {
+      if (failedFor === set.fingerprint) return
+      failedFor = set.fingerprint
+      log(`[triage] could not check rule platforms: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+}
+
 export function startTriage(options: StartTriageOptions = {}): TriageHandle | null {
   const env = options.env ?? process.env
   const log = options.log ?? ((line: string) => { console.log(line) })
@@ -100,11 +124,18 @@ export function startTriage(options: StartTriageOptions = {}): TriageHandle | nu
   }
   const database = getDb()
   const rules = createRulesSource(config.rulesPath, load.ruleSet, { log })
+  const checkPlatforms = platformWarningLogger(() => archivePluginPlatforms(database), log)
+  const currentRules = (): TriageRuleSet => {
+    const set = rules.current()
+    checkPlatforms(set)
+    return set
+  }
+  checkPlatforms(load.ruleSet)
   const clients = createJudgeClients(env, config, options.llmDeps)
   for (const problem of clients.problems) log(`[triage] llm unavailable: ${problem}`)
   const deps: PipelineDeps = {
     database,
-    rules: () => rules.current(),
+    rules: currentRules,
     catalog: loggingCatalog(options.actionCatalog ?? defaultActionCatalog(), log),
     judge: createLlmJudge(clients, createLlmBudget(config.maxLlmPerHour)),
     presence: createPresenceProvider(database, env),

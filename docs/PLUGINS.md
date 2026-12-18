@@ -92,7 +92,7 @@ The sync daemon polls each plugin account on an interval: the plugin's own `poll
 
 ### Triage and notifications
 
-Triage `platform:` rules and the notifier's `open_links` accept built-in platform names only. Messages from a plugin platform still go through triage by their other rule conditions.
+Triage `platform:` rules and the notifier's `open_links` accept a plugin platform name, for example `"platform": "my-platform"` in a rule and `"open_links": { "my-platform": "https://example.test/{chat_external_id}" }`. Neither triage nor the notifier loads plugin code: they know a plugin platform once it has synced at least one chat into the archive. Until then a rule or template on that name is accepted with a warning (`khipu triage test --rules`, the daemon log) and has no effect. A plugin name can never mean a built-in platform: the loader refuses such plugins, and a built-in name in a rule or template always means the built-in. Details: [TRIAGE.md](TRIAGE.md) and [NOTIFY.md](NOTIFY.md).
 
 ## For plugin authors
 
