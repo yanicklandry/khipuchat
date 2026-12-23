@@ -1,8 +1,6 @@
 package main
 
 import (
-	"bufio"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -141,8 +139,8 @@ func TestFBMessageRecord(t *testing.T) {
 }
 
 func TestSpoolWritesVersionedLines(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "spool.ndjson")
-	s, err := OpenSpool(path)
+	dir := filepath.Join(t.TempDir(), "spool")
+	s, err := OpenSpool(dir, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,23 +148,17 @@ func TestSpoolWritesVersionedLines(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Close()
+	path := SegmentPath(dir, 1)
 	info, _ := os.Stat(path)
 	if info.Mode().Perm() != 0o600 {
 		t.Fatalf("spool mode %v", info.Mode().Perm())
 	}
-	f, _ := os.Open(path)
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	n := 0
-	for sc.Scan() {
-		var r Record
-		if err := json.Unmarshal(sc.Bytes(), &r); err != nil || r.V != SpoolVersion {
-			t.Fatalf("bad line %q", sc.Text())
-		}
-		n++
+	if dirInfo, _ := os.Stat(dir); dirInfo.Mode().Perm() != 0o700 {
+		t.Fatalf("spool dir mode %v", dirInfo.Mode().Perm())
 	}
-	if n != 2 {
-		t.Fatalf("want 2 lines, got %d", n)
+	recs := readSegment(t, path)
+	if len(recs) != 2 {
+		t.Fatalf("want 2 lines, got %d", len(recs))
 	}
 }
 

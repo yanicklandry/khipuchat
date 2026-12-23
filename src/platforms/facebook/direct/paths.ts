@@ -5,11 +5,12 @@
  * State directory (written by fbbridge, read here):
  *   cookies.json      the session (present = signed in)
  *   e2ee-device.db    encrypted-chat device keys
- *   spool.ndjson      records to ingest
+ *   spool/            records to ingest: 00000001.ndjson, ... (segments, rotated)
+ *   spool.ndjson      records from bridges before segments (read first, then deleted)
  *   contacts.json     id => name cache
  *   status.json       last bridge state
  *   media/            downloaded images
- *   khipu-offset.json how far khipuchat has read the spool (written here)
+ *   khipu-offset.json how far khipuchat has read the spool: { segment, offset } (written here)
  */
 
 import fs from 'fs'
@@ -59,7 +60,9 @@ export const BUILD_HINT = 'Build it with: tools/fbbridge/build.sh (needs Go: bre
 
 export const stateFiles = (dir: string) => ({
   cookies: path.join(dir, 'cookies.json'),
+  /** Legacy single-file spool (segment 0). */
   spool: path.join(dir, 'spool.ndjson'),
+  spoolDir: path.join(dir, 'spool'),
   contacts: path.join(dir, 'contacts.json'),
   status: path.join(dir, 'status.json'),
   offset: path.join(dir, 'khipu-offset.json'),

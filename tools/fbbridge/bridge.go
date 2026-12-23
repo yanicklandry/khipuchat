@@ -33,8 +33,13 @@ func (p Paths) Cookies() string  { return filepath.Join(p.Dir, "cookies.json") }
 func (p Paths) Device() string   { return filepath.Join(p.Dir, "e2ee-device.db") }
 func (p Paths) Contacts() string { return filepath.Join(p.Dir, "contacts.json") }
 func (p Paths) Status() string   { return filepath.Join(p.Dir, "status.json") }
-func (p Paths) Spool() string    { return filepath.Join(p.Dir, "spool.ndjson") }
 func (p Paths) Media() string    { return filepath.Join(p.Dir, "media") }
+
+// SpoolDir holds the spool segments (00000001.ndjson, ...). LegacySpool is the
+// single file versions before segments wrote; khipuchat still reads it (as
+// segment 0) and deletes it once read. The bridge never writes to it again.
+func (p Paths) SpoolDir() string    { return filepath.Join(p.Dir, "spool") }
+func (p Paths) LegacySpool() string { return filepath.Join(p.Dir, "spool.ndjson") }
 
 // HeartbeatInterval is how often a running bridge rewrites status.json.
 const HeartbeatInterval = 10 * time.Minute
@@ -152,6 +157,7 @@ type Bridge struct {
 	http     *http.Client
 	stop     context.CancelCauseFunc
 	e2eeOnce sync.Once
+	media    *MediaQueue
 
 	typesMu     sync.Mutex
 	threadTypes map[string]string // thread id => "private" | "group", from thread records
@@ -171,7 +177,7 @@ func Run(ctx context.Context, p Paths, maxDuration time.Duration, log zerolog.Lo
 	if err := os.MkdirAll(p.Media(), 0o700); err != nil {
 		return err
 	}
-	spool, err := OpenSpool(p.Spool())
+	spool, err := OpenSpool(p.SpoolDir(), 0)
 	if err != nil {
 		return err
 	}
@@ -184,6 +190,8 @@ func Run(ctx context.Context, p Paths, maxDuration time.Duration, log zerolog.Lo
 		defer cancel()
 	}
 	b := &Bridge{p: p, log: log, spool: spool, contacts: NewContacts(p.Contacts()), http: &http.Client{Timeout: 60 * time.Second}, stop: stop}
+	b.media = NewMediaQueue(MediaWorkers, MediaQueueSize, b.download, spool.Write, log)
+	defer b.media.Close(MediaGrace) // early returns; idempotent. Runs before spool.Close: queued images still reach the spool
 	defer b.contacts.Save()
 	b.cli = messagix.NewClient(newCookies(values), log, &messagix.Config{})
 	b.cli.SetEventHandler(b.onMetaEvent)
@@ -213,6 +221,8 @@ func Run(ctx context.Context, p Paths, maxDuration time.Duration, log zerolog.Lo
 		}
 	}
 	b.cli.Disconnect()
+	// Let queued downloads finish while the E2EE client can still fetch encrypted media.
+	b.media.Close(MediaGrace)
 	wa := b.wa.Load()
 	if wa != nil {
 		wa.Disconnect()
@@ -311,22 +321,25 @@ func (b *Bridge) fillThreadTypes(threads []Record, msgs []Pending) {
 	}
 }
 
-// emit downloads images, then writes thread/contact records and messages.
-// A failed image download keeps the message, without the image.
-func (b *Bridge) emit(ctx context.Context, msgs []Pending, head []Record) {
+// emit writes thread/contact records and messages at once, in event order,
+// then hands images to the media queue: a download never holds up the event
+// handler. A message with images says how many are pending; a "media" record
+// follows when they are downloaded. A failed download keeps the message,
+// without the image.
+func (b *Bridge) emit(_ context.Context, msgs []Pending, head []Record) {
 	out := head
 	for _, m := range msgs {
-		for _, img := range m.Images {
-			if path, err := b.download(ctx, img); err == nil {
-				m.Rec.Images = append(m.Rec.Images, Image{Path: path, Mime: img.Mime, Width: img.Width, Height: img.Height})
-			} else {
-				b.log.Warn().Err(err).Msg("image download failed")
-			}
-		}
+		m.Rec.ImagesPending = len(m.Images)
 		out = append(out, m.Rec)
 	}
 	if err := b.spool.Write(out...); err != nil {
 		b.log.Err(err).Msg("cannot write the spool file")
+		if !errors.Is(err, ErrWrittenRotateFailed) {
+			return // no media record for messages that are not in the spool
+		}
+	}
+	for _, m := range msgs {
+		b.media.Enqueue(m.Rec.ThreadID, m.Rec.MessageID, m.Images)
 	}
 }
 
@@ -351,7 +364,37 @@ func (b *Bridge) download(ctx context.Context, img PendingImage) (string, error)
 	if len(data) == 0 {
 		return "", errors.New("empty image")
 	}
-	return path, os.WriteFile(path, data, 0o600)
+	return path, writeFileAtomic(path, data)
+}
+
+// writeFileAtomic writes to a temporary file and renames it into place, so a
+// file at path is always complete: two jobs for the same image, or a crash
+// during the write, never leave a truncated image that a later Stat accepts.
+func writeFileAtomic(path string, data []byte) (err error) {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			tmp.Close()
+			_ = os.Remove(tmp.Name())
+		}
+	}()
+	if _, err = tmp.Write(data); err != nil {
+		return err
+	}
+	if err = tmp.Sync(); err != nil {
+		return err
+	}
+	if err = tmp.Close(); err != nil {
+		return err
+	}
+	if err = os.Rename(tmp.Name(), path); err != nil {
+		return err
+	}
+	syncDir(filepath.Dir(path)) // the media record that names this file is fsynced too
+	return nil
 }
 
 func (b *Bridge) fetch(ctx context.Context, url string) ([]byte, error) {

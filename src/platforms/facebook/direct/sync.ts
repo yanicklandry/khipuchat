@@ -2,11 +2,13 @@
  * The direct Facebook backend's PlatformAdapter (FACEBOOK_BACKEND=direct).
  *
  * It never contacts Facebook. fbbridge (tools/fbbridge) holds the Messenger
- * session and appends records to <stateDir>/spool.ndjson; each sync reads the
- * lines added since the saved offset, writes them through the shared helpers,
- * and saves the new offset only after the archive writes succeed.
- * `runBackfill` (khipu sync --force) re-reads the whole spool; dedup on
- * (chat, external_id) keeps that idempotent.
+ * session and appends records to segment files under <stateDir>/spool/ (a
+ * legacy <stateDir>/spool.ndjson is read first); each sync reads the lines
+ * added since the saved position, writes them through the shared helpers,
+ * saves the new position only after the archive writes succeed, and then
+ * deletes the segments it has moved past. `runBackfill` (khipu sync --force)
+ * re-reads every segment still on disk; dedup on (chat, external_id) keeps
+ * that idempotent.
  */
 
 import fs from 'fs'
@@ -22,7 +24,7 @@ import type { AccountCredentials } from '../../../account-registry'
 import type { PlatformAdapter } from '../../types'
 import { runIngest } from '../../../ingest-context'
 import { needsOwner, readBridgeStatus, readContacts, stateDirFor, stateFiles } from './paths'
-import { loadOffset, readSpool, saveOffset, type MessageRecord, type SpoolImage } from './spool'
+import { listSegments, loadPosition, pruneSegments, readSegments, savePosition, strayLegacy, type SpoolImage, type SpoolPosition } from './spool'
 import { mergeThread, toChat, toMessage, type ChatInfo } from './mapping'
 
 const FACEBOOK: Platform = 'facebook'
@@ -37,6 +39,14 @@ export interface IngestCounts {
 }
 
 interface StoredChat { name: string; type: 'private' | 'group' }
+
+/** The archive id of a chat already stored, or null. */
+function storedChatId(account: string, threadId: string): number | null {
+  const row = getDb()
+    .prepare('SELECT id FROM chats WHERE platform = ? AND account = ? AND external_id = ?')
+    .get(FACEBOOK, account, threadId) as { id: number } | undefined
+  return row?.id ?? null
+}
 
 function storedChat(account: string, threadId: string): StoredChat | null {
   const row = getDb()
@@ -59,12 +69,18 @@ function extFor(img: SpoolImage): string {
   return 'jpg'
 }
 
-async function storeImages(stateDir: string, chatId: number, rec: MessageRecord, counts: IngestCounts): Promise<void> {
+/** The images of one message: from its message record, or from a later media record. */
+interface ImageItem { message_id: string; images?: SpoolImage[] }
+
+async function storeImages(stateDir: string, chatId: number, rec: ImageItem, counts: IngestCounts): Promise<void> {
   const img = rec.images?.[0]
   if (!img) return
   try {
     const dbId = getMessageIdByExternalId(chatId, rec.message_id)
-    if (dbId === null) return
+    if (dbId === null) {
+      counts.imagesMissing++ // a media record whose message the archive does not hold
+      return
+    }
     const row = getDb().prepare('SELECT media_file_path, ocr_text FROM messages WHERE id = ?').get(dbId) as
       | { media_file_path: string | null; ocr_text: string | null }
       | undefined
@@ -114,7 +130,7 @@ export async function ingestSpool(account: string, stateDir: string, fromStart: 
 async function ingest(account: string, stateDir: string, fromStart: boolean): Promise<IngestCounts> {
   const counts: IngestCounts = { chats: 0, messages: 0, skippedLines: 0, imagesStored: 0, imagesMissing: 0, imagesFailed: 0 }
   const files = stateFiles(stateDir)
-  if (!fs.existsSync(files.spool)) {
+  if (listSegments(stateDir).length === 0) {
     if (!fs.existsSync(files.cookies)) {
       console.log(`[facebook] direct backend: account "${account}" is not signed in. Run: khipu facebook login --account ${account} --cookies <file>`)
     } else {
@@ -131,7 +147,13 @@ async function ingest(account: string, stateDir: string, fromStart: boolean): Pr
   const threads = new Map<string, ChatInfo>()
   const chatIds = new Map<string, number>()
   const touched = new Set<number>()
-  let offset = fromStart ? 0 : loadOffset(stateDir)
+  let pos: SpoolPosition = fromStart ? { segment: 0, offset: 0 } : loadPosition(stateDir)
+  if (strayLegacy(stateDir, pos)) {
+    console.warn(
+      `[facebook] direct backend: ${files.spool} is behind the read position, so it is not read. An older fbbridge may be running: ` +
+        `rebuild it (tools/fbbridge/build.sh) and restart it, then run khipu sync --force to read that file.`,
+    )
+  }
 
   const chatIdFor = (threadId: string, hint?: 'private' | 'group'): number => {
     const known = chatIds.get(threadId)
@@ -145,9 +167,9 @@ async function ingest(account: string, stateDir: string, fromStart: boolean): Pr
   }
 
   for (;;) {
-    const read = readSpool(files.spool, offset)
+    const read = readSegments(stateDir, pos)
     counts.skippedLines += read.skipped
-    const withImages: Array<{ chatId: number; rec: MessageRecord }> = []
+    const withImages: Array<{ chatId: number; rec: ImageItem }> = []
     getDb().transaction(() => {
       for (const rec of read.records) {
         if (rec.kind === 'contact') {
@@ -156,6 +178,14 @@ async function ingest(account: string, stateDir: string, fromStart: boolean): Pr
           threads.set(rec.thread_id, mergeThread(threads.get(rec.thread_id), rec))
           chatIds.delete(rec.thread_id) // re-upsert with the newer name/type
           chatIdFor(rec.thread_id)
+        } else if (rec.kind === 'media') {
+          // Images fbbridge downloaded after writing their message (always earlier in the spool).
+          const chatId = chatIds.get(rec.thread_id) ?? storedChatId(account, rec.thread_id)
+          if (chatId === null) counts.imagesMissing++
+          else {
+            withImages.push({ chatId, rec })
+            touched.add(chatId) // an image-only message gets embedded once its OCR text is in
+          }
         } else {
           const chatId = chatIdFor(rec.thread_id, rec.thread_type)
           insertMessage(toMessage(rec, chatId, rec.sender_id ? contacts.get(rec.sender_id) : null))
@@ -166,8 +196,10 @@ async function ingest(account: string, stateDir: string, fromStart: boolean): Pr
       }
     })()
     for (const { chatId, rec } of withImages) await storeImages(stateDir, chatId, rec, counts)
-    if (read.nextOffset !== offset || read.restarted) saveOffset(stateDir, read.nextOffset)
-    offset = read.nextOffset
+    if (read.next.segment !== pos.segment || read.next.offset !== pos.offset || read.restarted) savePosition(stateDir, read.next)
+    pos = read.next
+    // Only after the position is saved: a crash before this line re-reads, never skips.
+    pruneSegments(stateDir, pos, read.completed?.segment === 0 ? read.completed.size : undefined)
     if (!read.more) break
   }
 

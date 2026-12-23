@@ -10,7 +10,8 @@ import { initDb, getDb } from '../src/db'
 import * as db from '../src/db'
 import { storeMedia } from '../src/media-storage'
 import { createFacebookDirectAdapter, ingestSpool } from '../src/platforms/facebook/direct/sync'
-import { loadOffset } from '../src/platforms/facebook/direct/spool'
+import * as spoolMod from '../src/platforms/facebook/direct/spool'
+import { listSegments, loadPosition, segmentPath } from '../src/platforms/facebook/direct/spool'
 import { runIngest } from '../src/ingest-context'
 
 // Synthetic ids, names and texts only.
@@ -53,8 +54,7 @@ describe('direct Facebook adapter', () => {
       ['mid.1', 0, 'Example Friend'],
       ['mid.2', 1, null],
     ])
-    const offset = loadOffset(dir)
-    expect(offset).toBe(fs.statSync(spool).size)
+    expect(loadPosition(dir)).toEqual({ segment: 0, offset: fs.statSync(spool).size })
 
     // A new E2EE message for the group arrives without thread_type: the stored type is kept.
     fs.appendFileSync(spool, line({ kind: 'message', thread_id: '900', message_id: 'E1', sender_id: '200', text: 'encrypted', timestamp_ms: 1_700_000_002_000, e2ee: true }))
@@ -81,7 +81,7 @@ describe('direct Facebook adapter', () => {
     fs.writeFileSync(spool, line({ kind: 'message', thread_id: '200', message_id: 'mid.1', text: 'a', timestamp_ms: 1 }))
     const spy = vi.spyOn(db, 'insertMessage').mockImplementation(() => { throw new Error('disk full') })
     await expect(ingestSpool('default', dir, false)).rejects.toThrow('disk full')
-    expect(loadOffset(dir)).toBe(0)
+    expect(loadPosition(dir)).toEqual({ segment: 0, offset: 0 })
     spy.mockRestore()
     await ingestSpool('default', dir, false)
     expect(messages()).toHaveLength(1)
@@ -145,3 +145,139 @@ describe('direct Facebook adapter', () => {
     expect(origins()).toEqual(['backfill', 'live'])
   })
 })
+
+describe('direct Facebook adapter: spool segments', () => {
+  const seg = (n: number, body: string): void => {
+    fs.mkdirSync(path.join(dir, 'spool'), { recursive: true, mode: 0o700 })
+    fs.writeFileSync(segmentPath(dir, n), body)
+  }
+  const add = (n: number, body: string): void => fs.appendFileSync(segmentPath(dir, n), body)
+  const m = (id: string, extra: Record<string, unknown> = {}): string =>
+    line({ kind: 'message', thread_id: '200', message_id: id, text: `text ${id}`, timestamp_ms: 1_700_000_000_000, ...extra })
+  const ids = (): unknown[] => messages().map((r) => r['external_id'])
+  const events = (): number => (getDb().prepare('SELECT COUNT(*) AS n FROM message_events').get() as { n: number }).n
+
+  it('ingests across rotations with no loss and no duplicates, and deletes only segments it has moved past', async () => {
+    seg(1, line({ kind: 'thread', thread_id: '200', thread_type: 'private', name: 'Example Friend' }) + m('a') + m('b'))
+    seg(2, m('c'))
+    await ingestSpool('default', dir, false)
+    expect(ids()).toEqual(['a', 'b', 'c'])
+    expect(listSegments(dir)).toEqual([2]) // the newest segment is never deleted
+    expect(loadPosition(dir)).toEqual({ segment: 2, offset: fs.statSync(segmentPath(dir, 2)).size })
+
+    // The bridge appends to 2, then rotates to 3 and 4 between two syncs.
+    add(2, m('d'))
+    seg(3, m('e') + m('f'))
+    seg(4, m('g'))
+    await ingestSpool('default', dir, false)
+    expect(ids()).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g'])
+    expect(listSegments(dir)).toEqual([4])
+    expect(events()).toBe(7)
+
+    // Nothing new, then a full re-read of what is left: no duplicates.
+    await ingestSpool('default', dir, false)
+    await ingestSpool('default', dir, true)
+    expect(ids()).toHaveLength(7)
+    expect(events()).toBe(7)
+  })
+
+  it('re-reads without loss or duplicates after a crash between the archive writes and saving the position', async () => {
+    seg(1, m('a'))
+    seg(2, m('b'))
+    await ingestSpool('default', dir, false)
+    add(2, m('c'))
+    seg(3, m('d'))
+    const crash = vi.spyOn(spoolMod, 'savePosition').mockImplementationOnce(() => {
+      throw new Error('killed')
+    })
+    await expect(ingestSpool('default', dir, false)).rejects.toThrow('killed')
+    crash.mockRestore()
+    // The rows written before the crash are there, the position is not: segment 2 must not be gone.
+    expect(listSegments(dir)).toEqual([2, 3])
+    await ingestSpool('default', dir, false)
+    expect(ids()).toEqual(['a', 'b', 'c', 'd'])
+    expect(events()).toBe(4)
+    expect(listSegments(dir)).toEqual([3])
+  })
+
+  it('finishes a prune a crash interrupted, on the next sync', async () => {
+    seg(1, m('a'))
+    seg(2, m('b'))
+    const crash = vi.spyOn(spoolMod, 'pruneSegments').mockImplementationOnce(() => {
+      throw new Error('killed')
+    })
+    await expect(ingestSpool('default', dir, false)).rejects.toThrow('killed')
+    crash.mockRestore()
+    expect(loadPosition(dir)).toEqual({ segment: 2, offset: 0 })
+    expect(listSegments(dir)).toEqual([1, 2])
+    await ingestSpool('default', dir, false)
+    expect(listSegments(dir)).toEqual([2])
+    expect(ids()).toEqual(['a', 'b'])
+    expect(events()).toBe(2)
+  })
+
+  it('still reads a legacy single-file spool, then the segments of an upgraded bridge, and deletes the legacy file once read', async () => {
+    // Before the upgrade: the old bridge wrote spool.ndjson and the old adapter saved a bare offset.
+    fs.writeFileSync(spool, m('a') + m('b'))
+    fs.writeFileSync(path.join(dir, 'khipu-offset.json'), JSON.stringify({ offset: Buffer.byteLength(m('a')) }))
+    insertSeen('a')
+    // Old bridge still running, new adapter: the legacy file is read and kept.
+    await ingestSpool('default', dir, false)
+    expect(ids()).toEqual(['a', 'b'])
+    expect(fs.existsSync(spool)).toBe(true)
+    // The bridge is upgraded: it leaves spool.ndjson alone and writes segments.
+    fs.appendFileSync(spool, m('c'))
+    seg(1, m('d'))
+    await ingestSpool('default', dir, false)
+    expect(ids()).toEqual(['a', 'b', 'c', 'd'])
+    expect(fs.existsSync(spool)).toBe(false)
+    expect(listSegments(dir)).toEqual([1])
+    expect(events()).toBe(4)
+  })
+
+  it('never deletes a legacy file that appears after the segments, unread', async () => {
+    seg(1, m('a'))
+    seg(2, m('b'))
+    await ingestSpool('default', dir, false)
+    // An older fbbridge is started again and writes spool.ndjson.
+    fs.writeFileSync(spool, m('late'))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await ingestSpool('default', dir, false)
+    expect(fs.readFileSync(spool, 'utf8')).toBe(m('late'))
+    expect(warn.mock.calls.join(' ')).toContain('older fbbridge may be running')
+    // A full re-read picks it up, then it may go.
+    await ingestSpool('default', dir, true)
+    expect(ids()).toEqual(['a', 'b', 'late'])
+    expect(fs.existsSync(spool)).toBe(false)
+  })
+
+  it('attaches images a media record brings after its message, even from a later segment', async () => {
+    fs.mkdirSync(path.join(dir, 'media'))
+    const img = path.join(dir, 'media', 'mid_slow_0.jpg')
+    fs.writeFileSync(img, Buffer.from('fake-jpeg'))
+    seg(1, m('slow', { text: '', images_pending: 1 }) + m('next'))
+    await ingestSpool('default', dir, false)
+    expect(messages()[1]).toMatchObject({ external_id: 'slow', type: 'image', media_file_path: null })
+    seg(2, line({ kind: 'media', thread_id: '200', message_id: 'slow', images: [{ path: img, mime: 'image/jpeg', width: 4, height: 3 }] }))
+    const counts = await ingestSpool('default', dir, false)
+    expect(counts).toMatchObject({ messages: 0, imagesStored: 1 })
+    expect(messages().find((r) => r['external_id'] === 'slow')).toMatchObject({ type: 'image', media_file_path: '/media/facebook/stored.jpg', ocr_text: 'ocr text' })
+    // A media record for a chat the archive does not hold stores nothing.
+    add(2, line({ kind: 'media', thread_id: '999', message_id: 'x', images: [{ path: img }] }))
+    expect(await ingestSpool('default', dir, false)).toMatchObject({ imagesStored: 0, imagesMissing: 1 })
+    // A media record whose message is not archived is counted, not stored.
+    add(2, line({ kind: 'media', thread_id: '200', message_id: 'never-written', images: [{ path: img }] }))
+    expect(await ingestSpool('default', dir, false)).toMatchObject({ imagesStored: 0, imagesMissing: 1 })
+    expect(storeMedia).toHaveBeenCalledTimes(1)
+  })
+})
+
+/** A message the old adapter had already archived before the upgrade. */
+function insertSeen(id: string): void {
+  const chatId = db.upsertChat({ external_id: '200', account: 'default', name: 'Example Friend', type: 'private', username: null, platform: 'facebook' })
+  db.insertMessage({
+    external_id: id, chat_id: chatId, sender_id: null, sender_name: null, text: `text ${id}`, type: 'text', timestamp: 1_700_000_000,
+    is_sender: 0, reply_to_external_id: null, platform: 'facebook', media_file_path: null, media_url: null, media_width: null, media_height: null, ocr_text: null,
+  })
+}
+
