@@ -7,7 +7,30 @@ import * as path from 'path'
 let tmpDir: string
 
 // We'll test via a tmpDir override applied at module-call time
-import { storeMedia, mediaPathFor } from '../src/media-storage'
+import { storeMedia, mediaPathFor, resolveMediaDir } from '../src/media-storage'
+import { PROJECT_ROOT } from '../src/db-path'
+
+describe('resolveMediaDir', () => {
+  const none = () => null
+  const start = process.cwd()
+  beforeEach(() => process.chdir(os.tmpdir()))
+  afterEach(() => process.chdir(start))
+
+  it('defaults to the project root, whatever directory the command runs from', () => {
+    expect(resolveMediaDir({}, none)).toBe(path.join(PROJECT_ROOT, 'media'))
+    expect(resolveMediaDir({ MEDIA_DIR: '' }, none)).toBe(path.join(PROJECT_ROOT, 'media'))
+  })
+
+  it('takes MEDIA_DIR from the environment first; a relative one starts at the project root', () => {
+    expect(resolveMediaDir({ MEDIA_DIR: '/data/media' }, () => 'MEDIA_DIR=/ignored')).toBe('/data/media')
+    expect(resolveMediaDir({ MEDIA_DIR: 'pics' }, none)).toBe(path.join(PROJECT_ROOT, 'pics'))
+  })
+
+  it('reads MEDIA_DIR from the project .env, relative to the project root', () => {
+    const read = (file: string) => (file === path.join(PROJECT_ROOT, '.env') ? 'MEDIA_DIR=pics' : null)
+    expect(resolveMediaDir({}, read)).toBe(path.join(PROJECT_ROOT, 'pics'))
+  })
+})
 
 describe('mediaPathFor', () => {
   it('returns the expected path without creating anything', () => {

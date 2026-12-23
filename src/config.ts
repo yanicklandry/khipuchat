@@ -42,10 +42,6 @@ export function assertLegacyConfig(): void {
   requireEnv('TELEGRAM_PHONE_NUMBER')
 }
 
-// ── Media directory ───────────────────────────────────────────────────────────
-
-export const mediaDir: string = process.env['MEDIA_DIR'] ?? path.resolve(process.cwd(), 'media')
-
 // ── Write-back ────────────────────────────────────────────────────────────────
 
 const ENV_PATH = path.resolve(process.cwd(), '.env')

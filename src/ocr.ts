@@ -5,15 +5,28 @@ type TesseractWorker = Awaited<ReturnType<typeof createWorker>>
 
 let _worker: TesseractWorker | null = null
 
+/**
+ * Starts a worker. Without an errorHandler tesseract.js also throws outside the promise when
+ * an image cannot be read, which ends the whole process. A failed start (no language data)
+ * reaches only the handler, so it must reject here or the caller would wait forever; once
+ * the worker runs, rejecting does nothing and recognize() reports its own errors.
+ */
+function startWorker(options: { cachePath?: string } = {}): Promise<TesseractWorker> {
+  return new Promise((resolve, reject) => {
+    const errorHandler = (err: unknown): void => reject(err)
+    createWorker('eng', undefined, { ...options, errorHandler }).then(resolve, reject)
+  })
+}
+
 async function getWorker(): Promise<TesseractWorker> {
   if (_worker === null) {
     const cachePath = process.env.KHIPU_OCR_CACHE_DIR?.trim()
     if (cachePath) {
       // tesseract.js does not create the directory and ignores a failed cache write
       mkdirSync(cachePath, { recursive: true })
-      _worker = await createWorker('eng', undefined, { cachePath })
+      _worker = await startWorker({ cachePath })
     } else {
-      _worker = await createWorker('eng')
+      _worker = await startWorker()
     }
   }
   return _worker
