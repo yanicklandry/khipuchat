@@ -78,7 +78,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "fbbridge:", err)
 		// 3 = needs the owner (logged out or checkpoint): a supervisor must not restart it.
 		if state, permanent := classify(err); permanent {
-			fmt.Fprintln(os.Stderr, "fbbridge: state", state, "- sign in to messenger.com in a browser, then run fbbridge login again")
+			fmt.Fprintln(os.Stderr, "fbbridge: state", state, "- sign in to facebook.com in a browser, then run fbbridge login again")
 			if *launchd {
 				os.Exit(0)
 			}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -81,8 +82,10 @@ func classify(err error) (state string, permanent bool) {
 	return "error", false
 }
 
+// newCookies builds a facebook.com session. Meta closed messenger.com to web
+// chat in April 2026; facebook.com/messages needs the same three cookies.
 func newCookies(values map[string]string) *cookies.Cookies {
-	c := &cookies.Cookies{Platform: metatypes.Messenger}
+	c := &cookies.Cookies{Platform: metatypes.Facebook}
 	m := map[cookies.MetaCookieName]string{}
 	for k, v := range values {
 		m[cookies.MetaCookieName(k)] = v
@@ -95,7 +98,42 @@ func openDeviceStore(ctx context.Context, p Paths) (*sqlstore.Container, error) 
 	return sqlstore.New(ctx, "sqlite3", "file:"+p.Device()+"?_foreign_keys=on", waLog.Noop)
 }
 
-// Login checks the cookies against messenger.com, stores them, and registers
+// errNoSession means the jar lacks a required cookie: Meta ended the session.
+var errNoSession = errors.New("the session has no complete set of cookies")
+
+// CookieFile keeps the stored session current, so a restart continues with the
+// values Meta last set instead of the ones copied at sign-in.
+type CookieFile struct {
+	path string
+	last []byte // what this process last read or wrote; nil = always write (login)
+}
+
+// Save stores the jar's cookies. It never stores an incomplete session, and
+// never replaces a file another process changed: that is a newer login.
+func (f *CookieFile) Save(c *cookies.Cookies) error {
+	if len(c.GetMissingCookieNames()) > 0 {
+		return errNoSession
+	}
+	data, err := c.MarshalJSON()
+	if err != nil {
+		return err
+	}
+	if f.last != nil {
+		if bytes.Equal(f.last, data) {
+			return nil
+		}
+		if disk, err := os.ReadFile(f.path); err != nil || !bytes.Equal(disk, f.last) {
+			return nil
+		}
+	}
+	if err := writeFileAtomic(f.path, data); err != nil {
+		return err
+	}
+	f.last = data
+	return nil
+}
+
+// Login checks the cookies against facebook.com, stores them, and registers
 // one E2EE device (once; later logins reuse it).
 func Login(ctx context.Context, p Paths, cookieFile string, log zerolog.Logger) error {
 	if err := os.MkdirAll(p.Dir, 0o700); err != nil {
@@ -115,11 +153,10 @@ func Login(ctx context.Context, p Paths, cookieFile string, log zerolog.Logger) 
 	if err != nil {
 		state, _ := classify(err)
 		writeStatus(p, Status{State: state, Message: "login failed: " + err.Error()})
-		return fmt.Errorf("messenger.com refused the session (%s): %w", state, err)
+		return fmt.Errorf("facebook.com refused the session (%s): %w", state, err)
 	}
-	data, _ := c.MarshalJSON()
-	if err := os.WriteFile(p.Cookies(), data, 0o600); err != nil {
-		return err
+	if err := (&CookieFile{path: p.Cookies()}).Save(c); err != nil {
+		return fmt.Errorf("cannot store the session: %w", err)
 	}
 	container, err := openDeviceStore(ctx, p)
 	if err != nil {
@@ -148,6 +185,7 @@ func Login(ctx context.Context, p Paths, cookieFile string, log zerolog.Logger) 
 // typing, read receipts or presence.
 type Bridge struct {
 	p        Paths
+	session  CookieFile
 	log      zerolog.Logger
 	spool    *Spool
 	contacts *Contacts
@@ -189,7 +227,7 @@ func Run(ctx context.Context, p Paths, maxDuration time.Duration, log zerolog.Lo
 		ctx, cancel = context.WithTimeout(ctx, maxDuration)
 		defer cancel()
 	}
-	b := &Bridge{p: p, log: log, spool: spool, contacts: NewContacts(p.Contacts()), http: &http.Client{Timeout: 60 * time.Second}, stop: stop}
+	b := &Bridge{p: p, session: CookieFile{path: p.Cookies(), last: raw}, log: log, spool: spool, contacts: NewContacts(p.Contacts()), http: &http.Client{Timeout: 60 * time.Second}, stop: stop}
 	b.media = NewMediaQueue(MediaWorkers, MediaQueueSize, b.download, spool.Write, log)
 	defer b.media.Close(MediaGrace) // early returns; idempotent. Runs before spool.Close: queued images still reach the spool
 	defer b.contacts.Save()
@@ -203,6 +241,7 @@ func Run(ctx context.Context, p Paths, maxDuration time.Duration, log zerolog.Lo
 		return fmt.Errorf("loading the inbox failed (%s): %w", state, err)
 	}
 	b.selfID = user.GetFBID()
+	b.keepCookies()
 	b.handleTable(ctx, tbl)
 	if err := b.cli.Connect(ctx); err != nil {
 		writeStatus(p, Status{State: "error", Message: err.Error()})
@@ -217,6 +256,7 @@ func Run(ctx context.Context, p Paths, maxDuration time.Duration, log zerolog.Lo
 		case <-ctx.Done():
 			running = false
 		case <-heartbeat.C:
+			b.keepCookies()
 			writeStatus(p, Status{State: "running", E2EE: b.wa.Load() != nil})
 		}
 	}
@@ -232,8 +272,16 @@ func Run(ctx context.Context, p Paths, maxDuration time.Duration, log zerolog.Lo
 		writeStatus(p, Status{State: state, Message: cause.Error(), E2EE: wa != nil})
 		return cause
 	}
+	b.keepCookies()
 	writeStatus(p, Status{State: "stopped", E2EE: wa != nil})
 	return nil
+}
+
+// keepCookies runs only on Run's goroutine.
+func (b *Bridge) keepCookies() {
+	if err := b.session.Save(b.cli.GetCookies()); err != nil && !errors.Is(err, errNoSession) {
+		b.log.Warn().Err(err).Msg("cannot save the refreshed session cookies")
+	}
 }
 
 func (b *Bridge) onMetaEvent(ctx context.Context, evt any) {

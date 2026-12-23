@@ -140,6 +140,7 @@ describe('runDoctor', () => {
     const env = { TELEGRAM_API_ID: '1', SLACK_USER_TOKEN: 'xoxc-never-printed', FACEBOOK_BACKEND: 'direct', FB_DIRECT_STATE_DIR: stateBase, FBBRIDGE_BIN: path.join(home, 'no-fbbridge') }
     const { code, text } = await doctor(deps({ env }))
     expect(text).toContain('fbbridge is not built')
+    expect(text).toContain('khipu.config.json does not list facebook')
     expect(text).toMatch(/error\s+facebook facebook\/default: not signed in to Messenger/)
     expect(code).not.toBe(0)
   })

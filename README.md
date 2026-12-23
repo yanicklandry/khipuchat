@@ -373,7 +373,7 @@ For a single conversation that Zalo PC does not hold locally, Zalo PC's own Sett
 By default Facebook Messenger syncs through Beeper Desktop. With `FACEBOOK_BACKEND=direct` khipuchat syncs it without Beeper, in two complementary ways:
 
 - **Export import** (`khipu import facebook-export`): reads Facebook's own data exports. No sign-in, no account risk. Use it for your full history.
-- **Live capture** (`fbbridge`, a small Go program in `tools/fbbridge`): stays signed in to messenger.com like an open browser tab and records new messages, including end-to-end encrypted chats, into a local file that `khipu sync facebook` reads.
+- **Live capture** (`fbbridge`, a small Go program in `tools/fbbridge`): stays signed in to facebook.com like an open browser tab and records new messages, including end-to-end encrypted chats, into a local file that `khipu sync facebook` reads.
 
 **Account risk.** Facebook does not allow third-party clients. Live capture can make Facebook ask you to confirm your account (a "checkpoint") or, at worst, lock it. To keep the risk low, fbbridge only reads: it never sends, reacts or marks anything as read, keeps one connection like a single tab, signs in only with cookies you copy from your browser (never a password), and stops at the first checkpoint instead of retrying. The export import has none of this risk.
 
@@ -403,7 +403,7 @@ The import stores each conversation as a Facebook chat with its messages and pho
 tools/fbbridge/build.sh
 ```
 
-2. Copy three cookies from your browser. Open a private window, sign in at messenger.com, open the developer tools (**Application** or **Storage**, then **Cookies**, `https://www.messenger.com`), and save the values of `c_user`, `xs` and `datr` in a file only you can read, for example `~/fb-cookies.json`:
+2. Copy three cookies from your browser. Open a private window, sign in at [facebook.com](https://www.facebook.com/messages/) and check that your chats open, open the developer tools (**Application** or **Storage**, then **Cookies**, `https://www.facebook.com`), and save the values of `c_user`, `xs` and `datr` in a file only you can read, for example `~/fb-cookies.json`:
 
 ```json
 { "c_user": "<value>", "xs": "<value>", "datr": "<value>" }
@@ -433,7 +433,7 @@ khipu facebook agent-plist > ~/Library/LaunchAgents/com.khipuchat.fbbridge.defau
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.khipuchat.fbbridge.default.plist
 ```
 
-4. Switch the sync to the direct backend: add `FACEBOOK_BACKEND=direct` to `.env`, then restart the sync agent:
+4. Switch the sync to the direct backend: add `FACEBOOK_BACKEND=direct` to `.env`. If you have a `khipu.config.json`, also add `"facebook": [{ "name": "default" }]` to it: the sync only runs the platforms that file lists. Then restart the sync agent:
 
 ```bash
 launchctl kickstart -k gui/$(id -u)/com.khipuchat.sync
@@ -441,7 +441,7 @@ launchctl kickstart -k gui/$(id -u)/com.khipuchat.sync
 
 5. Check it: `khipu facebook status` and `khipu doctor` show whether fbbridge is signed in and running.
 
-If Facebook asks you to confirm your account, fbbridge stops and `khipu doctor` reports it. Sign in at messenger.com in a browser, clear the prompt, then repeat steps 2 and 3 (`khipu facebook login`); the agent picks the new session up on its next start (`launchctl kickstart -k gui/$(id -u)/com.khipuchat.fbbridge.default`).
+If Facebook asks you to confirm your account, fbbridge stops and `khipu doctor` reports it. Sign in at facebook.com in a browser, clear the prompt, then repeat steps 2 and 3 (`khipu facebook login`); the agent picks the new session up on its next start (`launchctl kickstart -k gui/$(id -u)/com.khipuchat.fbbridge.default`).
 
 More accounts: pass `--account <name>` to `login` and `agent-plist`, and list the accounts under `facebook` in `khipu.config.json`. Each account keeps its own folder under `~/.local/share/khipuchat/facebook/` (or `FB_DIRECT_STATE_DIR`).
 

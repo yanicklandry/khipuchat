@@ -6,13 +6,13 @@ License: **AGPL-3.0** (see `LICENSE`), because it uses mautrix-meta. khipuchat i
 
 ## What it does
 
-- `fbbridge login --state-dir DIR --cookies FILE`: checks a messenger.com browser session (cookies `c_user`, `xs`, `datr`), stores it in `DIR/cookies.json` (mode 0600), and registers one end-to-end encrypted-chat device once (keys in `DIR/e2ee-device.db`).
+- `fbbridge login --state-dir DIR --cookies FILE`: checks a facebook.com browser session (cookies `c_user`, `xs`, `datr`), stores it in `DIR/cookies.json` (mode 0600, refreshed while running with the values Facebook last set), and registers one end-to-end encrypted-chat device once (keys in `DIR/e2ee-device.db`).
 - `fbbridge run --state-dir DIR [--max-seconds N]`: keeps one connection open, like an open Messenger tab, and appends threads, contacts and messages (text, images) to the spool in `DIR/spool/`. Images go to `DIR/media/`, downloaded by a small worker pool after their message is written, so a slow download never holds up the next message. `DIR/status.json` says `running`, `stopped`, `logged_out` or `checkpoint`.
 - `fbbridge status --state-dir DIR`: prints `status.json`.
 
 It only reads. It never sends messages, reactions, typing indicators, read receipts or presence. (Like every Messenger device, its protocol library acknowledges delivery of encrypted messages it receives.) It does not page through old history: import that with `khipu import facebook-export`.
 
-Exit codes: `0` stopped normally, `1` error, `2` usage, `3` the session needs you (logged out, checkpoint, challenge, consent or suspended). After `3`, sign in to messenger.com in a browser, then run `login` again. Do not restart it in a loop. With `--launchd` (used by `khipu facebook agent-plist`) that case exits `0` instead, so a KeepAlive agent leaves it stopped; `status.json` still says why.
+Exit codes: `0` stopped normally, `1` error, `2` usage, `3` the session needs you (logged out, checkpoint, challenge, consent or suspended). After `3`, sign in to facebook.com in a browser, then run `login` again. Do not restart it in a loop. With `--launchd` (used by `khipu facebook agent-plist`) that case exits `0` instead, so a KeepAlive agent leaves it stopped; `status.json` still says why.
 
 ## Build
 

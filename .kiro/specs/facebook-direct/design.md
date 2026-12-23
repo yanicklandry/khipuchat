@@ -43,7 +43,7 @@ Adapters implement `PlatformAdapter` and go through `runSyncEntrypoint` / `runPl
 ### Architecture Pattern & Boundary Map
 
 ```text
-owner's browser (messenger.com)  == cookie file, once ==>  fbbridge login  ==>  state dir (cookies.json, e2ee-device.db, 0600)
+owner's browser (facebook.com)   == cookie file, once ==>  fbbridge login  ==>  state dir (cookies.json, e2ee-device.db, 0600)
 fbbridge run (launchd, read-only)  <== lightspeed socket + E2EE socket ==  Meta servers
 fbbridge run  ==>  spool.ndjson, media/, contacts.json, status.json
 direct adapter (each daemon poll)  reads spool from offset  ==>  khipuchat.db (upsertChat, insertMessage, storeMedia)
@@ -93,7 +93,7 @@ src/types/unzipper.d.ts        minimal typings for unzipper
 
 ## System Flows
 
-1. **Sign-in**: owner exports `c_user`, `xs`, `datr` cookies from messenger.com => `khipu facebook login --cookies FILE` => spawns `fbbridge login` => `LoadMessagesPage` validates => cookies saved 0600 => `RegisterE2EE` (ICDC) once => `status.json` = `logged_in`.
+1. **Sign-in**: owner exports `c_user`, `xs`, `datr` cookies from facebook.com => `khipu facebook login --cookies FILE` => spawns `fbbridge login` => `LoadMessagesPage` validates => cookies saved 0600 => `RegisterE2EE` (ICDC) once => `status.json` = `logged_in`.
 2. **Live**: launchd keeps `fbbridge run` alive => initial inbox table => lightspeed socket => `ConnectedEvent` => E2EE socket => every table and `FBMessage` becomes spool records at once, in event order; images go to a bounded download queue (4 workers, 4096 waiting jobs, 2 min per download; a job that does not fit is dropped with a warning) that appends a `media` record when they are ready, so the event handlers never wait on a download => on `PermanentErrorEvent`, logged-out or checkpoint: status written, exit code 3, launchd `KeepAlive.SuccessfulExit=false` plus the exit-code rule keeps it down.
 3. **Sync**: daemon poll => direct adapter reads the segments from the saved position => complete lines only => map, upsert chats, insert messages, store images (from a message record or a later media record) => position saved only after all writes succeed => segments before the saved position deleted.
 4. **Import**: open folder or zip => find conversation JSON files => parse (DYI or secure-storage shape) => upsert chat, insert messages atomically per conversation, store photos => print counts.

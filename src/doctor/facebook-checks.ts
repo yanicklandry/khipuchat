@@ -18,6 +18,8 @@ export interface FacebookFacts {
   readonly backend: 'beeper' | 'direct'
   readonly binary: string
   readonly built: boolean
+  /** False when khipu.config.json exists but does not list facebook: the daemon then skips it. */
+  readonly listed: boolean
   readonly accounts: readonly FacebookAccountFacts[]
   readonly now: Date
 }
@@ -33,6 +35,14 @@ export function checkFacebookDirect(f: FacebookFacts): Finding[] {
       check: CHECK,
       message: `FACEBOOK_BACKEND=direct but fbbridge is not built (${f.binary})`,
       fix: 'tools/fbbridge/build.sh (needs Go: brew install go)',
+    })
+  }
+  if (!f.listed) {
+    findings.push({
+      status: 'warn',
+      check: CHECK,
+      message: 'khipu.config.json does not list facebook, so the sync daemon skips it',
+      fix: 'add "facebook": [{ "name": "default" }] to khipu.config.json, then launchctl kickstart -k gui/$(id -u)/com.khipuchat.sync',
     })
   }
   for (const a of f.accounts) findings.push(accountFinding(a, f.now))
@@ -60,7 +70,7 @@ function accountFinding(a: FacebookAccountFacts, now: Date): Finding {
       message: st.state === 'checkpoint'
         ? 'fbbridge stopped: Facebook wants you to confirm the account (checkpoint)'
         : 'fbbridge stopped: the Messenger session ended',
-      fix: `sign in to messenger.com in a browser and clear any prompt, then ${login}`,
+      fix: `sign in to facebook.com in a browser and clear any prompt, then ${login}`,
     }
   }
   if (st.state === 'error') {
