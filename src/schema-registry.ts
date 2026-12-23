@@ -11,7 +11,7 @@
  *   position (decision D15), whatever the implementation order:
  *     1. message-events  2. slack-all-workspaces:account-health  3. slack-all-workspaces:slack
  *     4. presence-context  5. triage-agent  6. notifier  7. action-runner
- *     8. failing-chat-quarantine
+ *     8. failing-chat-quarantine  9. facebook-direct:live-links
  * - Entry name: `<spec>[:<module>]`, lowercase kebab case. A module may only reference
  *   (by foreign key) tables of modules earlier in the list.
  * - Never edit initDb, never add a lazy ensure*Schema, never alter another spec's tables
@@ -26,6 +26,7 @@ import { applyTriageSchema } from './triage/schema'
 import { applyNotifySchema } from './notify/schema'
 import { applyActionsSchema } from './actions/schema'
 import { applyChatQuarantineSchema } from './chat-quarantine-schema'
+import { applyFacebookLiveLinksSchema } from './platforms/facebook/schema'
 
 export interface SchemaModule {
   /** '<spec>[:<module>]', e.g. 'message-events', 'slack-all-workspaces:slack' */
@@ -43,6 +44,7 @@ export const SCHEMA_MODULES: readonly SchemaModule[] = [
   { name: 'notifier', apply: applyNotifySchema },
   { name: 'action-runner', apply: applyActionsSchema },
   { name: 'failing-chat-quarantine', apply: applyChatQuarantineSchema },
+  { name: 'facebook-direct:live-links', apply: applyFacebookLiveLinksSchema },
 ]
 
 /** Applies each module in order; a failure is rethrown naming the module. `modules` is for tests only. */

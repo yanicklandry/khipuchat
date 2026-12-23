@@ -10,6 +10,7 @@ import { initDb, getDb } from '../src/db'
 import * as db from '../src/db'
 import { openExport } from '../src/platforms/facebook/export/source'
 import { conversationFiles, importExport } from '../src/platforms/facebook/export/importer'
+import { exportImportState } from '../src/platforms/facebook/live-links'
 import { parseExportArgs, run, summaryLines } from '../src/platforms/facebook/export/cli'
 
 // Synthetic names, ids and texts only. Facebook writes UTF-8 bytes as \u00XX code points:
@@ -281,6 +282,21 @@ describe('facebook export import: photos', () => {
     writeAlbum(dir, ['a.jpg', 'gone1.jpg', 'gone2.jpg'], { 'a.jpg': jpg(1) })
     expect(await load(dir)).toMatchObject({ photosStored: 1, photosMissing: 2 })
     expect(messages()).toHaveLength(1)
+  })
+
+  it('marks itself as running until it is complete, so live capture waits', async () => {
+    writeAlbum(dir, ['a.jpg'], { 'a.jpg': jpg(1) })
+    const real = db.upsertChat
+    const spy = vi.spyOn(db, 'upsertChat').mockImplementation((c) => { expect(exportImportState('default')).toBe('running'); return real(c) })
+    await load(dir)
+    expect(spy).toHaveBeenCalled()
+    expect(exportImportState('default')).toBe('none')
+    spy.mockImplementation(() => { throw new Error('disk full') })
+    await expect(load(dir)).rejects.toThrow('disk full')
+    expect(exportImportState('default')).not.toBe('none')
+    spy.mockRestore()
+    await load(dir)
+    expect(exportImportState('default')).toBe('none')
   })
 
   it('puts the first photo the export holds on the message itself', async () => {

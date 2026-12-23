@@ -86,6 +86,7 @@ src/types/unzipper.d.ts        minimal typings for unzipper
 - `src/platforms/facebook/sync.ts`: `main()` uses `resolveFacebookFactory()`.
 - `src/watch.ts`: `facebook: (a, c) => resolveFacebookFactory()(a, c)`.
 - `src/platform-capabilities.ts`: facebook requirement `local-session` in both backends; configured without a Beeper token when direct.
+- `src/platforms/facebook/live-links.ts` (tables in `src/platforms/facebook/schema.ts`: `facebook_live_links`, `facebook_imports`): live capture continues an exported 1:1 chat when the person's name is certain, and does not store again a message the export holds; it waits while an export import runs.
 - `src/account-registry.ts`: synthesize a `default` facebook account when `FACEBOOK_BACKEND=direct`, with no fields: `FB_DIRECT_STATE_DIR` is a base folder that `stateDirFor` joins with the account, so the folder is the same whether or not a Beeper token also defines the account.
 - `src/khipu.ts`: `import facebook-export`, `facebook login|status` routes and help.
 - `src/doctor.ts`: add facebook direct findings.

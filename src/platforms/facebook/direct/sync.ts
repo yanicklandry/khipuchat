@@ -25,6 +25,7 @@ import type { PlatformAdapter } from '../../types'
 import { runIngest } from '../../../ingest-context'
 import { needsOwner, readBridgeStatus, readContacts, stateDirFor, stateFiles } from './paths'
 import { listSegments, loadPosition, pruneSegments, readSegments, savePosition, strayLegacy, type SpoolImage, type SpoolPosition } from './spool'
+import { exportImportState, isImportedMessage, linkExportedChat, linkedChat, linkedMessage } from '../live-links'
 import { mergeThread, toChat, toMessage, type ChatInfo } from './mapping'
 
 const FACEBOOK: Platform = 'facebook'
@@ -32,6 +33,8 @@ const FACEBOOK: Platform = 'facebook'
 export interface IngestCounts {
   chats: number
   messages: number
+  /** Messages the export import already stored. */
+  alreadyImported: number
   skippedLines: number
   imagesStored: number
   imagesMissing: number
@@ -128,7 +131,7 @@ export async function ingestSpool(account: string, stateDir: string, fromStart: 
 }
 
 async function ingest(account: string, stateDir: string, fromStart: boolean): Promise<IngestCounts> {
-  const counts: IngestCounts = { chats: 0, messages: 0, skippedLines: 0, imagesStored: 0, imagesMissing: 0, imagesFailed: 0 }
+  const counts: IngestCounts = { chats: 0, messages: 0, alreadyImported: 0, skippedLines: 0, imagesStored: 0, imagesMissing: 0, imagesFailed: 0 }
   const files = stateFiles(stateDir)
   if (listSegments(stateDir).length === 0) {
     if (!fs.existsSync(files.cookies)) {
@@ -137,6 +140,14 @@ async function ingest(account: string, stateDir: string, fromStart: boolean): Pr
       console.log(`[facebook] direct backend: nothing recorded yet for "${account}". Is fbbridge running? (khipu facebook status)`)
     }
     return counts
+  }
+  const importing = exportImportState(account)
+  if (importing === 'running') {
+    console.log(`[facebook] direct backend: an export import is running for "${account}"; new messages wait for the next sync.`)
+    return counts
+  }
+  if (importing === 'interrupted') {
+    console.warn(`[facebook] direct backend: the last export import for "${account}" did not finish. Run khipu import facebook-export again: until then new one-to-one chats are not joined to imported ones.`)
   }
   const status = readBridgeStatus(stateDir)
   if (status && needsOwner(status.state)) {
@@ -155,12 +166,19 @@ async function ingest(account: string, stateDir: string, fromStart: boolean): Pr
     )
   }
 
+  // Facebook uses another id for a 1:1 chat in its exports: continue that chat when it is certain.
+  const externalIdFor = (threadId: string): string =>
+    linkedChat(account, threadId) ??
+    (storedChatId(account, threadId) !== null ? null : linkExportedChat(account, threadId, contacts)) ??
+    threadId
+
   const chatIdFor = (threadId: string, hint?: 'private' | 'group'): number => {
     const known = chatIds.get(threadId)
     if (known !== undefined) return known
-    const stored = storedChat(account, threadId)
+    const externalId = externalIdFor(threadId)
+    const stored = storedChat(account, externalId)
     const info = threads.get(threadId) ?? { type: hint ?? stored?.type ?? 'private', name: null }
-    const id = upsertChat(toChat(threadId, account, info, stored?.name ?? null, contacts.get(threadId)))
+    const id = upsertChat({ ...toChat(threadId, account, info, stored?.name ?? null, contacts.get(threadId)), external_id: externalId })
     chatIds.set(threadId, id)
     counts.chats++
     return id
@@ -180,7 +198,8 @@ async function ingest(account: string, stateDir: string, fromStart: boolean): Pr
           chatIdFor(rec.thread_id)
         } else if (rec.kind === 'media') {
           // Images fbbridge downloaded after writing their message (always earlier in the spool).
-          const chatId = chatIds.get(rec.thread_id) ?? storedChatId(account, rec.thread_id)
+          if (linkedMessage(account, rec.thread_id, rec.message_id) !== null) continue // the import stored its photos
+          const chatId = chatIds.get(rec.thread_id) ?? storedChatId(account, linkedChat(account, rec.thread_id) ?? rec.thread_id)
           if (chatId === null) counts.imagesMissing++
           else {
             withImages.push({ chatId, rec })
@@ -188,7 +207,13 @@ async function ingest(account: string, stateDir: string, fromStart: boolean): Pr
           }
         } else {
           const chatId = chatIdFor(rec.thread_id, rec.thread_type)
-          insertMessage(toMessage(rec, chatId, rec.sender_id ? contacts.get(rec.sender_id) : null))
+          const row = toMessage(rec, chatId, rec.sender_id ? contacts.get(rec.sender_id) : null)
+          if (isImportedMessage(account, rec.thread_id, row)) {
+            counts.alreadyImported++
+            continue
+          }
+          if (row.reply_to_external_id) row.reply_to_external_id = linkedMessage(account, rec.thread_id, row.reply_to_external_id) ?? row.reply_to_external_id
+          insertMessage(row)
           counts.messages++
           touched.add(chatId)
           if (rec.images) withImages.push({ chatId, rec })
@@ -214,6 +239,7 @@ async function ingest(account: string, stateDir: string, fromStart: boolean): Pr
     console.log(
       `[facebook] direct backend "${account}": ${counts.messages} messages in ${ids.length} chats, ` +
         `images: ${counts.imagesStored} stored, ${counts.imagesMissing} missing, ${counts.imagesFailed} failed` +
+        (counts.alreadyImported > 0 ? `, ${counts.alreadyImported} already imported from the export` : '') +
         (counts.skippedLines > 0 ? `, ${counts.skippedLines} unreadable lines skipped` : ''),
     )
   }

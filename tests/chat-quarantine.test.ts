@@ -77,10 +77,9 @@ beforeEach(() => {
 })
 
 describe('chat_sync_failures schema', () => {
-  it('is the last schema registry entry, after action-runner (D15 order kept)', () => {
+  it('comes right after action-runner in the schema registry (D15 order kept)', () => {
     const names = SCHEMA_MODULES.map((m) => m.name)
-    expect(names.indexOf('failing-chat-quarantine')).toBe(names.length - 1)
-    expect(names.indexOf('action-runner')).toBe(names.length - 2)
+    expect(names.indexOf('failing-chat-quarantine')).toBe(names.indexOf('action-runner') + 1)
   })
 
   it('applying it twice changes nothing', () => {

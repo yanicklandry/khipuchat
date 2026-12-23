@@ -14,6 +14,7 @@
 
 import fs from 'fs'
 import path from 'path'
+import { beginExportImport, finishExportImport } from '../live-links'
 import { getChatName, getDb, insertMessage, updateMessageMedia, upsertChat } from '../../../db'
 import type { Message, MessageType, Platform } from '../../../db'
 import { storeMedia } from '../../../media-storage'
@@ -146,6 +147,7 @@ export async function importExport(source: ExportSource, opts: ImportOptions): P
     "SELECT 1 FROM messages WHERE chat_id = ? AND timestamp = ? AND external_id NOT LIKE 'export:%' AND IFNULL(text, '') = IFNULL(?, '') LIMIT 1",
   )
   const alreadyImported = getDb().prepare('SELECT 1 FROM messages WHERE chat_id = ? AND external_id = ?')
+  beginExportImport(opts.account) // live capture waits: names are only certain once every chat is in
   const seenThreads = new Set<string>()
   const touched = new Set<number>()
   // Repeat counters live per folder: all chunks of one DYI thread share a folder.
@@ -218,6 +220,8 @@ export async function importExport(source: ExportSource, opts: ImportOptions): P
     for (const p of photos) await storePhoto(source, chatId, p, summary)
     if ((i + 1) % 50 === 0) log(`  ${i + 1}/${files.length} files read`)
   }
+
+  finishExportImport(opts.account)
 
   const ids = [...touched]
   if (ids.length > 0) {
