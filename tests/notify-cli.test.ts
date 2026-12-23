@@ -39,6 +39,11 @@ function seedRow(status: 'sent' | 'failed' | 'suppressed', over: Record<string, 
 }
 
 describe('khipu notify status (Req 8.5, 12.2)', () => {
+  it('warns about an open_links plugin id with no chats in the archive (plugin-platforms follow-up)', async () => {
+    expect(await cli(['status'], {}, { ...BASE_FILE, open_links: { 'echo-lane': 'https://echo.example.test/{chat_id}' } })).toBe(0)
+    expect(out.filter((l) => l.startsWith('[notify] warning:'))).toEqual([expect.stringMatching(/^\[notify\] warning: open_links\.echo-lane: no built-in or plugin platform named 'echo-lane'/)])
+  })
+
   it('prints targets, credential presence, callbacks, feed lag, counts, failures and approval consumers', async () => {
     registerVerdictConsumer('notifier')
     registerApprovalConsumer('action-runner')

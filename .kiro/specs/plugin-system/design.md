@@ -17,7 +17,7 @@
 - Sandboxing; plugins are trusted in-process code.
 - Loading plugins in the server (Docker) deployment.
 - Plugin-provided MCP tools, CLI commands, web pages, or `khipu import` importers.
-- Plugin platforms in triage rules (`platform:` field) and notify `open_links` (follow-up).
+- Plugin platforms in triage rules (`platform:` field) and notify `open_links` (follow-up; done 2026-12-18, see Implementation Notes).
 - The WeChat plugin itself.
 
 ## Boundary Commitments
@@ -36,7 +36,7 @@
 - Any plugin's own platform logic, setup and credentials (owned by each plugin).
 - The WeChat plugin (`khipuchat-wechat` spec).
 - MCP tool schemas, query handlers, web routes and the DB schema (already platform-agnostic; unchanged).
-- Triage rule parsing and notify config parsing (stay built-in only).
+- Triage rule parsing and notify config parsing (stay built-in only; widened to plugin ids by the 2026-12-18 follow-up, see Implementation Notes).
 - Docker image and compose files (plugins are ignored under the server profile; no image change).
 
 ### Allowed Dependencies
@@ -498,7 +498,7 @@ export function pluginFindings(report: LoadReport): Finding[]
 - **khipu-sync-status.ts**: iterate `registry.allPlatforms()` (5.6).
 - **doctor**: add `pluginFindings`; `environment-checks` treats plugin names as known config keys; `archive-checks` iterates `registry.allPlatforms()`.
 - **cli-filters.ts**: `parseQueryFilters(args, { knownPlatforms })`; both callers (`src/cli.ts`, `src/khipu-list.ts`) pass built-ins ∪ plugin names ∪ archive platforms from a new `listArchivePlatforms(db)` query in `src/db-readonly.ts` (6.2, 6.3); unknown names keep today's error (6.4).
-- **notify / triage**: `open_links` and triage `platform:` tables are retyped to `BuiltinPlatform` (behaviour unchanged, built-in only).
+- **notify / triage**: `open_links` and triage `platform:` tables are retyped to `BuiltinPlatform` (behaviour unchanged, built-in only). Widened to plugin platform ids by the 2026-12-18 follow-up (Implementation Notes).
 - **Fixtures**: plugin fixtures are CommonJS `index.js` files with a type-only contract reference (JSDoc), so they load both in vitest (unit tests may also inject `requireModule`) and in `tsx` child processes.
 - **Unchanged**: MCP tool registry, query handlers, web routes and UI (letter fallback icon covers 6.5), DB schema.
 
@@ -547,4 +547,14 @@ No schema change. Plugin messages land in `chats` / `messages` / `events` with `
 
 ## Open Questions / Risks
 - Plugins with native modules must match the Node 24 ABI; documented in the author guide, surfaced as a `load-error` skip.
-- Triage rules and notify `open_links` reject plugin names; a follow-up spec can widen them through the registry.
+- Triage rules and notify `open_links` reject plugin names; a follow-up spec can widen them through the registry. Resolved 2026-12-18 without the registry (Implementation Notes).
+
+## Implementation Notes
+
+### Follow-up: plugin platforms in triage rules and notify `open_links` (2026-12-18)
+- **Names**: `src/platforms/types.ts` holds the shared name rules: `PLUGIN_NAME_PATTERN`, `RESERVED_PLATFORM_NAMES` (`all`, `constructor`), `checkPlatformName` (built-in, plugin, reserved or invalid) and `pluginPlatformsOf` (drops built-in, reserved and malformed names). The loader reuses them, so the loader, triage and notify agree on what a plugin id is.
+- **Known plugin ids** come from the archive only (`SELECT DISTINCT platform FROM chats`, filtered by `pluginPlatformsOf`). Triage and the notifier never load plugin code or the platform registry. `khipu.plugins.json` is not used: it lists folders, and a platform id is only known by loading the plugin's code.
+- **Triage**: a `platform:` value is lowercased; built-in names and plugin-shaped ids parse, reserved and malformed names are rule errors (as unknown built-in names were). Whether a plugin id is known is a warning, not an error, in the style of the existing operator warnings (`lintRules`): a rule written before the plugin's first sync must not reject the whole rules file (`src/triage/rules-platforms.ts`). The warning shows in `khipu triage test --rules` (which reads the archive only when a rule names a non-built-in platform) and in the daemon log once per rules version (`platformWarningLogger` in `src/triage/runtime.ts`, retried quietly after a lookup error, which is logged once per rules version). A name within edit distance 1 of a built-in (2 for names over 5 characters) gets a "did you mean" hint, since a typo such as `telegam` is no longer a parse error.
+- **Notify**: `open_links` keys may be plugin ids with the same template rules; reserved and malformed keys are config errors; unknown plugin ids give one `[notify] warning:` line at startup and in `khipu notify status` (`openLinkWarnings`). The parsed map has a null prototype and `resolveOpenUrl` looks it up with `Object.hasOwn`. A plugin platform without a template gets no Open link (null), as any non-Slack built-in without one.
+- **No shadowing**: a built-in name always means the built-in in both files; `pluginPlatformsOf` never returns a built-in name, and the loader already refuses plugins named like a built-in.
+- **Isolation**: notify imports only `src/platforms/types.ts` (allowed by `tests/notify-isolation.test.ts`); triage imports nothing under `src/plugins`. Tests: `tests/plugin-platforms-triage-notify.test.ts`.

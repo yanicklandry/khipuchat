@@ -7,6 +7,7 @@ import { notFound, parseId, printJson, type CliCtx, type Handler } from './cli-s
 import { previewRules } from './pipeline'
 import { formatProblem } from './rules-parse'
 import { createSlackWatchLookup, lintRules } from './rules-lint'
+import { platformLintWarnings } from './rules-platforms'
 import { loadRulesFile } from './rules-source'
 import type { TriageRuleSet } from './types'
 
@@ -65,7 +66,11 @@ export const runTest: Handler = (args, ctx) => {
   }
   const set = load.ruleSet
   const snap = snapshotCatalog(ctx.catalog)
-  const warnings = [...snap.problems, ...lintRules(set, snap, ctx.options.slack ?? createSlackWatchLookup(ctx.env))]
+  const warnings = [
+    ...snap.problems,
+    ...lintRules(set, snap, ctx.options.slack ?? createSlackWatchLookup(ctx.env)),
+    ...platformLintWarnings(set, () => ctx.db()),
+  ]
   const ids = messageIds(ctx, args.values)
   if (typeof ids === 'number') return ids
   const rows = ids === null ? [] : previews(ctx, set, ids)

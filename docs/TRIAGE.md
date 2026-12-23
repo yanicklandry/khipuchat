@@ -95,7 +95,7 @@ ignore case):
 
 | Condition | Matches |
 |-----------|---------|
-| `platform` | `slack`, `telegram`, `whatsapp`, ... |
+| `platform` | `slack`, `telegram`, `whatsapp`, ..., or a plugin platform id such as `my-platform` (see below) |
 | `account` | Account name from the account registry |
 | `chat` | Chat name (a leading `#` is ignored), the platform chat id, or `id:<n>` for the archive chat id |
 | `chat_type` | `user` (one-to-one), `group`, `channel` or `private` |
@@ -107,6 +107,15 @@ ignore case):
 
 Slack channels outside a workspace's `watch` list are read every 5 to 60 minutes instead of
 every minute; `khipu triage test --rules` warns about rules on such channels.
+
+A `platform` value that is not a built-in name is a plugin platform id (lowercase letters,
+digits and hyphens: the name the plugin registers, shown by `khipu doctor`; see [PLUGINS.md](PLUGINS.md)). Triage
+never loads plugin code: a plugin id is known once that plugin has synced a chat into the
+archive. A rule on an id that is not known yet still loads and simply matches nothing;
+`khipu triage test --rules` and the daemon log (`[triage] warning: ...`, once per rules version)
+warn about it, with a "did you mean 'telegram'?" hint for a near miss such as `telegam`. A built-in name always means the
+built-in platform, and the reserved names `all` and `constructor`, or a value with other
+characters (`my_space`), are rule errors.
 
 ## Commands
 

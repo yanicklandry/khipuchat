@@ -16,6 +16,7 @@ import { runTick, tickHadWork, type DispatcherDeps, type TickResult } from './di
 import { FOLLOWUP_INTERVAL_MS, runFollowups } from './followups'
 import { intakeHealth } from './intake-health'
 import { NOTIFIER_CONSUMER } from './intake-verdicts'
+import { openLinkWarnings } from './open-links'
 import { pruneNotify, resetInterruptedSends } from './store'
 import { runTelegramPoller } from './telegram-poller'
 import type { TelegramTarget } from './types'
@@ -69,6 +70,7 @@ export function startNotifier(options: StartNotifierOptions = {}): NotifierHandl
   const { config } = resolved
   for (const w of resolved.warnings) log(w)
   const db = options.db ?? getDb()
+  for (const w of openLinkWarnings(db, config.file.open_links)) log(w)
   for (const id of resetInterruptedSends(db, nowS())) log(`[notify] resend after restart #${id}`)
   logStartup(config, log)
   registerVerdictConsumer(NOTIFIER_CONSUMER)
