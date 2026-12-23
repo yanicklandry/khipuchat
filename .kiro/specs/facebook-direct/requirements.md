@@ -36,7 +36,7 @@ The owner decided on 2026-12-17 to build this and accept Facebook's Terms of Ser
 1. When the owner runs the export import with a folder or zip file, the Export Importer shall find every Messenger conversation file in the Download Your Information layout (inbox, archived, filtered, message request and encrypted-cutover folders) and in the secure-storage export.
 2. The Export Importer shall store each conversation as a chat (private for two participants, group otherwise) and each message with its sender, text, time and whether the owner sent it.
 3. The Export Importer shall repair Facebook's double-encoded text so that accented letters and emoji are stored correctly.
-4. When a message references a photo that exists in the export, the Export Importer shall store the photo through the shared media pipeline and mark the message as an image.
+4. When a message references a photo that exists in the export, the Export Importer shall store every photo of the message through the shared media pipeline, one image row per photo, and store a photo again when its stored file is missing.
 5. When the same export is imported twice, the Export Importer shall not create duplicate chats or messages.
 6. If a file in the export cannot be read or does not look like a conversation, then the Export Importer shall skip it, count it, and continue.
 7. When the import finishes, the Export Importer shall print counts of conversations, messages, photos and skipped files, and shall not print message text, names or ids.

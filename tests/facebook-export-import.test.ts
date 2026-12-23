@@ -4,12 +4,10 @@ import os from 'os'
 import path from 'path'
 import zlib from 'zlib'
 
-vi.mock('../src/media-storage', () => ({ storeMedia: vi.fn().mockReturnValue('/media/facebook/stored.jpg') }))
 vi.mock('../src/ocr', () => ({ extractText: vi.fn().mockResolvedValue('ocr text') }))
 
 import { initDb, getDb } from '../src/db'
 import * as db from '../src/db'
-import { storeMedia } from '../src/media-storage'
 import { openExport } from '../src/platforms/facebook/export/source'
 import { conversationFiles, importExport } from '../src/platforms/facebook/export/importer'
 import { parseExportArgs, run, summaryLines } from '../src/platforms/facebook/export/cli'
@@ -91,13 +89,17 @@ function writeZip(file: string, files: Record<string, Buffer | string>, prefix =
 }
 
 let dir: string
+let mediaDir: string
 beforeEach(() => {
   initDb(':memory:')
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fb-export-'))
-  vi.mocked(storeMedia).mockClear()
+  mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fb-media-'))
+  vi.stubEnv('MEDIA_DIR', mediaDir)
 })
 afterEach(() => {
+  vi.unstubAllEnvs()
   fs.rmSync(dir, { recursive: true, force: true })
+  fs.rmSync(mediaDir, { recursive: true, force: true })
 })
 
 const chats = () => getDb().prepare("SELECT external_id, name, type, account FROM chats WHERE platform = 'facebook' ORDER BY external_id").all()
@@ -118,7 +120,7 @@ function expectImported(): void {
     ['à bientôt 👋', 'text', 1],
     ['hello group', 'text', 0],
   ])
-  expect(rows[3]).toMatchObject({ media_file_path: '/media/facebook/stored.jpg', ocr_text: 'ocr text', sender_name: 'Frédé Example' })
+  expect(rows[3]).toMatchObject({ media_file_path: expect.stringContaining(mediaDir), ocr_text: 'ocr text', sender_name: 'Frédé Example' })
 }
 
 describe('facebook export import', () => {
@@ -143,7 +145,6 @@ describe('facebook export import', () => {
     const second = await importExport(await openExport([dir]), { account: 'default', me: null })
     expect(second).toMatchObject({ conversations: 2, messagesAdded: 0, messagesPresent: 6, photosStored: 0 })
     expectImported()
-    expect(storeMedia).toHaveBeenCalledTimes(1)
   })
 
   it('imports a zip under a top folder, split in two parts, twice with no duplicates', async () => {
@@ -237,6 +238,98 @@ describe('facebook export import: review fixes', () => {
     const s = await importExport(await openExport([dir]), { account: 'default', me: 'Renamed Example' })
     expect(s.ownerMessages).toBe(0)
     expect(summaryLines(s).join('\n')).toContain('No message matched your name')
+  })
+})
+
+describe('facebook export import: photos', () => {
+  const THREAD = `${ROOT}/inbox/album_4444444444`
+  const jpg = (n: number): Buffer => Buffer.from([0xff, 0xd8, 0xff, 0xe0, n])
+
+  function writeAlbum(to: string, names: string[], present: Record<string, Buffer>): void {
+    writeFolder(to, {
+      [`${THREAD}/message_1.json`]: JSON.stringify({
+        participants: [{ name: 'Owner Example' }, { name: 'Friend Example' }],
+        title: 'Friend Example',
+        thread_path: 'inbox/album_4444444444',
+        messages: [{ sender_name: 'Owner Example', timestamp_ms: 1_700_000_000_000, content: 'our trip', photos: names.map((n) => ({ uri: `${THREAD}/photos/${n}` })) }],
+      }),
+      ...Object.fromEntries(Object.entries(present).map(([n, data]) => [`${THREAD}/photos/${n}`, data])),
+    })
+  }
+  const load = async (from: string, me = 'Owner Example') => importExport(await openExport([from]), { account: 'default', me })
+  const storedBytes = () => messages().map((m) => [m['text'], m['type'], m['is_sender'], m['media_file_path'] ? fs.readFileSync(m['media_file_path'] as string)[4] : null])
+
+  it('stores every photo of a message, one row each, once', async () => {
+    writeAlbum(dir, ['a.jpg', 'b.jpg', 'c.jpg'], { 'a.jpg': jpg(1), 'b.jpg': jpg(2), 'c.jpg': jpg(3) })
+    expect(await load(dir)).toMatchObject({ messagesAdded: 1, photosStored: 3, photosMissing: 0 })
+    const expected = [['our trip', 'image', 1, 1], [null, 'image', 1, 2], [null, 'image', 1, 3]]
+    expect(storedBytes()).toEqual(expected)
+    expect(new Set(messages().map((m) => m['timestamp'])).size).toBe(1)
+    expect(await load(dir)).toMatchObject({ messagesAdded: 0, messagesPresent: 1, photosStored: 0 })
+    expect(storedBytes()).toEqual(expected)
+  })
+
+  it('adds the further photos to an archive that only kept the first one', async () => {
+    writeAlbum(dir, ['a.jpg', 'b.jpg'], { 'a.jpg': jpg(1), 'b.jpg': jpg(2) })
+    await load(dir)
+    getDb().prepare("DELETE FROM messages WHERE external_id LIKE '%:p2'").run()
+    expect(await load(dir)).toMatchObject({ messagesAdded: 0, photosStored: 1 })
+    expect(storedBytes()).toEqual([['our trip', 'image', 1, 1], [null, 'image', 1, 2]])
+  })
+
+  it('counts each photo the export does not hold and adds no row for it', async () => {
+    writeAlbum(dir, ['a.jpg', 'gone1.jpg', 'gone2.jpg'], { 'a.jpg': jpg(1) })
+    expect(await load(dir)).toMatchObject({ photosStored: 1, photosMissing: 2 })
+    expect(messages()).toHaveLength(1)
+  })
+
+  it('puts the first photo the export holds on the message itself', async () => {
+    writeAlbum(dir, ['gone.jpg', 'b.jpg', 'c.jpg'], { 'b.jpg': jpg(2), 'c.jpg': jpg(3) })
+    expect(await load(dir)).toMatchObject({ photosStored: 2, photosMissing: 1 })
+    const expected = [['our trip', 'image', 1, 2], [null, 'image', 1, 3]]
+    expect(storedBytes()).toEqual(expected)
+    getDb().prepare("UPDATE messages SET media_file_path = '/moved/away.jpg'").run()
+    expect(await load(dir)).toMatchObject({ photosStored: 2 })
+    expect(storedBytes()).toEqual(expected)
+  })
+
+  it('makes a message an image once a later export holds its photo, and replaces an empty file', async () => {
+    writeAlbum(path.join(dir, 'old'), ['a.jpg'], {})
+    writeAlbum(path.join(dir, 'new'), ['a.jpg'], { 'a.jpg': jpg(1) })
+    await load(path.join(dir, 'old'))
+    expect(storedBytes()).toEqual([['our trip', 'text', 1, null]])
+    await load(path.join(dir, 'new'))
+    expect(storedBytes()).toEqual([['our trip', 'image', 1, 1]])
+    fs.writeFileSync(messages()[0]!['media_file_path'] as string, '')
+    await load(path.join(dir, 'new'))
+    expect(storedBytes()).toEqual([['our trip', 'image', 1, 1]])
+  })
+
+  it('still restores an imported photo when live capture also stored the message', async () => {
+    writeAlbum(dir, ['a.jpg', 'b.jpg'], { 'a.jpg': jpg(1), 'b.jpg': jpg(2) })
+    await load(dir)
+    const { chat_id } = getDb().prepare('SELECT chat_id FROM messages LIMIT 1').get() as { chat_id: number }
+    db.insertMessage({ external_id: 'mid.live', chat_id, sender_id: '1', sender_name: null, text: 'our trip', type: 'image', timestamp: 1_700_000_000, is_sender: 1, reply_to_external_id: null, platform: 'facebook' })
+    getDb().prepare("UPDATE messages SET media_file_path = '/moved/away.jpg' WHERE external_id LIKE 'export:%'").run()
+    expect(await load(dir)).toMatchObject({ photosStored: 2, alreadyLive: 0 })
+  })
+
+  it('names no person or chat when a photo cannot be stored', async () => {
+    writeAlbum(dir, ['a.jpg'], { 'a.jpg': jpg(1) })
+    fs.writeFileSync(path.join(mediaDir, 'facebook'), 'a file where the folder should be')
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(await load(dir)).toMatchObject({ photosFailed: 1 })
+    expect(err.mock.calls.flat().join(' ')).toMatch(/one photo failed: E[A-Z]+$/)
+    err.mockRestore()
+  })
+
+  it('stores a photo again when its file is gone, and keeps its OCR text', async () => {
+    writeAlbum(dir, ['a.jpg'], { 'a.jpg': jpg(1) })
+    await load(dir)
+    getDb().prepare("UPDATE messages SET media_file_path = '/moved/away.jpg', ocr_text = 'kept'").run()
+    expect(await load(dir)).toMatchObject({ photosStored: 1 })
+    expect(storedBytes()).toEqual([['our trip', 'image', 1, 1]])
+    expect(messages()[0]).toMatchObject({ ocr_text: 'kept' })
   })
 })
 

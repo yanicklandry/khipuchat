@@ -4,9 +4,15 @@
  * or Meta server: it only reads the files it is given.
  *
  * Idempotent: chats are keyed by thread, messages by a stable content hash
- * (exportMessageId), so a second run of the same export adds nothing.
+ * (exportMessageId), so a second run of the same export adds nothing. A photo
+ * whose stored file has gone missing is stored again.
+ *
+ * A row holds one photo, so a message with several photos becomes several rows:
+ * the message itself with the first photo the export holds, then one image row per
+ * further photo.
  */
 
+import fs from 'fs'
 import path from 'path'
 import { getChatName, getDb, insertMessage, updateMessageMedia, upsertChat } from '../../../db'
 import type { Message, MessageType, Platform } from '../../../db'
@@ -116,6 +122,15 @@ function extOf(rel: string): string {
 
 interface Pending { photo: string; externalId: string }
 
+/** True when a stored photo is still there; an empty file counts as missing. */
+function fileIsThere(file: string): boolean {
+  try {
+    return fs.statSync(file).size > 0
+  } catch {
+    return false
+  }
+}
+
 export async function importExport(source: ExportSource, opts: ImportOptions): Promise<ImportSummary> {
   const log = opts.log ?? (() => {})
   // Per input: a secure-storage export passed next to DYI zips keeps all its JSON files.
@@ -130,6 +145,7 @@ export async function importExport(source: ExportSource, opts: ImportOptions): P
   const liveCopy = getDb().prepare(
     "SELECT 1 FROM messages WHERE chat_id = ? AND timestamp = ? AND external_id NOT LIKE 'export:%' AND IFNULL(text, '') = IFNULL(?, '') LIMIT 1",
   )
+  const alreadyImported = getDb().prepare('SELECT 1 FROM messages WHERE chat_id = ? AND external_id = ?')
   const seenThreads = new Set<string>()
   const touched = new Set<number>()
   // Repeat counters live per folder: all chunks of one DYI thread share a folder.
@@ -160,17 +176,19 @@ export async function importExport(source: ExportSource, opts: ImportOptions): P
     touched.add(chatId)
 
     const rows: Message[] = []
+    const photoRows: Message[] = []
     const photos: Pending[] = []
     for (const m of conv.messages) {
       const id = messageIdFor(conv.threadKey, m, occurrences)
       const timestamp = Math.floor(m.timestampMs / 1000)
-      if (liveCopy.get(chatId, timestamp, m.text) !== undefined) { summary.alreadyLive++; continue }
+      if (alreadyImported.get(chatId, id) === undefined && liveCopy.get(chatId, timestamp, m.text) !== undefined) { summary.alreadyLive++; continue }
       const mine = owner !== null && m.senderName !== null && sameName(m.senderName, owner)
       if (mine) summary.ownerMessages++
-      const photo = m.photos.map((p) => source.resolve(p)).find((p): p is string => p !== null) ?? null
-      if (m.photos.length > 0 && photo === null) summary.photosMissing++
-      const type: MessageType = photo ? 'image' : m.text !== null ? 'text' : 'other'
-      rows.push({
+      const found = m.photos.map((p) => source.resolve(p))
+      summary.photosMissing += found.filter((p) => p === null).length
+      const first = found.findIndex((p) => p !== null)
+      const type: MessageType = first >= 0 ? 'image' : m.text !== null ? 'text' : 'other'
+      const row: Message = {
         external_id: id,
         chat_id: chatId,
         sender_id: null,
@@ -181,14 +199,21 @@ export async function importExport(source: ExportSource, opts: ImportOptions): P
         is_sender: mine ? 1 : 0,
         reply_to_external_id: null,
         platform: FACEBOOK,
-      })
-      if (photo) photos.push({ photo, externalId: id })
+      }
+      rows.push(row)
+      for (const [n, photo] of found.entries()) {
+        if (photo === null) continue
+        const externalId = n === first ? id : `${id}:p${n + 1}`
+        if (n !== first) photoRows.push({ ...row, external_id: externalId, text: null, type: 'image' })
+        photos.push({ photo, externalId })
+      }
     }
     getDb().transaction(() => {
       for (const row of rows) {
         if (insertMessage(row).outcome === 'inserted') summary.messagesAdded++
         else summary.messagesPresent++
       }
+      for (const row of photoRows) insertMessage(row)
     })()
     for (const p of photos) await storePhoto(source, chatId, p, summary)
     if ((i + 1) % 50 === 0) log(`  ${i + 1}/${files.length} files read`)
@@ -212,16 +237,20 @@ function messageIdFor(threadKey: string, m: ParsedMessage, occurrences: Map<stri
 async function storePhoto(source: ExportSource, chatId: number, p: Pending, summary: ImportSummary): Promise<void> {
   try {
     const row = getDb()
-      .prepare('SELECT id, media_file_path FROM messages WHERE chat_id = ? AND external_id = ?')
-      .get(chatId, p.externalId) as { id: number; media_file_path: string | null } | undefined
-    if (!row || row.media_file_path) return
+      .prepare('SELECT id, media_file_path, ocr_text FROM messages WHERE chat_id = ? AND external_id = ?')
+      .get(chatId, p.externalId) as { id: number; media_file_path: string | null; ocr_text: string | null } | undefined
+    if (!row || (row.media_file_path && fileIsThere(row.media_file_path))) return
     const data = await source.read(p.photo)
     if (data.length === 0) { summary.photosMissing++; return }
     const file = storeMedia({ platform: FACEBOOK, chatId, externalId: p.externalId.replace(/:/g, '_'), ext: extOf(p.photo), data })
-    updateMessageMedia(row.id, { media_file_path: file, ocr_text: await extractText(data) })
+    updateMessageMedia(row.id, { media_file_path: file })
+    // A message first imported without its photo was not stored as an image.
+    getDb().prepare("UPDATE messages SET type = 'image' WHERE id = ? AND type <> 'image'").run(row.id)
     summary.photosStored++
+    if (row.ocr_text === null) updateMessageMedia(row.id, { ocr_text: await extractText(data) })
   } catch (err) {
-    console.error(`[facebook-export] one photo failed: ${err instanceof Error ? err.message : String(err)}`)
+    // The message of a file error holds its path, and so a name and a thread id.
+    console.error(`[facebook-export] one photo failed: ${(err as { code?: string } | null)?.code ?? 'unreadable'}`)
     summary.photosFailed++
   }
 }

@@ -151,6 +151,19 @@ describe('terminateOcr', () => {
   })
 })
 
+describe('worker start failure', () => {
+  it('returns null when only the error handler hears of it, and starts again next time', async () => {
+    mockCreateWorker.mockImplementationOnce((_lang: string, _oem: unknown, options: { errorHandler: (err: unknown) => void }) => {
+      options.errorHandler('no language data')
+      return new Promise(() => {})
+    })
+    mockRecognize.mockResolvedValue({ data: { text: 'later' } })
+
+    expect(await extractText('/a.png')).toBeNull()
+    expect(await extractText('/a.png')).toBe('later')
+  })
+})
+
 describe('language-data cache (KHIPU_OCR_CACHE_DIR)', () => {
   let tmp: string
 
@@ -170,7 +183,7 @@ describe('language-data cache (KHIPU_OCR_CACHE_DIR)', () => {
 
     await extractText('/img.png')
 
-    expect(mockCreateWorker).toHaveBeenCalledWith('eng', undefined, { cachePath: dir })
+    expect(mockCreateWorker).toHaveBeenCalledWith('eng', undefined, { cachePath: dir, errorHandler: expect.any(Function) })
   })
 
   it('creates the missing directory before the worker starts', async () => {
@@ -197,6 +210,6 @@ describe('language-data cache (KHIPU_OCR_CACHE_DIR)', () => {
 
     await extractText('/img.png')
 
-    expect(mockCreateWorker.mock.calls).toEqual([['eng']])
+    expect(mockCreateWorker.mock.calls).toEqual([['eng', undefined, { errorHandler: expect.any(Function) }]])
   })
 })
