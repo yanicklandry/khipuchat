@@ -110,9 +110,9 @@ Login / session (from `dist/zalo.d.ts`, `dist/apis/loginQR.d.ts`):
 - `zalo.login(credentials) => Promise<API>` — reconnect from a saved session. `Credentials = { imei, cookie, userAgent, language? }`. We store/replay exactly `{ imei, cookie, userAgent }`.
 
 Listener (from `dist/apis/listen.d.ts` — `Listener extends EventEmitter`):
-- `api.listener.on('message', (m: Message) => …)` — live + recent-window replay of incoming messages.
+- `api.listener.on('message', (m: Message) => …)` — live messages only.
 - `api.listener.start({ retryOnClose? })` and `api.listener.stop()`.
-- (`old_messages` event also exists for recent-window; the `'message'` stream already covers our bounded-capture need, so we subscribe only to `'message'`.)
+- (Corrected 2026-12-23: `'message'` never replays missed messages. They come only in the `old_messages` event, after `requestOldMessages`; see `missed-messages.ts`.)
 
 Message shape (from `dist/models/Message.d.ts`): `Message = UserMessage | GroupMessage`, each with:
 - `.type` = `ThreadType` (`User = 0`, `Group = 1`) — the DM-only guard keeps only `ThreadType.User`.

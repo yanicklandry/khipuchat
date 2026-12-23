@@ -58,10 +58,11 @@ This feature adds a new `zalo` platform adapter built on the unofficial `zca-js`
 **Objective:** As a Zalo user, I want a clear and honest statement of what history is and is not retrievable, so that I do not mistake the archive for a complete mirror of my Zalo past.
 
 #### Acceptance Criteria
-1. When a Zalo session connects, the system shall capture the recent window of messages that Zalo delivers on connect as a best-effort backfill.
+1. When a Zalo session connects, the system shall request the recent direct messages Zalo still holds and capture them as a best-effort backfill, page after page until Zalo has nothing newer. (Changed 2026-12-23: Zalo does not deliver them on connect without a request.)
 2. The system shall NOT attempt to retrieve complete per-thread message history, because `zca-js` does not reliably expose it.
 3. Where a Zalo sync runs, the system shall communicate (in terminal output and project documentation) that Zalo capture is live plus best-effort recent-window only, not a full historical export.
-4. When a backfilled message falls outside the requested incremental window (older than the last recorded sync point), the incremental sync path shall skip it so that only newer messages are added on incremental runs.
+4. When a backfilled message falls outside the requested incremental window (older than the last recorded sync point), the incremental sync path shall skip it so that only newer messages are added on incremental runs. This does not apply to messages returned by the catch-up request of criterion 1: earlier syncs may have moved the sync point past them without receiving them, and storage is idempotent.
+5. If Zalo does not finish answering the catch-up request before the capture window ends, the system shall fail that sync, after storing what arrived, so that missing messages are not reported as a clean sync.
 
 ### Requirement 5: Message and conversation mapping
 

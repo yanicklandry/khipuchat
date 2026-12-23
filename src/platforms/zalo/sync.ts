@@ -2,8 +2,8 @@
  * Zalo adapter: a bounded live-capture loop over the ZaloClient port (mapping in ./mapping).
  *
  * Fidelity is deliberately bounded (Requirement R4): zca-js is a live/listener
- * client, so this captures live DMs plus the best-effort recent window Zalo
- * replays on connect — NOT a full historical export. Non-goals: sending,
+ * client, so this captures live DMs plus the recent DMs Zalo still holds from
+ * between two syncs, NOT a full historical export. Non-goals: sending,
  * groups/OA channels, and image OCR (image/attachment events land as type='other').
  */
 import type Database from 'better-sqlite3-multiple-ciphers'
@@ -69,8 +69,9 @@ async function captureSession(
     try {
       // DM-only filter runs before mapping: drop group/OA events (Req 3.3).
       if (msg.threadType !== ZaloThreadType.User) return
-      // Incremental window: skip anything at/older than the last sync point (Req 4.4).
-      if (sinceSec !== null && Math.floor(msg.ts / 1000) <= sinceSec) return
+      // Incremental window: skip live events at/older than the last sync point (Req 4.4).
+      // Never a missed message: the sync point also moves past messages no sync received.
+      if (!msg.missed && sinceSec !== null && Math.floor(msg.ts / 1000) <= sinceSec) return
       let chatId = chatIdByThread.get(msg.threadId)
       if (chatId === undefined) {
         // Null for outgoing: senderName is then the logged-in user's own name.
@@ -78,9 +79,10 @@ async function captureSession(
         chatId = upsertChat(mapChat({ threadId: msg.threadId, name }, account))
         chatIdByThread.set(msg.threadId, chatId)
       }
-      insertMessage(mapMessage(msg, chatId)) // idempotent: replays dedupe on (external_id, chat_id)
-      touched.add(chatId)
-      inserted++
+      const { outcome } = insertMessage(mapMessage(msg, chatId)) // idempotent on (external_id, chat_id)
+      // Zalo sends the same missed messages on every sync: count and index only what changed.
+      if (outcome !== 'unchanged') touched.add(chatId)
+      if (outcome === 'inserted') inserted++
     } catch (err) {
       console.error(`[zalo] Failed to process message ${msg.msgId}:`, err instanceof Error ? err.message : err)
     }
@@ -107,7 +109,7 @@ async function captureSession(
   const mode = sinceSec === null ? 'backfill' : 'incremental'
   console.log(
     `[zalo] Capture complete (${mode}): ${friends.length} DM chats seeded, ${inserted} messages captured. ` +
-      'Note: Zalo capture is LIVE + best-effort recent-window replay only, NOT a full historical export.',
+      'Note: Zalo capture is LIVE + best-effort recent-window catch-up only, NOT a full historical export.',
   )
   if (nameReport !== null) console.log(nameReport)
 }

@@ -52,6 +52,12 @@
 | Long-lived listener via startListener | Wire the daemon to call `startListener` and keep it running | True real-time capture | Requires changing `watch.ts`/`sync-runner.ts` contract (shared seam) for all adapters; out of this spec's boundary | Rejected for scope |
 | Full-history export | Page every thread's complete history | Complete mirror | `zca-js` does not reliably expose it | Rejected as infeasible (Req 4.2) |
 
+### Correction, 2026-12-23: Zalo replays nothing on connect
+- The chosen option assumed that messages sent between two poll windows are replayed on connect. In 1308 logged daemon cycles only 7 messages were captured, all sent while a window was open.
+- Checked on a live account with zca-js 2.2.0: `requestOldMessages(User, null)`, sent after `cipher_key`, returns the missed DMs in one `old_messages` event, oldest first, including the user's own. A message id returns those after it, an unknown or too old id returns all of them, and repeating the request returns the same ones.
+- Not known: how far back Zalo keeps them. In the check the oldest was about two hours old.
+- Every sync therefore asks. A permanent connection was not needed, and would hold the account's single web listener all day.
+
 ## Design Decisions
 
 ### Decision: Narrow, mockable `ZaloClient` wrapper around zca-js

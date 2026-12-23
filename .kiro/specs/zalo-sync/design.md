@@ -128,6 +128,7 @@ sequenceDiagram
   Adapter->>Client: getFriends to seed DM chats
   Client-->>DB: upsertChat per friend
   Adapter->>Client: onMessage handler, start listener
+  Client->>Client: request missed DMs, page by page (Req 4.1)
   loop until capture window elapses
     Client-->>Adapter: message event
     Adapter->>Adapter: drop if not DM type; drop if older than since (incremental)
@@ -137,7 +138,7 @@ sequenceDiagram
   Adapter-->>Runner: return (runner records sync point)
 ```
 
-Gating notes: DM-only filter runs before mapping (Req 3.3); the incremental path additionally skips events at or before `since` (Req 4.4); per-event failures are caught and logged so the loop continues (Req 7.4). The capture window is a bounded duration (configurable via `ZALO_CAPTURE_WINDOW_MS`, sensible default) after which the listener is stopped and the call returns so the runner can persist the sync point and the daemon can proceed.
+Gating notes: DM-only filter runs before mapping (Req 3.3); the incremental path additionally skips live events at or before `since`, but never the missed messages returned by the catch-up request (Req 4.4); per-event failures are caught and logged so the loop continues (Req 7.4). The capture window is a bounded duration (configurable via `ZALO_CAPTURE_WINDOW_MS`, sensible default) after which the listener is stopped and the call returns so the runner can persist the sync point and the daemon can proceed.
 
 ## Requirements Traceability
 
@@ -265,7 +266,8 @@ export function mapMessage(msg: ZaloMessage, chatId: number): Message
 
 **Responsibilities & Constraints**
 - `runBackfillImpl(client, account, windowMs)`: seed chats from `client.getFriends()` via `upsertChat`; register an `onMessage` handler that drops non-DM events, `upsertChat`+`insertMessage` for DM events (idempotent), and counts inserts; `start()`; await the capture window; `stop()`.
-- `runIncrementalImpl(client, since, account, windowMs)`: identical, plus skip events with `ts/1000 <= since` (Req 4.4).
+- `runIncrementalImpl(client, since, account, windowMs)`: identical, plus skip live events with `ts/1000 <= since` (Req 4.4).
+- Catch-up (`missed-messages.ts`, added 2026-12-23): on `cipher_key` the client calls `requestOldMessages(User, null)`, then asks again after the newest id of each `old_messages` page until a page holds nothing unseen. An unfinished catch-up makes `stop()` reject (Req 4.5). Deletion notices are skipped, as on the live path.
 - Each event is handled in a try/catch that logs and continues (Req 7.4). Non-text content maps to `type='other'` and never aborts the session (Req 3.6).
 - After the session, run per-chat embedding hooks (`embedNewMessages`/`embedNewChats` guarded by `isIndexed`) for chats that received messages, matching whatsapp/signal.
 

@@ -16,6 +16,7 @@ import path from 'path'
 import { spawn } from 'child_process'
 import { readSession, writeSession, resolveSessionPath, type SavedSession } from './session'
 import { parseUserInfo, type ZaloUserProfile } from './user-info'
+import { catchUpOnMissedMessages, type MissedMessagesListener } from './missed-messages'
 
 export enum ZaloThreadType {
   User = 0,
@@ -38,6 +39,8 @@ export interface ZaloMessage {
   content: unknown
   /** Epoch milliseconds. */
   ts: number
+  /** True when sent while khipuchat was not connected and fetched by the catch-up request. */
+  missed?: boolean
 }
 
 export interface ZaloClient {
@@ -45,13 +48,14 @@ export interface ZaloClient {
   getFriends(): Promise<ZaloThread[]>
   /** Look up profiles for at most one batch of uids. Rejects on transport or API error. */
   lookupProfiles(uids: readonly string[]): Promise<ZaloUserProfile[]>
-  /** Register a handler for incoming message events. */
+  /** Register a handler for live messages and for those missed since the last connection. */
   onMessage(handler: (msg: ZaloMessage) => void): void
   /** Begin listening (idempotent). */
   start(): void
   /**
    * Stop the listener and release the session connection. Rejects, once, when the
-   * connection failed or never opened, so the caller does not record a clean sync.
+   * connection failed or never opened, or when Zalo did not finish sending the missed
+   * messages, so the caller does not record a clean sync.
    */
   stop(): Promise<void>
 }
@@ -81,7 +85,7 @@ interface RawMessage {
   data: RawTMessage
 }
 
-interface RawListener {
+type RawListener = MissedMessagesListener<RawMessage> & {
   on(event: 'message', cb: (m: RawMessage) => void): void
   on(event: 'connected', cb: () => void): void
   /** An Error for one unreadable event; a `ws` error event for a socket failure. */
@@ -143,6 +147,8 @@ function wrapApi(api: RawApi): ZaloClient {
   let connected = false
   let stopped = false
   let failure: Error | null = null
+  let handler: (msg: ZaloMessage) => void = () => {}
+  let missed: { isComplete(): boolean } | null = null
 
   // zca-js emits 'error' on an EventEmitter: with no handler, a socket failure is
   // thrown as an uncaught exception and ends the process, with every other platform.
@@ -168,11 +174,17 @@ function wrapApi(api: RawApi): ZaloClient {
     async lookupProfiles(uids): Promise<ZaloUserProfile[]> {
       return parseUserInfo(await api.getUserInfo([...uids]), uids)
     },
-    onMessage(handler): void {
-      api.listener.on('message', (m) => handler(normalize(m)))
+    onMessage(callback): void {
+      handler = callback
+      api.listener.on('message', (m) => callback(normalize(m)))
     },
     start(): void {
-      if (!started) watchConnection()
+      if (!started) {
+        watchConnection()
+        missed = catchUpOnMissedMessages<RawMessage>(api.listener, (m) => {
+          if (!stopped) handler({ ...normalize(m), missed: true })
+        })
+      }
       started = true
       api.listener.start()
     },
@@ -183,6 +195,9 @@ function wrapApi(api: RawApi): ZaloClient {
       if (failure) throw failure
       if (started && !connected) {
         throw new Error('Zalo connection did not open before the capture window ended. The next sync tries again.')
+      }
+      if (missed !== null && !missed.isComplete()) {
+        throw new Error('Zalo did not send all missed messages before the capture window ended. The next sync tries again.')
       }
     },
   }
