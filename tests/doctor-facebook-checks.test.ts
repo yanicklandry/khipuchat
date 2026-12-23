@@ -10,7 +10,7 @@ const account = (over: Partial<FacebookAccountFacts> = {}): FacebookAccountFacts
   agentLabel: 'com.khipuchat.fbbridge.default',
   ...over,
 })
-const facts = (accounts: FacebookAccountFacts[], built = true) => ({ backend: 'direct' as const, binary: '/repo/tools/fbbridge/bin/fbbridge', built, accounts, now: NOW })
+const facts = (accounts: FacebookAccountFacts[], built = true) => ({ backend: 'direct' as const, binary: '/repo/tools/fbbridge/bin/fbbridge', built, listed: true, accounts, now: NOW })
 
 describe('checkFacebookDirect', () => {
   it('says nothing on the Beeper backend', () => {
@@ -31,10 +31,16 @@ describe('checkFacebookDirect', () => {
     expect(out[1]).toMatchObject({ status: 'error', subject: 'facebook/default', message: 'not signed in to Messenger' })
   })
 
+  it('warns when khipu.config.json does not list facebook', () => {
+    const out = checkFacebookDirect({ ...facts([account()]), listed: false })
+    expect(out[0]).toMatchObject({ status: 'warn', message: expect.stringContaining('does not list facebook'), fix: expect.stringContaining('"facebook": [{ "name": "default" }]') })
+    expect(out).toHaveLength(2)
+  })
+
   it('errors for checkpoint and logged-out with the sign-in fix', () => {
     for (const state of ['checkpoint', 'logged_out']) {
       const [f] = checkFacebookDirect(facts([account({ status: { state, updatedAt: NOW, e2ee: true } })]))
-      expect(f).toMatchObject({ status: 'error', fix: expect.stringContaining('messenger.com') })
+      expect(f).toMatchObject({ status: 'error', fix: expect.stringContaining('facebook.com') })
     }
   })
 

@@ -140,7 +140,7 @@ async function ingest(account: string, stateDir: string, fromStart: boolean): Pr
   }
   const status = readBridgeStatus(stateDir)
   if (status && needsOwner(status.state)) {
-    console.warn(`[facebook] direct backend: fbbridge stopped for "${account}" (${status.state}). Sign in to messenger.com in a browser, then run: khipu facebook login --account ${account} --cookies <file>`)
+    console.warn(`[facebook] direct backend: fbbridge stopped for "${account}" (${status.state}). Sign in to facebook.com in a browser, then run: khipu facebook login --account ${account} --cookies <file>`)
   }
 
   const contacts = readContacts(stateDir)

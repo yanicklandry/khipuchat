@@ -248,7 +248,7 @@ export async function runDoctor(argv: readonly string[], deps: DoctorDeps, outpu
       }
     })
     const binary = bridgeBinary(env)
-    return checkFacebookDirect({ backend: 'direct', binary, built: deps.exists(binary), accounts, now })
+    return checkFacebookDirect({ backend: 'direct', binary, built: deps.exists(binary), listed: listed.length > 0, accounts, now })
   })
   await guard('freshness', async () => {
     let archive: ArchiveChecks

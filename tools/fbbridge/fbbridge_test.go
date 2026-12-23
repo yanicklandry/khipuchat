@@ -1,12 +1,17 @@
 package main
 
 import (
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/rs/zerolog"
+	"go.mau.fi/mautrix-meta/pkg/messagix"
+	"go.mau.fi/mautrix-meta/pkg/messagix/cookies"
 	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/proto/waConsumerApplication"
@@ -19,7 +24,7 @@ import (
 func TestParseCookiesShapes(t *testing.T) {
 	cases := map[string]string{
 		"object": `{"c_user":"100","xs":"x1","datr":"d1","presence":"ignored"}`,
-		"array":  `[{"name":"c_user","value":"100","domain":".messenger.com"},{"name":"xs","value":"x1"},{"name":"datr","value":"d1"},{"name":"wd","value":"1x1"}]`,
+		"array":  `[{"name":"c_user","value":"100","domain":".facebook.com"},{"name":"xs","value":"x1"},{"name":"datr","value":"d1"},{"name":"wd","value":"1x1"}]`,
 		"header": `c_user=100; xs=x1; datr=d1; wd=1x1`,
 	}
 	for name, input := range cases {
@@ -191,5 +196,83 @@ func TestFillThreadTypes(t *testing.T) {
 	b.fillThreadTypes(nil, msgs)
 	if msgs[0].Rec.ThreadType != "group" || msgs[1].Rec.ThreadType != "" || msgs[2].Rec.ThreadType != "private" {
 		t.Fatalf("unexpected types: %q %q %q", msgs[0].Rec.ThreadType, msgs[1].Rec.ThreadType, msgs[2].Rec.ThreadType)
+	}
+}
+
+func TestSessionUsesFacebook(t *testing.T) {
+	c := newCookies(map[string]string{"c_user": "100", "xs": "x1", "datr": "d1"})
+	cli := messagix.NewClient(c, zerolog.Nop(), &messagix.Config{})
+	if got := cli.GetEndpoint("messages"); got != "https://www.facebook.com/messages" {
+		t.Fatalf("messages page is %s", got)
+	}
+	if !c.IsLoggedIn() || c.GetUserID() != 100 {
+		t.Fatal("the three cookies are not a session")
+	}
+}
+
+func TestCookieFile(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "cookies.json")
+	stored := func() string {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		values := map[string]string{}
+		if err := json.Unmarshal(raw, &values); err != nil {
+			t.Fatal(err)
+		}
+		return values["c_user"] + " " + values["xs"]
+	}
+	save := func(f *CookieFile, c *cookies.Cookies, want string) {
+		t.Helper()
+		if err := f.Save(c); err != nil {
+			t.Fatal(err)
+		}
+		if got := stored(); got != want {
+			t.Fatalf("stored %q, want %q", got, want)
+		}
+	}
+	session := func(xs string) *cookies.Cookies {
+		return newCookies(map[string]string{"c_user": "100", "xs": xs, "datr": "d1"})
+	}
+	save(&CookieFile{path: file}, session("x1"), "100 x1") // login
+	if info, _ := os.Stat(file); info.Mode().Perm() != 0o600 {
+		t.Fatalf("cookie file mode %v", info.Mode().Perm())
+	}
+
+	// A running bridge stores what Meta refreshes, again and again.
+	raw, _ := os.ReadFile(file)
+	running, jar := &CookieFile{path: file, last: raw}, session("x1")
+	jar.Set("xs", "x2")
+	save(running, jar, "100 x2")
+	jar.Set("xs", "x3")
+	save(running, jar, "100 x3")
+
+	// A session Meta ended, even partly, never replaces the stored one.
+	for _, name := range []cookies.MetaCookieName{"c_user", "xs", "datr"} {
+		ended := session("x9")
+		ended.Set(name, "")
+		if err := running.Save(ended); !errors.Is(err, errNoSession) {
+			t.Fatalf("without %s: %v", name, err)
+		}
+	}
+	if got := stored(); got != "100 x3" {
+		t.Fatalf("stored %q after an ended session", got)
+	}
+
+	// A new login while the bridge runs wins over the bridge's old session.
+	save(&CookieFile{path: file}, session("new"), "100 new")
+	jar.Set("xs", "x4")
+	save(running, jar, "100 new")
+
+	// Signed out by hand: the bridge does not bring the file back.
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if err := running.Save(jar); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatal("the removed cookie file came back")
 	}
 }

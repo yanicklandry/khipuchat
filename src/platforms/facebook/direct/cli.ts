@@ -19,7 +19,7 @@ export const FACEBOOK_USAGE = `Usage: khipu facebook <command>
 Commands for the direct (Beeper-free) Facebook backend, FACEBOOK_BACKEND=direct.
 
   login --cookies <file> [--account <name>]
-                 Sign fbbridge in with cookies copied from messenger.com (c_user, xs, datr)
+                 Sign fbbridge in with cookies copied from facebook.com (c_user, xs, datr)
                  and register its encrypted-chat device. Runs tools/fbbridge/bin/fbbridge.
   status         Show each account's bridge state and what is waiting to be synced
   agent-plist [--account <name>]
@@ -117,7 +117,7 @@ function status(deps: FacebookCliDeps): number {
     const pending = pendingBytes(dir)
     const state = st ? `${st.state}${st.updatedAt ? ` (${ago(st.updatedAt, deps.now())})` : ''}${st.e2ee ? ', encrypted chats on' : ''}` : 'never ran'
     deps.out(`facebook/${account}: ${signedIn ? 'signed in' : 'not signed in'}, bridge ${state}, ${pending} bytes waiting for sync`)
-    if (st && needsOwner(st.state)) deps.out(`  fix: sign in to messenger.com in a browser, then khipu facebook login --account ${account} --cookies <file>`)
+    if (st && needsOwner(st.state)) deps.out(`  fix: sign in to facebook.com in a browser, then khipu facebook login --account ${account} --cookies <file>`)
   }
   return 0
 }

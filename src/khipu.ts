@@ -181,7 +181,7 @@ Commands:
 Commands for the direct (Beeper-free) Facebook backend, FACEBOOK_BACKEND=direct.
 
   login --cookies <file> [--account <name>]
-                 Sign fbbridge in with cookies copied from messenger.com (c_user, xs, datr)
+                 Sign fbbridge in with cookies copied from facebook.com (c_user, xs, datr)
                  and register its encrypted-chat device
   status         Show each account's bridge state and what is waiting to be synced
   agent-plist [--account <name>]

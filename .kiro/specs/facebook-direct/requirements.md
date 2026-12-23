@@ -48,7 +48,7 @@ The owner decided on 2026-12-17 to build this and accept Facebook's Terms of Ser
 **Objective:** As the owner, I want one guided sign-in step, so that the direct backend can read my Messenger chats, including encrypted ones.
 
 #### Acceptance Criteria
-1. When the owner runs the sign-in command with a cookie file copied from a signed-in messenger.com browser session, the Messenger Bridge shall check the session, store it in a private state folder, and register itself once as an encrypted-chat device.
+1. When the owner runs the sign-in command with a cookie file copied from a signed-in facebook.com browser session, the Messenger Bridge shall check the session, store it in a private state folder, and register itself once as an encrypted-chat device.
 2. If a required cookie is missing, then the Messenger Bridge shall name the missing cookie and stop without contacting Facebook.
 3. If Facebook rejects the session or asks for a checkpoint, challenge or consent, then the Messenger Bridge shall stop, record that state, and tell the owner to sign in again in a browser.
 4. The Messenger Bridge shall store its session and device keys with owner-only file permissions, outside the repository.

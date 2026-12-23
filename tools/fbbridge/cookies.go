@@ -10,7 +10,8 @@ import (
 // RequiredCookies are the cookies messagix needs for a Messenger web session.
 var RequiredCookies = []string{"c_user", "xs", "datr"}
 
-// KeptCookies are the only cookies stored; anything else in the file is ignored.
+// KeptCookies are the only cookies read from the owner's file; anything else in it
+// is ignored. The stored session also holds the cookies Facebook sets later.
 var KeptCookies = map[string]bool{"c_user": true, "xs": true, "datr": true, "fr": true, "sb": true}
 
 // ParseCookies reads cookies in one of three shapes:
@@ -71,7 +72,7 @@ func ParseCookies(data []byte) (map[string]string, error) {
 		}
 	}
 	if len(missing) > 0 {
-		return nil, fmt.Errorf("missing required cookies: %s (copy them from messenger.com while signed in)", strings.Join(missing, ", "))
+		return nil, fmt.Errorf("missing required cookies: %s (copy them from facebook.com while signed in)", strings.Join(missing, ", "))
 	}
 	return kept, nil
 }
