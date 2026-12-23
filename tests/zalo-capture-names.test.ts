@@ -18,6 +18,7 @@ function makeClient(friends: ZaloThread[] = [], events: ZaloMessage[] = []): Zal
   let handler: ((m: ZaloMessage) => void) | null = null
   return {
     getFriends: async () => friends,
+    getNicknames: async () => new Map(),
     lookupProfiles: async () => [],
     onMessage(h) { handler = h },
     start() { for (const e of events) handler?.(e) },

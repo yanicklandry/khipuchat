@@ -26,7 +26,7 @@
 ### This Spec Owns
 - Detection of uid-named chats: Zalo, account being synced, `type = 'private'`, `name = external_id`.
 - The `lookupProfiles` method on the `ZaloClient` port and the parsing of the zca-js `getUserInfo` response into `ZaloUserProfile` values.
-- The name selection rule: display name, else Zalo profile name; blank or uid values are no name.
+- The name selection rule: display name, else Zalo profile name; blank or uid values are no name. Since 2026-12-23 the user's own nickname for the contact comes first (`nicknames.ts`, `chooseContactName`); when the nickname list cannot be read, a stored real name stays, because it may be a nickname.
 - The name guard used when live capture creates or updates a chat row.
 - Batching, pausing, per-batch timeout and failure isolation of lookups.
 - The rename write (name column only) and the re-embedding of renamed chats.

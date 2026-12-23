@@ -7,7 +7,7 @@
  * groups/OA channels, and image OCR (image/attachment events land as type='other').
  */
 import type Database from 'better-sqlite3-multiple-ciphers'
-import { initDb, upsertChat, insertMessage } from '../../db'
+import { initDb, upsertChat, insertMessage, getChatName } from '../../db'
 import { exitIfHostUnsupported } from '../../platform-capabilities'
 import { resolveDbPathOrExit } from '../../db-path'
 import { runSyncEntrypoint } from '../../sync-runner'
@@ -23,7 +23,7 @@ import {
   type ZaloThread,
 } from './client'
 import { mapChat, mapMessage } from './mapping'
-import { chooseChatName, uidNamedChatIds, type NameResolutionOptions } from './names'
+import { chooseContactName, uidNamedChatIds, type NameResolutionOptions } from './names'
 import { runNameStep } from './name-step'
 
 export { mapChat, mapMessage }
@@ -55,10 +55,23 @@ async function captureSession(
   // Noted before any chat write, so chats named by capture itself can be counted.
   const uidNamedBefore = uidNamedChatIds(account)
   const friends = await client.getFriends().catch(() => [] as ZaloThread[])
+  const nicknames = await client.getNicknames()
   const chatIdByThread = new Map<string, number>()
-  for (const t of friends) {
-    const name = chooseChatName(account, t.threadId, t.name)
-    chatIdByThread.set(t.threadId, upsertChat(mapChat({ threadId: t.threadId, name }, account)))
+  const renamed = new Set<number>()
+
+  function saveChat(threadId: string, ownName: string | null): number {
+    const before = getChatName('zalo', account, threadId)
+    const name = chooseContactName(account, threadId, ownName, nicknames)
+    const chatId = upsertChat(mapChat({ threadId, name }, account))
+    if (before !== null && before !== name) renamed.add(chatId)
+    chatIdByThread.set(threadId, chatId)
+    return chatId
+  }
+
+  for (const t of friends) saveChat(t.threadId, t.name)
+  // Contacts with a nickname who are not friends: only those with a chat already.
+  for (const uid of nicknames?.keys() ?? []) {
+    if (!chatIdByThread.has(uid) && getChatName('zalo', account, uid) !== null) saveChat(uid, null)
   }
 
   const touched = new Set<number>()
@@ -73,13 +86,8 @@ async function captureSession(
       // Incremental window: skip live events at/older than the last sync point (Req 4.4).
       // Never a missed message: the sync point also moves past messages no sync received.
       if (!msg.missed && sinceSec !== null && Math.floor(msg.ts / 1000) <= sinceSec) return
-      let chatId = chatIdByThread.get(msg.threadId)
-      if (chatId === undefined) {
-        // Null for outgoing: senderName is then the logged-in user's own name.
-        const name = chooseChatName(account, msg.threadId, msg.isSelf ? null : msg.senderName)
-        chatId = upsertChat(mapChat({ threadId: msg.threadId, name }, account))
-        chatIdByThread.set(msg.threadId, chatId)
-      }
+      // Null for outgoing: senderName is then the logged-in user's own name.
+      const chatId = chatIdByThread.get(msg.threadId) ?? saveChat(msg.threadId, msg.isSelf ? null : msg.senderName)
       received++
       const { outcome } = insertMessage(mapMessage(msg, chatId)) // idempotent on (external_id, chat_id)
       // Zalo sends the same missed messages on every sync: count and index only what changed.
@@ -96,10 +104,10 @@ async function captureSession(
   // it never saw. What did arrive is still named and indexed first.
   let connectionError: unknown = null
   await client.stop().catch((err: unknown) => { connectionError = err })
-  if (connectionError !== null && received === 0) throw connectionError
+  if (connectionError !== null && received === 0 && renamed.size === 0) throw connectionError
 
   // Before the embedding below, so a new chat is never indexed under its uid.
-  const nameReport = await runNameStep(client, account, uidNamedBefore, names)
+  const nameReport = await runNameStep(client, account, uidNamedBefore, names, renamed)
 
   for (const chatId of touched) {
     if (isIndexed('messages')) await embedNewMessages([chatId])

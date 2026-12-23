@@ -5,6 +5,7 @@
 import { getChatName, listChatsNamedByExternalId, renameChat } from '../../db'
 import type { ZaloClient } from './client'
 import type { ZaloUserProfile } from './user-info'
+import type { Nicknames } from './nicknames'
 
 /** A real name is non-blank after trimming and is not the contact's own uid. */
 export function isRealName(value: string | null | undefined, uid: string): value is string {
@@ -28,6 +29,20 @@ export function chooseChatName(account: string, uid: string, candidate: string |
   if (isRealName(candidate, uid)) return candidate.trim()
   const stored = getChatName('zalo', account, uid)
   return isRealName(stored, uid) ? stored : uid
+}
+
+/**
+ * As chooseChatName, but the user's nickname for the contact wins, as in the Zalo app.
+ * Without the nickname list (null) a stored real name stays: it may be a nickname.
+ */
+export function chooseContactName(
+  account: string,
+  uid: string,
+  ownName: string | null,
+  nicknames: Nicknames | null,
+): string {
+  const candidate = nicknames === null ? getChatName('zalo', account, uid) : nicknames.get(uid)
+  return chooseChatName(account, uid, isRealName(candidate, uid) ? candidate : ownName)
 }
 
 export type NameLookup = Pick<ZaloClient, 'lookupProfiles'>

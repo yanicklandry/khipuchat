@@ -77,6 +77,7 @@ export interface DbSearchFilters {
 export interface MessageResult {
   id: number
   chat_id: number
+  chat_name: string
   sender_name: string | null
   text: string | null
   type: string
@@ -381,7 +382,7 @@ export function listArchiveMessages(filters?: DbSearchFilters): { messages: Mess
   args.push(fetchCount)
   const where = conditions.join(' AND ')
   const rows = db().prepare(`
-    SELECT m.id, m.chat_id, m.sender_name, m.text, m.type, m.timestamp, m.is_sender, m.platform, c.account
+    SELECT m.id, m.chat_id, c.name AS chat_name, m.sender_name, m.text, m.type, m.timestamp, m.is_sender, m.platform, c.account
     FROM messages m
     JOIN chats c ON c.id = m.chat_id
     WHERE ${where}

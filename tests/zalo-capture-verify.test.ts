@@ -19,6 +19,7 @@ function makeClient(lookup: ZaloClient['lookupProfiles'], events: ZaloMessage[] 
   let handler: ((m: ZaloMessage) => void) | null = null
   return {
     getFriends: async () => [],
+    getNicknames: async () => new Map(),
     lookupProfiles: vi.fn(lookup),
     onMessage: (h: (m: ZaloMessage) => void) => { handler = h },
     start: () => { for (const e of events) handler?.(e) },

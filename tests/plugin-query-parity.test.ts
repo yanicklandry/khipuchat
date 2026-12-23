@@ -5,7 +5,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { spawnSync } from 'node:child_process'
 import * as path from 'node:path'
 import request from 'supertest'
-import { initDb } from '../src/db'
+import { initDb, getDb } from '../src/db'
 import { dispatchTool } from '../src/tool-registry'
 import { createApp } from '../src/web/server'
 import { buildPlatformIconMap } from '../src/web/icons'
@@ -65,11 +65,12 @@ describe('surface parity for a plugin platform', () => {
     const list = khipu(['list', 'messages', '--platform', 'echo-test'])
     expect(list.status).toBe(0)
     for (const text of ECHO_TEXTS) expect(list.stdout).toContain(text)
-    expect(list.stdout).toContain(`Chat #${chatId}`)
+    const { name } = getDb().prepare('SELECT name FROM chats WHERE id = ?').get(chatId) as { name: string }
+    expect(list.stdout).toContain(`${name} (echo-test, Chat #${chatId})`)
     const search = khipu(['search', 'marmalade', '--platform', 'echo-test'])
     expect(search.status).toBe(0)
     expect(search.stdout).toContain('echo reply marmalade')
-    expect(search.stdout).toContain(`Chat #${chatId}`)
+    expect(search.stdout).toContain(`${name} (echo-test, Chat #${chatId})`)
   })
 
   it('shows the neutral letter icon for a plugin platform in the web UI', () => {

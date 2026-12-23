@@ -23,7 +23,7 @@ Resolve Zalo chats still named by uid.
 
 ## Boundary Context
 - **In scope**: finding Zalo direct-message chats named by their own uid; looking up and storing their names during Zalo sync; keeping stored names from being replaced by a placeholder; making renamed chats findable by the new name.
-- **Out of scope**: groups and Official Account channels; sender names already stored on individual messages; refreshing or correcting chats that already have a name other than their uid; chat names on other platforms; a separate command or on-demand tool for name lookup; any change to how history is imported.
+- **Out of scope**: groups and Official Account channels; sender names already stored on individual messages; refreshing or correcting chats that already have a name other than their uid (since 2026-12-23 every sync also applies the user's Zalo nicknames to them, see zalo-sync); chat names on other platforms; a separate command or on-demand tool for name lookup; any change to how history is imported.
 - **Adjacent expectations**: Zalo sync owns Zalo chat names. The history importer (zalo-full-history) keeps its existing rule. Name lookup depends on Zalo returning a name for the contact: a chat for which Zalo returns none stays named by its uid. All query surfaces show the stored chat name, with no surface-specific change.
 
 ## Requirements

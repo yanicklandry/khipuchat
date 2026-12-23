@@ -33,6 +33,7 @@ function makeClient(friends: ZaloThread[] = [], events: ZaloMessage[] = []) {
   let handler: ((m: ZaloMessage) => void) | null = null
   return {
     getFriends: async () => friends,
+    getNicknames: async () => new Map(),
     lookupProfiles: vi.fn(async (uids: readonly string[]) =>
       uids.filter((u) => u in NAMES).map((uid) => ({ uid, displayName: NAMES[uid]!, zaloName: null }))),
     onMessage: (h: (m: ZaloMessage) => void) => { handler = h },
