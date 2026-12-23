@@ -16,6 +16,7 @@ import path from 'path'
 import { spawn } from 'child_process'
 import { readSession, writeSession, resolveSessionPath, type SavedSession } from './session'
 import { parseUserInfo, type ZaloUserProfile } from './user-info'
+import { fetchNicknames, type NicknameApi, type Nicknames } from './nicknames'
 import { catchUpOnMissedMessages, type MissedMessagesListener } from './missed-messages'
 
 export enum ZaloThreadType {
@@ -46,6 +47,8 @@ export interface ZaloMessage {
 export interface ZaloClient {
   /** Enumerate DM contacts/threads to seed chat metadata (best-effort; may be empty). */
   getFriends(): Promise<ZaloThread[]>
+  /** Nicknames the user gave to contacts, or null when the list could not be read. */
+  getNicknames(): Promise<Nicknames | null>
   /** Look up profiles for at most one batch of uids. Rejects on transport or API error. */
   lookupProfiles(uids: readonly string[]): Promise<ZaloUserProfile[]>
   /** Register a handler for live messages and for those missed since the last connection. */
@@ -94,7 +97,7 @@ type RawListener = MissedMessagesListener<RawMessage> & {
   stop(): void
 }
 
-interface RawApi {
+interface RawApi extends NicknameApi {
   listener: RawListener
   getAllFriends(count?: number, page?: number): Promise<RawUser[]>
   getUserInfo(userId: string | string[]): Promise<unknown>
@@ -171,6 +174,7 @@ function wrapApi(api: RawApi): ZaloClient {
       const users = await api.getAllFriends().catch(() => [] as RawUser[])
       return users.map((u) => ({ threadId: u.userId, name: u.displayName || u.zaloName || u.userId }))
     },
+    getNicknames: () => fetchNicknames(api),
     async lookupProfiles(uids): Promise<ZaloUserProfile[]> {
       return parseUserInfo(await api.getUserInfo([...uids]), uids)
     },

@@ -62,7 +62,7 @@ const rawMessage = (msgId: string) => ({
 function useListener(onStart: (listener: FakeListener) => void): void {
   zca.login.mockResolvedValueOnce({
     listener: new FakeListener(onStart),
-    getAllFriends: async () => [],
+    getAllFriends: async () => [], getAliasList: async () => ({ items: [] }),
     getUserInfo: async () => ({}),
   })
 }

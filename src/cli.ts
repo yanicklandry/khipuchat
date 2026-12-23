@@ -195,7 +195,7 @@ async function main(): Promise<number> {
       if (results.length === 0) { console.log('No results found.'); break }
       for (const r of results) {
         const platformLabel = formatPlatformLabel(r.platform, r.account, isMultiAccount)
-        console.log(`[${ts(r.timestamp)}] Chat #${r.chat_id} (${platformLabel})`)
+        console.log(`[${ts(r.timestamp)}] ${r.chat_name} (${platformLabel}, Chat #${r.chat_id})`)
         if (r.sender_name) console.log(`  ${r.sender_name}: ${r.text}`)
         else console.log(`  ${r.text}`)
         console.log()

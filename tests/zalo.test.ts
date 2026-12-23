@@ -61,6 +61,7 @@ function makeMockClient(opts: { friends?: ZaloThread[]; events?: ZaloMessage[] }
     stopped: false,
     lookups: [],
     getFriends: async () => opts.friends ?? [],
+    getNicknames: async () => new Map(),
     lookupProfiles: async (uids) => {
       client.lookups.push([...uids])
       return []

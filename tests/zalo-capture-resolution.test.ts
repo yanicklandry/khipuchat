@@ -27,6 +27,7 @@ const profile = (uid: string): ZaloUserProfile => ({ uid, displayName: NAMES[uid
 function makeClient(known: string[], friends: ZaloThread[] = []) {
   return {
     getFriends: async () => friends,
+    getNicknames: async () => new Map(),
     lookupProfiles: vi.fn(async (uids: readonly string[]) => uids.filter((u) => known.includes(u)).map(profile)),
     onMessage: () => {},
     start: () => {},
