@@ -234,6 +234,26 @@ describe('facebook export import: review fixes', () => {
     expect(summaryLines(s).join('\n')).toContain('already stored by live capture')
   })
 
+  it('drops one exported message per live one: an equal message in the same second is kept', async () => {
+    const at = 1_700_000_100_000
+    writeFolder(dir, {
+      [`${ROOT}/inbox/pair_5555555555/message_1.json`]: JSON.stringify({
+        participants: [{ name: 'Friend Example' }, { name: 'Owner Example' }],
+        title: 'Friend Example',
+        thread_path: 'inbox/pair_5555555555',
+        messages: ['Owner Example', 'Friend Example', 'Friend Example'].map((sender_name) => ({ sender_name, timestamp_ms: at, content: 'haha' })),
+      }),
+    })
+    const chatId = db.upsertChat({ external_id: '5555555555', account: 'default', name: 'Friend Example', type: 'private', username: null, platform: 'facebook' })
+    db.insertMessage({ external_id: 'mid.live', chat_id: chatId, sender_id: '1', sender_name: null, text: 'haha', type: 'text', timestamp: at / 1000, is_sender: 0, reply_to_external_id: null, platform: 'facebook' })
+    const sides = (): unknown => getDb().prepare('SELECT is_sender, count(*) n FROM messages WHERE chat_id = ? GROUP BY is_sender ORDER BY is_sender').all(chatId)
+    const load = async () => importExport(await openExport([dir]), { account: 'default', me: 'Owner Example' })
+    expect(await load()).toMatchObject({ messagesAdded: 2, alreadyLive: 1 })
+    expect(sides()).toEqual([{ is_sender: 0, n: 2 }, { is_sender: 1, n: 1 }])
+    expect(await load()).toMatchObject({ messagesAdded: 0, messagesPresent: 2, alreadyLive: 1 })
+    expect(sides()).toEqual([{ is_sender: 0, n: 2 }, { is_sender: 1, n: 1 }])
+  })
+
   it('warns when the owner name matches no message', async () => {
     writeFolder(dir, exportFiles())
     const s = await importExport(await openExport([dir]), { account: 'default', me: 'Renamed Example' })

@@ -14,6 +14,7 @@
  * Links live in the archive, in the same transaction as the messages.
  */
 
+import { randomUUID } from 'crypto'
 import { getDb } from '../../db'
 import type { Message } from '../../db'
 import { isRealName } from './direct/mapping'
@@ -41,26 +42,41 @@ function saveLink(account: string, kind: Kind, liveId: string, exportId: string)
 
 export type ImportState = 'none' | 'running' | 'interrupted'
 
-export function beginExportImport(account: string): void {
-  getDb()
-    .prepare('INSERT OR REPLACE INTO facebook_imports (account, pid, started_at) VALUES (?, ?, ?)')
-    .run(account, process.pid, Math.floor(Date.now() / 1000))
+const BEAT_EVERY_MS = 20_000
+/** Nine missed beats: the import is gone (stopped, crashed, or the Mac slept). */
+const BEAT_STALE_SECONDS = 180
+
+const nowSeconds = (): number => Math.floor(Date.now() / 1000)
+
+export interface ExportImportRun {
+  /** Only after a complete import: an interrupted one keeps its marker until it is run again. */
+  finish(): void
+  /** Stops the heartbeat, whatever happened. */
+  stop(): void
 }
 
-/** Only after a complete import: an interrupted one keeps its marker until it is run again. */
-export function finishExportImport(account: string): void {
-  getDb().prepare('DELETE FROM facebook_imports WHERE account = ?').run(account)
+/** A heartbeat rather than a process id: ids are reused, and mean nothing across containers. */
+export function beginExportImport(account: string): ExportImportRun {
+  const runId = randomUUID()
+  getDb().prepare('INSERT OR REPLACE INTO facebook_imports (account, run_id, beat_at) VALUES (?, ?, ?)').run(account, runId, nowSeconds())
+  const timer = setInterval(() => {
+    try {
+      getDb().prepare('UPDATE facebook_imports SET beat_at = ? WHERE account = ? AND run_id = ?').run(nowSeconds(), account, runId)
+    } catch {
+      // The archive is busy: the next beat will do.
+    }
+  }, BEAT_EVERY_MS)
+  timer.unref()
+  return {
+    finish: () => void getDb().prepare('DELETE FROM facebook_imports WHERE account = ? AND run_id = ?').run(account, runId),
+    stop: () => clearInterval(timer),
+  }
 }
 
 export function exportImportState(account: string): ImportState {
-  const pid = getDb().prepare('SELECT pid FROM facebook_imports WHERE account = ?').pluck().get(account)
-  if (typeof pid !== 'number') return 'none'
-  try {
-    process.kill(pid, 0) // signal 0 only asks whether the process exists
-    return 'running'
-  } catch (err) {
-    return (err as { code?: string }).code === 'EPERM' ? 'running' : 'interrupted'
-  }
+  const beat = getDb().prepare('SELECT beat_at FROM facebook_imports WHERE account = ?').pluck().get(account)
+  if (typeof beat !== 'number') return 'none'
+  return Math.abs(nowSeconds() - beat) <= BEAT_STALE_SECONDS ? 'running' : 'interrupted'
 }
 
 // ── Threads ───────────────────────────────────────────────────────────────────
@@ -101,9 +117,12 @@ export function linkExportedChat(account: string, threadId: string, contacts: Re
 
 const messageKey = (threadId: string, messageId: string): string => `${threadId}/${messageId}`
 
-/** External id of the exported message a live message is linked to, or null. */
-export function linkedMessage(account: string, threadId: string, messageId: string): string | null {
-  return linkOf(account, 'message', messageKey(threadId, messageId))
+/** External id of the exported message stored in place of a live one, or null. */
+export function importedInstead(account: string, threadId: string, chatId: number, messageId: string): string | null {
+  const id = linkOf(account, 'message', messageKey(threadId, messageId))
+  if (id === null) return null
+  // The link also exists when the live message is the stored one (see isLiveMessage).
+  return getDb().prepare('SELECT 1 FROM messages WHERE chat_id = ? AND external_id = ?').get(chatId, id) === undefined ? null : id
 }
 
 /**
@@ -113,21 +132,52 @@ export function linkedMessage(account: string, threadId: string, messageId: stri
  * photos of an exported message (`:p2`) are not messages of their own.
  */
 export function isImportedMessage(account: string, threadId: string, live: Message): boolean {
-  if (linkedMessage(account, threadId, live.external_id) !== null) return true
+  if (importedInstead(account, threadId, live.chat_id, live.external_id) !== null) return true
   const db = getDb()
   if (db.prepare('SELECT 1 FROM messages WHERE chat_id = ? AND external_id = ?').get(live.chat_id, live.external_id) !== undefined) return false
   const exportId = db
     .prepare(
-      `SELECT external_id FROM messages
+      `SELECT external_id FROM messages m
        WHERE chat_id = ? AND timestamp = ? AND is_sender = ? AND IFNULL(text, '') = IFNULL(?, '')
          AND (type = 'image') = (? = 'image')
          AND external_id LIKE 'export:%' AND external_id NOT LIKE 'export:%:p%'
-         AND external_id NOT IN (SELECT export_id FROM facebook_live_links WHERE account = ? AND kind = 'message')
+         AND NOT EXISTS (SELECT 1 FROM facebook_live_links l WHERE l.account = ? AND l.kind = 'message' AND l.export_id = m.external_id)
        ORDER BY id LIMIT 1`,
     )
     .pluck()
     .get(live.chat_id, live.timestamp, live.is_sender, live.text, live.type, account)
   if (typeof exportId !== 'string') return false
   saveLink(account, 'message', messageKey(threadId, live.external_id), exportId)
+  return true
+}
+
+/**
+ * The other direction: true when live capture already stored this exported
+ * message. Same rules, except that a live picture also stands for an exported
+ * message without one (a sticker). `sideKnown` is false when the import could
+ * not tell which participant is the owner.
+ */
+export function isLiveMessage(account: string, chatExternalId: string, exported: Message, sideKnown: boolean): boolean {
+  const db = getDb()
+  if (db.prepare('SELECT 1 FROM messages WHERE chat_id = ? AND external_id = ?').get(exported.chat_id, exported.external_id) !== undefined) return false
+  const linked = db
+    .prepare("SELECT live_id FROM facebook_live_links WHERE account = ? AND kind = 'message' AND export_id = ?")
+    .get(account, exported.external_id)
+  if (linked !== undefined) return true
+  const live = db.prepare("SELECT live_id FROM facebook_live_links WHERE account = ? AND kind = 'thread' AND export_id = ?").pluck().get(account, chatExternalId)
+  const threadId = typeof live === 'string' ? live : chatExternalId
+  const messageId = db
+    .prepare(
+      `SELECT external_id FROM messages m
+       WHERE chat_id = ? AND timestamp = ? AND (? = 0 OR is_sender = ?) AND IFNULL(text, '') = IFNULL(?, '')
+         AND (type = 'image' OR ? <> 'image')
+         AND external_id NOT LIKE 'export:%'
+         AND NOT EXISTS (SELECT 1 FROM facebook_live_links l WHERE l.account = ? AND l.kind = 'message' AND l.live_id = ? || '/' || m.external_id)
+       ORDER BY (type = 'image') = (? = 'image') DESC, id LIMIT 1`,
+    )
+    .pluck()
+    .get(exported.chat_id, exported.timestamp, sideKnown ? 1 : 0, exported.is_sender, exported.text, exported.type, account, threadId, exported.type)
+  if (typeof messageId !== 'string') return false
+  saveLink(account, 'message', messageKey(threadId, messageId), exported.external_id)
   return true
 }

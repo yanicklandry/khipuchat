@@ -13,7 +13,7 @@ import { createFacebookDirectAdapter, ingestSpool } from '../src/platforms/faceb
 import * as spoolMod from '../src/platforms/facebook/direct/spool'
 import { listSegments, loadPosition, segmentPath } from '../src/platforms/facebook/direct/spool'
 import { runIngest } from '../src/ingest-context'
-import { beginExportImport, exportImportState, finishExportImport } from '../src/platforms/facebook/live-links'
+import { beginExportImport, exportImportState } from '../src/platforms/facebook/live-links'
 
 // Synthetic ids, names and texts only.
 const line = (o: Record<string, unknown>): string => JSON.stringify({ v: 1, ...o }) + '\n'
@@ -361,18 +361,40 @@ describe('live capture after an export import', () => {
   it('waits while an export import runs, and links nobody after an interrupted one', async () => {
     exported('501', 'Twin Name', [['a', T, 0]]) // the second person of that name is not imported yet
     fs.writeFileSync(spool, person('202', 'Twin Name') + msg('202', 'm1', 'x', T + 9))
-    beginExportImport('default')
+    const run = beginExportImport('default')
+    beginExportImport('default').stop() // a second import took over: the first must not clear its marker
+    run.finish()
+    run.stop()
     expect(await ingestSpool('default', dir, false)).toMatchObject({ messages: 0 })
     expect(loadPosition(dir)).toEqual({ segment: 0, offset: 0 })
 
-    getDb().prepare('UPDATE facebook_imports SET pid = 2147483646').run() // no such process
+    getDb().prepare('UPDATE facebook_imports SET beat_at = beat_at - 600').run()
     expect(exportImportState('default')).toBe('interrupted')
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     expect(await ingestSpool('default', dir, false)).toMatchObject({ messages: 1 })
     expect(warn.mock.calls.join(' ')).toContain('did not finish')
     expect(chats().map((c) => (c as { external_id: string }).external_id)).toEqual(['202', '501'])
-    finishExportImport('default')
-    expect(exportImportState('default')).toBe('none')
+  })
+
+  it('stops before a batch when an import starts during the sync, and reads it again later', async () => {
+    fs.writeFileSync(spool, person('200', 'Example Friend') + msg('200', 'm1', 'x', T + 9))
+    const read = spoolMod.readSegments
+    const spy = vi.spyOn(spoolMod, 'readSegments').mockImplementation((...a) => { const r = read(...a); beginExportImport('default').stop(); return r })
+    expect(await ingestSpool('default', dir, false)).toMatchObject({ messages: 0, chats: 0 })
+    expect(loadPosition(dir)).toEqual({ segment: 0, offset: 0 })
+    spy.mockRestore()
+    getDb().prepare('DELETE FROM facebook_imports').run()
+    expect(await ingestSpool('default', dir, false)).toMatchObject({ messages: 1 })
+  })
+
+  it('stays fast when it replays a long history', async () => {
+    const n = 4000
+    const chat = exported('900', 'Example Group', Array.from({ length: n }, (_, i): [string, number, 0 | 1] => [`t${i}`, T + i, 0]), 'group')
+    fs.writeFileSync(spool, line({ kind: 'thread', thread_id: '900', thread_type: 'group', name: 'Example Group' }) + Array.from({ length: n }, (_, i) => msg('900', `m${i}`, `t${i}`, T + i)).join(''))
+    const plan = getDb().prepare("EXPLAIN QUERY PLAN SELECT 1 FROM facebook_live_links WHERE account = ? AND kind = 'message' AND export_id = ?").all('a', 'b') as Array<{ detail: string }>
+    expect(plan[0]!.detail).toContain('export_id=?')
+    expect(await ingestSpool('default', dir, false)).toMatchObject({ messages: 0, alreadyImported: n })
+    expect(count(chat)).toBe(n)
   })
 
   it('stays separate whenever the person is not certain', async () => {

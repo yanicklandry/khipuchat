@@ -25,7 +25,7 @@ import type { PlatformAdapter } from '../../types'
 import { runIngest } from '../../../ingest-context'
 import { needsOwner, readBridgeStatus, readContacts, stateDirFor, stateFiles } from './paths'
 import { listSegments, loadPosition, pruneSegments, readSegments, savePosition, strayLegacy, type SpoolImage, type SpoolPosition } from './spool'
-import { exportImportState, isImportedMessage, linkExportedChat, linkedChat, linkedMessage } from '../live-links'
+import { exportImportState, isImportedMessage, linkExportedChat, linkedChat, importedInstead } from '../live-links'
 import { mergeThread, toChat, toMessage, type ChatInfo } from './mapping'
 
 const FACEBOOK: Platform = 'facebook'
@@ -188,7 +188,8 @@ async function ingest(account: string, stateDir: string, fromStart: boolean): Pr
     const read = readSegments(stateDir, pos)
     counts.skippedLines += read.skipped
     const withImages: Array<{ chatId: number; rec: ImageItem }> = []
-    getDb().transaction(() => {
+    const importStarted = getDb().transaction(() => {
+      if (exportImportState(account) === 'running') return true // read this batch again after the import
       for (const rec of read.records) {
         if (rec.kind === 'contact') {
           contacts.set(rec.contact_id, rec.name)
@@ -198,8 +199,8 @@ async function ingest(account: string, stateDir: string, fromStart: boolean): Pr
           chatIdFor(rec.thread_id)
         } else if (rec.kind === 'media') {
           // Images fbbridge downloaded after writing their message (always earlier in the spool).
-          if (linkedMessage(account, rec.thread_id, rec.message_id) !== null) continue // the import stored its photos
           const chatId = chatIds.get(rec.thread_id) ?? storedChatId(account, linkedChat(account, rec.thread_id) ?? rec.thread_id)
+          if (chatId !== null && importedInstead(account, rec.thread_id, chatId, rec.message_id) !== null) continue // the import stored its photos
           if (chatId === null) counts.imagesMissing++
           else {
             withImages.push({ chatId, rec })
@@ -212,14 +213,16 @@ async function ingest(account: string, stateDir: string, fromStart: boolean): Pr
             counts.alreadyImported++
             continue
           }
-          if (row.reply_to_external_id) row.reply_to_external_id = linkedMessage(account, rec.thread_id, row.reply_to_external_id) ?? row.reply_to_external_id
+          if (row.reply_to_external_id) row.reply_to_external_id = importedInstead(account, rec.thread_id, chatId, row.reply_to_external_id) ?? row.reply_to_external_id
           insertMessage(row)
           counts.messages++
           touched.add(chatId)
           if (rec.images) withImages.push({ chatId, rec })
         }
       }
+      return false
     })()
+    if (importStarted) break
     for (const { chatId, rec } of withImages) await storeImages(stateDir, chatId, rec, counts)
     if (read.next.segment !== pos.segment || read.next.offset !== pos.offset || read.restarted) savePosition(stateDir, read.next)
     pos = read.next

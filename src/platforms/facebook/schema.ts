@@ -1,12 +1,12 @@
 /**
  * Tables that tie Facebook live capture to the export import. Additive.
  *
- * facebook_live_links: what live capture stores under an id the export import
- * already created. kind 'thread': a live 1:1 thread id => the exported chat's
+ * facebook_live_links: which live id and which exported id are the same thing. kind 'thread': a live 1:1 thread id => the exported chat's
  * external id. kind 'message': "<thread id>/<message id>" => the exported
- * message's external id. One export id answers to one live id only.
+ * message's external id (only one of the two is stored). One export id answers to one live id only.
  *
- * facebook_imports: a row while an export import runs; it stays when the import
+ * facebook_imports: a row while an export import runs, `beat_at` (unix seconds)
+ * refreshed all along; it stays when the import
  * was interrupted, because the archive may then hold only some of the chats.
  */
 
@@ -24,8 +24,8 @@ export function applyFacebookLiveLinksSchema(db: Database.Database): void {
     );
     CREATE TABLE IF NOT EXISTS facebook_imports (
       account    TEXT PRIMARY KEY,
-      pid        INTEGER NOT NULL,
-      started_at INTEGER NOT NULL
+      run_id     TEXT NOT NULL,
+      beat_at    INTEGER NOT NULL
     );
   `)
 }
