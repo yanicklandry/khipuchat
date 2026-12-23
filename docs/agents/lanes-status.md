@@ -58,7 +58,8 @@ Decisions lanes are waiting on:
 - [x] facebook-direct: export import done and checked on 2026-12-23 (120,046 messages, 4,116 photos). PR #38 fixed photos stored outside the project, messages that kept only one of several photos, and OCR crashes.
 - [x] facebook-direct: fbbridge moved from messenger.com (closed by Meta) to facebook.com, refreshed cookies kept, doctor warns when khipu.config.json does not list facebook (PR #39, 2026-12-23).
 - [x] facebook-direct: first live sign-in done on 2026-12-23, fbbridge runs as a LaunchAgent with encrypted chats on. PR #41: live messages continue the imported one-to-one chats and are not stored twice; the archive was repaired.
-- [ ] facebook-direct: see a truly new live message arrive, and the secure-storage download for older end-to-end encrypted messages (owner steps in README).
+- [x] facebook-direct: encrypted chats download imported on 2026-12-23 (15,633 messages, PR #44, which adapts the importer to the real format).
+- [ ] facebook-direct: see a truly new live message arrive; optional: download the encrypted chats again with Media ticked for their photos (README).
 - [ ] Search: whether to offer raw FTS5 syntax as an explicit option (PR #12).
 - [x] PR #17 (D1): owner chose (a) on 2026-12-13; merged.
 
