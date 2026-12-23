@@ -55,7 +55,8 @@ Wave 3 follow-ups:
 
 Decisions lanes are waiting on:
 - [x] facebook-direct: owner chose on 2026-12-17 to build it (no Beeper, ban risk accepted); merged in PR #33.
-- [ ] facebook-direct: first live sign-in and export import (owner steps in README).
+- [x] facebook-direct: export import done and checked on 2026-12-23 (120,046 messages, 4,116 photos). PR #38 fixed photos stored outside the project, messages that kept only one of several photos, and OCR crashes.
+- [ ] facebook-direct: first live sign-in, and the secure-storage download for end-to-end encrypted chats (owner steps in README).
 - [ ] Search: whether to offer raw FTS5 syntax as an explicit option (PR #12).
 - [x] PR #17 (D1): owner chose (a) on 2026-12-13; merged.
 
