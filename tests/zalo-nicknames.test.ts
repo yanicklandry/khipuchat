@@ -127,9 +127,18 @@ describe('fetchNicknames', () => {
     expect(getAliasList.mock.calls).toEqual([[100, 1], [100, 2]])
   })
 
-  it('skips malformed entries', async () => {
-    const list = [null, {}, { userId: 'u1' }, { userId: 'u2', alias: 5 }, { userId: 'u3', alias: 'ok' }]
-    expect(await fetchNicknames({ getAliasList: async () => ({ items: list }) })).toEqual(new Map([['u3', 'ok']]))
+  it.each([[null], [{}], [{ userId: 'u1' }], [{ userId: 'u2', alias: 5 }], [{ userId: 3, alias: 'x' }]])(
+    'returns null when an entry is unreadable (%j), so that its chat keeps its nickname',
+    async (entry) => {
+      const items = [{ userId: 'u3', alias: 'ok' }, entry]
+      expect(await fetchNicknames({ getAliasList: async () => ({ items }) })).toBeNull()
+    },
+  )
+
+  it('stops at the first repeated page when Zalo ignores the page number', async () => {
+    const getAliasList = vi.fn(async () => ({ items: items(100) }))
+    expect(await fetchNicknames({ getAliasList })).toBeNull()
+    expect(getAliasList).toHaveBeenCalledTimes(2)
   })
 
   it.each([
@@ -137,7 +146,6 @@ describe('fetchNicknames', () => {
     ['the answer has no list', async () => ({})],
     ['the answer is empty', async () => null],
     ['a later page fails', async (_c?: number, page = 1) => { if (page > 1) throw new Error('x'); return { items: items(100) } }],
-    ['the page number is ignored', async () => ({ items: items(100) })],
   ])('returns null, not an empty or partial list, when %s', async (_label, getAliasList) => {
     expect(await fetchNicknames({ getAliasList })).toBeNull()
     expect(errors).toEqual(['[zalo] Could not read the nickname list; chats keep their current names.'])

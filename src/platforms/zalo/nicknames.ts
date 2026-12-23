@@ -11,8 +11,18 @@ export interface NicknameApi {
 }
 
 const PAGE_SIZE = 100
-/** Far above any real list; ends the loop if Zalo ignores the page number. */
-const MAX_PAGES = 50
+
+/** The entries of one page, or null when any of them is unreadable. */
+function readPage(answer: unknown): Array<[string, string]> | null {
+  const items = (answer as { items?: unknown } | null)?.items
+  if (!Array.isArray(items)) return null
+  const entries: Array<[string, string]> = []
+  for (const item of items as Array<{ userId?: unknown; alias?: unknown } | null>) {
+    if (typeof item?.userId !== 'string' || typeof item.alias !== 'string') return null
+    entries.push([item.userId, item.alias])
+  }
+  return entries
+}
 
 /**
  * Every nickname, or null when the list could not be read completely. Null is not
@@ -21,13 +31,14 @@ const MAX_PAGES = 50
 export async function fetchNicknames(api: NicknameApi): Promise<Nicknames | null> {
   const nicknames = new Map<string, string>()
   try {
-    for (let page = 1; page <= MAX_PAGES; page++) {
-      const items = ((await api.getAliasList(PAGE_SIZE, page)) as { items?: unknown } | null)?.items
-      if (!Array.isArray(items)) break
-      for (const item of items as Array<{ userId?: unknown; alias?: unknown } | null>) {
-        if (typeof item?.userId === 'string' && typeof item.alias === 'string') nicknames.set(item.userId, item.alias)
-      }
-      if (items.length < PAGE_SIZE) return nicknames
+    for (let page = 1; ; page++) {
+      const entries = readPage(await api.getAliasList(PAGE_SIZE, page))
+      if (entries === null) break
+      const known = nicknames.size
+      for (const [uid, nickname] of entries) nicknames.set(uid, nickname)
+      if (entries.length < PAGE_SIZE) return nicknames
+      // A full page with nothing new: Zalo ignores the page number, so the rest is unreachable.
+      if (nicknames.size === known) break
     }
   } catch {
     // Reported below, without the error text: it can hold contact ids.
