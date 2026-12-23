@@ -22,6 +22,7 @@ vi.mock('../src/platforms/zalo/session', () => ({
 import { createZaloClient, type ZaloClient } from '../src/platforms/zalo/client'
 import { createZaloAdapter, runBackfillImpl } from '../src/platforms/zalo/sync'
 import { getDb, initDb } from '../src/db'
+import { fixFor } from '../src/doctor/sync-log'
 
 const CLOSED_EARLY = 'WebSocket was closed before the connection was established'
 
@@ -135,5 +136,37 @@ describe('Zalo connection errors', () => {
     const adapter = createZaloAdapter('default', { name: 'default', fields: {} })
     await expect(adapter.syncIncremental!(getDb(), new Date(0))).rejects.toThrow(/Zalo connection/)
     await nextTurn()
+  })
+})
+
+describe('Zalo sign-in errors with a saved session', () => {
+  const signInError = async (err: unknown): Promise<string> => {
+    zca.login.mockRejectedValueOnce(err)
+    return createZaloClient().then(() => 'signed in', (e: Error) => e.message)
+  }
+  const fetchFailed = (code: string) =>
+    new TypeError('fetch failed', { cause: Object.assign(new Error(`connect ${code}`), { code }) })
+  const doctorFix = (message: string) => fixFor('zalo', message, { agentNodePath: '/node', uid: 501 })
+
+  it.each([
+    ['an unreachable host', fetchFailed('EHOSTUNREACH'), 'EHOSTUNREACH'],
+    ['a failed fetch with no cause', new TypeError('fetch failed'), 'fetch failed'],
+    ['a connection cut while reading', new TypeError('terminated'), 'terminated'],
+    ['a timeout', new DOMException('The operation timed out', 'TimeoutError'), 'The operation timed out'],
+  ])('keeps the session and gives no advice to remove it after %s', async (_label, err, reason) => {
+    const message = await signInError(err)
+    expect(message).toContain(`Could not reach Zalo to sign in (${reason})`)
+    expect(message).toContain('is kept')
+    expect(message).not.toMatch(/rejected|remove/i)
+    expect(doctorFix(message)).toBeNull()
+  })
+
+  it.each([
+    ['Zalo refuses the login', Object.assign(new Error('Login refused'), { name: 'ZcaApiError', code: null })],
+    ['the session file is unusable', new TypeError('cookieArr.forEach is not a function')],
+  ])('still says to remove the session when %s', async (_label, err) => {
+    const message = await signInError(err)
+    expect(message).toContain('was rejected')
+    expect(doctorFix(message)).toContain('remove /nonexistent/zalo-session.json')
   })
 })

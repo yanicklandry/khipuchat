@@ -206,6 +206,15 @@ async function loginWithQr(zalo: RawZalo, sessionPath: string): Promise<RawApi> 
   })
 }
 
+/** Why Zalo could not be reached, or null when the sign-in failed for any other reason. */
+function networkFailureReason(err: unknown): string | null {
+  if (!(err instanceof Error)) return null
+  const fetchFailure = err instanceof TypeError && (err.message === 'fetch failed' || err.message === 'terminated')
+  if (!fetchFailure && err.name !== 'TimeoutError' && err.name !== 'AbortError') return null
+  const code = (err.cause as { code?: unknown } | undefined)?.code
+  return typeof code === 'string' && code !== '' ? code : err.message
+}
+
 /** Logs in (saved session or QR) and resolves a connected client. */
 export async function createZaloClient(opts: CreateZaloClientOptions = {}): Promise<ZaloClient> {
   const { debug = false } = opts
@@ -221,6 +230,13 @@ export async function createZaloClient(opts: CreateZaloClientOptions = {}): Prom
     try {
       return wrapApi(await zalo.login(saved))
     } catch (err) {
+      const unreachable = networkFailureReason(err)
+      if (unreachable !== null) {
+        // `khipu doctor` advises removing the file when it reads "was rejected" (src/doctor/sync-log.ts).
+        throw new Error(
+          `Could not reach Zalo to sign in (${unreachable}). The saved session at ${sessionPath} is kept and the next sync tries again.`,
+        )
+      }
       const m = err instanceof Error ? err.message : String(err)
       throw new Error(
         `Saved Zalo session at ${sessionPath} was rejected (${m}). Remove that file and re-run to scan a new QR code. ` +
