@@ -400,3 +400,179 @@ describe('khipu import facebook-export CLI', () => {
     expect(summaryLines({ conversations: 1, messagesAdded: 1, messagesPresent: 0, photosStored: 0, photosMissing: 0, photosFailed: 0, skippedFiles: 0, ownerSource: 'none', ownerMessages: 0, alreadyLive: 0 }).join('\n')).toContain('--me')
   })
 })
+
+describe('facebook export import: encrypted chats as Facebook writes them', () => {
+  type Raw = Record<string, unknown>
+  const OWNER = 'Owner Example'
+  const msg = (n: number, senderName: string, text: string, over: Raw = {}): Raw => ({
+    isUnsent: false, media: [], reactions: [], senderName, text, timestamp: 1_700_000_000_000 + n * 1000, type: 'text', messageId: `70000000000000000${10 + n}`, ...over,
+  })
+  const failed = { uri: 'Failed to download media' }
+  /** `{ 'Friend Example_0': [...] }`: the file name, thread name and position go together. */
+  const write = (to: string, threads: Record<string, Raw[]>): void => {
+    fs.rmSync(to, { recursive: true, force: true })
+    writeFolder(to, {
+      'export_report.json': JSON.stringify({ attachments: { total: 0 }, messages: { written: 1 }, threads: { total: 1 } }),
+      ...Object.fromEntries(Object.entries(threads).map(([threadName, list]) => [
+        `${threadName}.json`, JSON.stringify({ participants: [threadName.replace(/_\d+$/, ''), OWNER], threadName, messages: list }),
+      ])),
+    })
+  }
+  const load = async (from = dir) => importExport(await openExport([from]), { account: 'default', me: null })
+  const chat = (external_id: string, name: string) => db.upsertChat({ external_id, account: 'default', name, type: 'private', username: null, platform: 'facebook' })
+  const rows = () => getDb().prepare('SELECT chat_id, external_id, text, type, is_sender FROM messages ORDER BY timestamp, id').all() as Raw[]
+  const other = { 'Other Example_1': [msg(50, 'Other Example', 'other')] }
+
+  it('names chats after the person, keeps links, and skips unsent messages and empty chats', async () => {
+    write(dir, {
+      'Zoë Example_0': [
+        msg(0, 'Zoë Example', 'Ã© stays as typed'),
+        msg(1, OWNER, '', { type: 'link' }),
+        msg(2, OWNER, 'https://example.com', { type: 'link', media: [{ uri: 'preview.jpg' }] }),
+        msg(3, 'Zoë Example', '', { type: 'media', media: [failed, failed] }),
+        msg(4, OWNER, 'User unsent a message', { type: 'placeholder', isUnsent: true }),
+      ],
+      ...other,
+      'Silent Example_2': [],
+    })
+    expect(await load()).toMatchObject({ conversations: 2, messagesAdded: 5, skippedFiles: 0, ownerSource: 'participants', ownerMessages: 2 })
+    expect((chats() as Raw[]).map((c) => c['name']).sort()).toEqual(['Other Example', 'Zoë Example'])
+    expect(rows().slice(0, 4).map((r) => [r['text'], r['type'], r['is_sender']])).toEqual([
+      ['Ã© stays as typed', 'text', 0], [null, 'other', 1], ['https://example.com', 'text', 1], [null, 'other', 0],
+    ])
+  })
+
+  it('finds its chats again in a later download with other positions, even after a rename', async () => {
+    write(dir, { 'Friend Example_0': [msg(0, 'Friend Example', 'one'), msg(1, OWNER, 'two')], ...other })
+    await load()
+    write(dir, { 'Renamed Example_7': [msg(1, OWNER, 'two'), msg(2, 'Renamed Example', 'three')], 'Other Example_0': other['Other Example_1'] })
+    expect(await load()).toMatchObject({ messagesAdded: 1, messagesPresent: 2 })
+    expect(chats()).toHaveLength(2)
+  })
+
+  it('adds the photos of a later download with media to the messages already stored', async () => {
+    write(dir, { 'Friend Example_0': [msg(0, 'Friend Example', '', { type: 'media', media: [failed, failed] })], ...other })
+    await load()
+    write(dir, { 'Friend Example_0': [msg(0, 'Friend Example', '', { type: 'media', media: [{ uri: './media/a.jpg' }, { uri: './media/b.jpg' }] })], ...other })
+    writeFolder(dir, { 'media/a.jpg': Buffer.from([0xff, 0xd8, 1]), 'media/b.jpg': Buffer.from([0xff, 0xd8, 2]) })
+    expect(await load()).toMatchObject({ messagesAdded: 0, photosStored: 2 })
+    expect(rows().filter((r) => r['type'] === 'image').map((r) => r['external_id'])).toEqual(['export:7000000000000000010', 'export:7000000000000000010:p2'])
+  })
+
+  it('continues the one chat with that person, under its own id', async () => {
+    const id = chat('1111111111', 'Friend Example')
+    write(dir, { 'Friend Example_0': [msg(0, 'Friend Example', 'encrypted')], ...other })
+    await load()
+    expect(rows()[0]).toMatchObject({ chat_id: id, text: 'encrypted' })
+    expect((chats() as Raw[]).filter((c) => c['name'] === 'Friend Example')).toMatchObject([{ external_id: '1111111111' }])
+  })
+
+  it('does not store again what live capture stored in that chat', async () => {
+    const id = chat('1111111111', 'Friend Example')
+    db.insertMessage({ external_id: 'mid.live', chat_id: id, sender_id: '1', sender_name: null, text: 'hi', type: 'text', timestamp: 1_700_000_000, is_sender: 0, reply_to_external_id: null, platform: 'facebook' })
+    write(dir, { 'Friend Example_0': [msg(0, 'Friend Example', 'hi')], ...other })
+    expect(await load()).toMatchObject({ messagesAdded: 1, alreadyLive: 1 })
+  })
+
+  it('keeps chats apart when a name could mean two people', async () => {
+    chat('1111111111', 'Friend Example'); chat('2222222222', 'Friend Example')
+    chat('3333333333', 'Twin Example'); chat('4444444444', 'Facebook user')
+    write(dir, {
+      'Friend Example_0': [msg(0, 'Friend Example', 'a')],
+      'Twin Example_1': [msg(1, 'Twin Example', 'b')],
+      'Twin Example_2': [msg(2, 'Twin Example', 'c')],
+      'Facebook user_3': [msg(3, 'Facebook user', 'd')],
+    })
+    expect(await load()).toMatchObject({ conversations: 4, messagesAdded: 4 })
+    const used = getDb().prepare('SELECT DISTINCT c.external_id FROM messages m JOIN chats c ON c.id = m.chat_id ORDER BY 1').pluck().all()
+    expect(used).toEqual([10, 11, 12, 13].map((n) => `export:e2ee/70000000000000000${n}`))
+  })
+
+  const liveRow = (chat_id: number, text: string | null, type: 'text' | 'image') =>
+    db.insertMessage({ external_id: 'mid.live', chat_id, sender_id: '1', sender_name: null, text, type, timestamp: 1_700_000_000, is_sender: 0, reply_to_external_id: null, platform: 'facebook' })
+  const jpg = Buffer.from([0xff, 0xd8, 1])
+
+  it('imports the main export first when both are given together', async () => {
+    writeFolder(path.join(dir, 'main'), exportFiles())
+    write(path.join(dir, 'e2ee'), { 'Frédé Example_0': [msg(900, 'Frédé Example', 'encrypted')], ...other })
+    await importExport(await openExport([path.join(dir, 'e2ee'), path.join(dir, 'main')]), { account: 'default', me: null })
+    expect((chats() as Raw[]).filter((c) => c['name'] === 'Frédé Example')).toMatchObject([{ external_id: '1111111111' }])
+  })
+
+  it('reads two downloads given together, whatever the file names and positions', async () => {
+    const id = chat('1111111111', 'Friend Example')
+    const [a, b] = [path.join(dir, 'a'), path.join(dir, 'b')]
+    const one = msg(0, 'Friend Example', 'one')
+    for (const name of ['Friend Example_0', 'Friend Example_3']) {
+      getDb().prepare('DELETE FROM messages').run()
+      write(a, { 'Friend Example_0': [one], ...other })
+      write(b, { [name]: [one, msg(1, 'Friend Example', 'two')], ...other })
+      const s = await importExport(await openExport([a, b]), { account: 'default', me: null })
+      expect(s).toMatchObject({ messagesAdded: 3, skippedFiles: 0 })
+      expect(rows().filter((r) => r['chat_id'] === id).map((r) => r['text'])).toEqual(['one', 'two'])
+    }
+  })
+
+  it('finds a chat whose messages live capture had stored, even after a rename', async () => {
+    const id = chat('1111111111', 'Friend Example')
+    liveRow(id, 'hi', 'text')
+    write(dir, { 'Friend Example_0': [msg(0, 'Friend Example', 'hi')], ...other })
+    await load()
+    write(dir, { 'Renamed Example_0': [msg(0, 'Renamed Example', 'hi'), msg(1, 'Renamed Example', 'new')], ...other })
+    expect(await load()).toMatchObject({ messagesAdded: 1, alreadyLive: 1 })
+    expect(rows().filter((r) => r['chat_id'] === id).map((r) => r['text'])).toEqual(['hi', 'new'])
+    expect(chats()).toHaveLength(2)
+  })
+
+  it('gives a live message without its picture the one from the download', async () => {
+    const id = chat('1111111111', 'Friend Example')
+    liveRow(id, null, 'image')
+    write(dir, { 'Friend Example_0': [msg(0, 'Friend Example', '', { type: 'media', media: [{ uri: 'media/a.jpg' }] })], ...other })
+    writeFolder(dir, { 'media/a.jpg': jpg })
+    expect(await load()).toMatchObject({ alreadyLive: 1, photosStored: 1 })
+    expect(await load()).toMatchObject({ alreadyLive: 1, photosStored: 0 })
+    expect(getDb().prepare('SELECT count(*) FROM messages WHERE chat_id = ? AND media_file_path IS NOT NULL').pluck().get(id)).toBe(1)
+  })
+
+  it('keeps the further photos of a message live capture stored', async () => {
+    const id = chat('1111111111', 'Friend Example')
+    liveRow(id, null, 'image')
+    write(dir, { 'Friend Example_0': [msg(0, 'Friend Example', '', { type: 'media', media: [{ uri: 'media/a.jpg' }, { uri: 'media/b.jpg' }] })], ...other })
+    writeFolder(dir, { 'media/a.jpg': jpg, 'media/b.jpg': jpg })
+    expect(await load()).toMatchObject({ alreadyLive: 1, photosStored: 2 })
+    expect(await load()).toMatchObject({ alreadyLive: 1, photosStored: 0 })
+    expect(rows().filter((r) => r['chat_id'] === id).map((r) => r['external_id'])).toEqual(['mid.live', 'export:7000000000000000010:p2'])
+  })
+
+  it('takes a photo from the download its message is in', async () => {
+    const [a, b] = [path.join(dir, 'a'), path.join(dir, 'b')]
+    const photo = (n: number, who: string) => [msg(n, who, '', { type: 'media', media: [{ uri: './media/1.jpg' }] })]
+    write(a, { 'Aa Example_0': photo(0, 'Aa Example') })
+    write(b, { 'Bb Example_0': photo(1, 'Bb Example') })
+    writeFolder(a, { 'media/1.jpg': 'picture a' }); writeFolder(b, { 'media/1.jpg': 'picture b' })
+    await importExport(await openExport([a, b]), { account: 'default', me: null })
+    const files = getDb().prepare('SELECT media_file_path FROM messages ORDER BY timestamp').pluck().all() as string[]
+    expect(files.map((f) => fs.readFileSync(f, 'utf8'))).toEqual(['picture a', 'picture b'])
+  })
+
+  it('keeps equal file names without message ids in separate chats', async () => {
+    const [a, b] = [path.join(dir, 'a'), path.join(dir, 'b')]
+    const bare = (n: number, who: string) => [{ senderName: who, timestamp: 1_700_000_000_000 + n, text: `from ${who}` }]
+    for (const to of [a, b]) write(to, { 'Aa Example_0': bare(to === a ? 1 : 2, 'Aa Example'), 'Bb Example_1': bare(3, 'Bb Example') })
+    await importExport(await openExport([a, b]), { account: 'default', me: null })
+    const mixed = getDb().prepare("SELECT count(*) FROM messages m JOIN chats c ON c.id = m.chat_id WHERE m.text <> 'from ' || c.name").pluck().get()
+    expect(mixed).toBe(0)
+  })
+
+  it('keeps media entries that name no file', async () => {
+    write(dir, { 'Friend Example_0': [msg(0, 'Friend Example', '', { type: 'media' })], ...other })
+    expect(await load()).toMatchObject({ messagesAdded: 2 })
+  })
+
+  it('does not trust a name two Messenger contacts share', async () => {
+    chat('1111111111', 'Friend Example')
+    write(dir, { 'Friend Example_0': [msg(0, 'Friend Example', 'a')], ...other })
+    await importExport(await openExport([dir]), { account: 'default', me: null, contactNames: ['Friend Example', 'Friend Example '] })
+    expect((chats() as Raw[]).filter((c) => c['name'] === 'Friend Example')).toHaveLength(2)
+  })
+})

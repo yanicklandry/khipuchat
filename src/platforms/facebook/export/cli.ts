@@ -7,6 +7,8 @@ import fs from 'fs'
 import { initDb } from '../../../db'
 import { importExport, type ImportOptions, type ImportSummary } from './importer'
 import { openExport, type ExportSource } from './source'
+import { readContacts, stateDirFor } from '../direct/paths'
+import { loadRegistry } from '../../../account-registry'
 
 export const USAGE = `Usage: khipu import facebook-export <folder-or-zip> [<more zips>...] [--account <name>] [--me "<your name>"]
 
@@ -103,6 +105,18 @@ export async function run(argv: readonly string[], io: ExportCliIo): Promise<num
   }
 }
 
+/** Contact names live capture knows for the account; none when it never ran. */
+function contactNames(account: string): string[] {
+  let fields: Readonly<Record<string, string>> = {}
+  try {
+    const registry = loadRegistry()
+    if (registry.listAccounts('facebook').includes(account)) fields = registry.credentialsFor('facebook', account).fields
+  } catch {
+    // An import needs no account set up: use the default folder.
+  }
+  return [...readContacts(stateDirFor(account, fields)).values()]
+}
+
 export async function main(argv: readonly string[]): Promise<number> {
   return run(argv, {
     out: (l) => console.log(l),
@@ -110,7 +124,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     exists: (p) => fs.existsSync(p),
     openArchive: () => { initDb(resolveDbPathOrExit({ env: LAUNCH_ENV })) },
     open: openExport,
-    importExport,
+    importExport: (source, opts) => importExport(source, { ...opts, contactNames: contactNames(opts.account) }),
   })
 }
 

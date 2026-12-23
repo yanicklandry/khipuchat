@@ -339,6 +339,27 @@ describe('live capture after an export import', () => {
     expect(count(chat)).toBe(2)
   })
 
+  it('puts a live picture on the entry an encrypted chats download without media left', async () => {
+    const chat = exported('900', 'Example Group', [[null, T, 0]], 'group')
+    getDb().prepare("UPDATE messages SET type = 'other', external_id = 'export:7000000000000000010' WHERE chat_id = ?").run(chat)
+    fs.writeFileSync(spool, line({ kind: 'thread', thread_id: '900', thread_type: 'group', name: 'Example Group' }) + msg('900', 'a', null, T, { images_pending: 1 }))
+    await ingestSpool('default', dir, false)
+    await ingestSpool('default', dir, true)
+    expect(getDb().prepare('SELECT external_id, type FROM messages WHERE chat_id = ?').all(chat)).toEqual([{ external_id: 'a', type: 'image' }])
+    expect(getDb().prepare("SELECT export_id FROM facebook_live_links WHERE live_id = '900/a'").pluck().get()).toBe('export:7000000000000000010')
+  })
+
+  it('takes over one entry per picture: a video and a photo of the same second do not stop the sync', async () => {
+    const chat = exported('900', 'Example Group', [[null, T, 0], [null, T, 0]], 'group')
+    getDb().prepare("UPDATE messages SET type = 'other', external_id = 'export:700000000000000001' || id WHERE chat_id = ?").run(chat)
+    fs.writeFileSync(spool, line({ kind: 'thread', thread_id: '900', thread_type: 'group', name: 'Example Group' }) +
+      msg('900', 'video', null, T) + msg('900', 'photo', null, T, { images_pending: 1 }) + msg('900', 'photo2', null, T, { images_pending: 1 }) + msg('900', 'later', 'x', T + 1))
+    expect(await ingestSpool('default', dir, false)).toMatchObject({ alreadyImported: 1 })
+    expect(count(chat)).toBe(4)
+    await ingestSpool('default', dir, true)
+    expect(count(chat)).toBe(4)
+  })
+
   it('keeps a live voice message sent in the same second as an exported photo', async () => {
     const chat = exported('900', 'Example Group', [[null, T, 0]], 'group')
     fs.writeFileSync(spool, line({ kind: 'thread', thread_id: '900', thread_type: 'group', name: 'Example Group' }) + msg('900', 'a', null, T))
