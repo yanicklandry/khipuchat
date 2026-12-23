@@ -386,7 +386,7 @@ By default Facebook Messenger syncs through Beeper Desktop. With `FACEBOOK_BACKE
    - **Media quality**: **Higher quality**, so photos are full size (lower quality also imports, with smaller photos)
 
    Then **Start export**. Facebook emails you when the files are ready; download every part.
-2. For end-to-end encrypted chats, which the export above does not include, download the chat backup. This works only on a computer, not in the phone apps: open [facebook.com](https://www.facebook.com), click **Messenger** in the top right, click **Options** next to **Chats**, open the **Message storage** window, then click **Download message storage data** (Facebook changes these names; its help page calls it **Download chat backup**, see [Facebook's instructions](https://www.facebook.com/help/messenger-app/677912386869109)).
+2. For end-to-end encrypted chats, which the export above does not include, open https://www.facebook.com/secure_storage/dyi in a browser on a computer (the phone apps do not offer it). Choose **All time**, tick **Media** if you also want the photos, request the file, and keep the tab open until Facebook has found all your chats and the download is done.
 3. Import (pass every zip part, or the unzipped folder):
 
 ```bash
