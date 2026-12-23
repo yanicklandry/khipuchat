@@ -14,6 +14,7 @@
 
 import fs from 'fs'
 import path from 'path'
+import { beginExportImport, isLiveMessage, type ExportImportRun } from '../live-links'
 import { getChatName, getDb, insertMessage, updateMessageMedia, upsertChat } from '../../../db'
 import type { Message, MessageType, Platform } from '../../../db'
 import { storeMedia } from '../../../media-storage'
@@ -132,6 +133,16 @@ function fileIsThere(file: string): boolean {
 }
 
 export async function importExport(source: ExportSource, opts: ImportOptions): Promise<ImportSummary> {
+  // Live capture waits meanwhile: names are only certain once every chat is in.
+  const run = beginExportImport(opts.account)
+  try {
+    return await importAll(source, opts, run)
+  } finally {
+    run.stop()
+  }
+}
+
+async function importAll(source: ExportSource, opts: ImportOptions, run: ExportImportRun): Promise<ImportSummary> {
   const log = opts.log ?? (() => {})
   // Per input: a secure-storage export passed next to DYI zips keeps all its JSON files.
   const files = [...new Set(source.groups().flatMap(conversationFiles))].sort()
@@ -141,11 +152,6 @@ export async function importExport(source: ExportSource, opts: ImportOptions): P
     photosStored: 0, photosMissing: 0, photosFailed: 0, skippedFiles: 0, ownerSource: from,
     ownerMessages: 0, alreadyLive: 0,
   }
-  // A message live capture (fbbridge) already stored in this chat: same second, same text.
-  const liveCopy = getDb().prepare(
-    "SELECT 1 FROM messages WHERE chat_id = ? AND timestamp = ? AND external_id NOT LIKE 'export:%' AND IFNULL(text, '') = IFNULL(?, '') LIMIT 1",
-  )
-  const alreadyImported = getDb().prepare('SELECT 1 FROM messages WHERE chat_id = ? AND external_id = ?')
   const seenThreads = new Set<string>()
   const touched = new Set<number>()
   // Repeat counters live per folder: all chunks of one DYI thread share a folder.
@@ -181,11 +187,8 @@ export async function importExport(source: ExportSource, opts: ImportOptions): P
     for (const m of conv.messages) {
       const id = messageIdFor(conv.threadKey, m, occurrences)
       const timestamp = Math.floor(m.timestampMs / 1000)
-      if (alreadyImported.get(chatId, id) === undefined && liveCopy.get(chatId, timestamp, m.text) !== undefined) { summary.alreadyLive++; continue }
       const mine = owner !== null && m.senderName !== null && sameName(m.senderName, owner)
-      if (mine) summary.ownerMessages++
       const found = m.photos.map((p) => source.resolve(p))
-      summary.photosMissing += found.filter((p) => p === null).length
       const first = found.findIndex((p) => p !== null)
       const type: MessageType = first >= 0 ? 'image' : m.text !== null ? 'text' : 'other'
       const row: Message = {
@@ -200,6 +203,9 @@ export async function importExport(source: ExportSource, opts: ImportOptions): P
         reply_to_external_id: null,
         platform: FACEBOOK,
       }
+      if (isLiveMessage(opts.account, conv.threadKey, row, owner !== null)) { summary.alreadyLive++; continue }
+      if (mine) summary.ownerMessages++
+      summary.photosMissing += found.filter((p) => p === null).length
       rows.push(row)
       for (const [n, photo] of found.entries()) {
         if (photo === null) continue
@@ -218,6 +224,8 @@ export async function importExport(source: ExportSource, opts: ImportOptions): P
     for (const p of photos) await storePhoto(source, chatId, p, summary)
     if ((i + 1) % 50 === 0) log(`  ${i + 1}/${files.length} files read`)
   }
+
+  run.finish()
 
   const ids = [...touched]
   if (ids.length > 0) {

@@ -13,6 +13,7 @@ import { createFacebookDirectAdapter, ingestSpool } from '../src/platforms/faceb
 import * as spoolMod from '../src/platforms/facebook/direct/spool'
 import { listSegments, loadPosition, segmentPath } from '../src/platforms/facebook/direct/spool'
 import { runIngest } from '../src/ingest-context'
+import { beginExportImport, exportImportState } from '../src/platforms/facebook/live-links'
 
 // Synthetic ids, names and texts only.
 const line = (o: Record<string, unknown>): string => JSON.stringify({ v: 1, ...o }) + '\n'
@@ -281,3 +282,150 @@ function insertSeen(id: string): void {
   })
 }
 
+
+describe('live capture after an export import', () => {
+  const T = 1_700_000_000
+  const person = (id: string, name: string) =>
+    line({ kind: 'contact', contact_id: id, name }) + line({ kind: 'thread', thread_id: id, thread_type: 'private', name })
+  const msg = (thread: string, id: string, text: string | null, at: number, more: Record<string, unknown> = {}) =>
+    line({ kind: 'message', thread_id: thread, message_id: id, text, timestamp_ms: at * 1000 + 250, ...more })
+  const exported = (externalId: string, name: string, rows: Array<[string | null, number, 0 | 1]>, type: 'private' | 'group' = 'private') => {
+    const chat_id = db.upsertChat({ external_id: externalId, account: 'default', name, type, username: null, platform: 'facebook' })
+    for (const [i, [text, timestamp, is_sender]] of rows.entries()) {
+      db.insertMessage({ external_id: `export:${externalId}-${i}`, chat_id, sender_id: null, sender_name: name, text, type: text === null ? 'image' : 'text', timestamp, is_sender, reply_to_external_id: null, platform: 'facebook' })
+    }
+    return chat_id
+  }
+  const count = (chatId: number) => (getDb().prepare('SELECT count(*) n FROM messages WHERE chat_id = ?').get(chatId) as { n: number }).n
+
+  it('continues the exported chat of the same person and stores nothing twice', async () => {
+    const chat = exported('555', 'Example Friend', [['hello', T, 0], [null, T + 1, 1]])
+    fs.writeFileSync(spool,
+      person('200', 'Example Friend') +
+        msg('200', 'mid.1', 'hello', T) +
+        msg('200', 'mid.2', null, T + 1, { is_from_me: true, images_pending: 1 }) +
+        msg('200', 'mid.3', 'new one', T + 60) +
+        line({ kind: 'media', thread_id: '200', message_id: 'mid.2', images: [{ path: path.join(dir, 'media', 'x.jpg') }] }))
+    expect(await ingestSpool('default', dir, false)).toMatchObject({ messages: 1, alreadyImported: 2, imagesMissing: 0 })
+    expect(chats()).toEqual([{ external_id: '555', name: 'Example Friend', type: 'private', account: 'default' }])
+    expect(count(chat)).toBe(3)
+
+    // The link survives a rename and a lost state folder, and a full re-read adds nothing.
+    fs.appendFileSync(spool, person('200', 'Renamed Friend') + msg('200', 'mid.4', 'later', T + 120))
+    await ingestSpool('default', dir, false)
+    fs.rmSync(path.join(dir, 'khipu-offset.json'))
+    await ingestSpool('default', dir, true)
+    expect(chats()).toEqual([{ external_id: '555', name: 'Renamed Friend', type: 'private', account: 'default' }])
+    expect(count(chat)).toBe(4)
+  })
+
+  it('keeps a message that differs from the export in text, side or second', async () => {
+    const chat = exported('900', 'Example Group', [['ok', T, 0]], 'group')
+    fs.writeFileSync(spool,
+      line({ kind: 'thread', thread_id: '900', thread_type: 'group', name: 'Example Group' }) +
+        msg('900', 'a', 'ok!', T) + msg('900', 'b', 'ok', T, { is_from_me: true }) + msg('900', 'c', 'ok', T + 1) + msg('900', 'd', 'ok', T) + msg('900', 'e', 'ok', T))
+    // 'd' is the exported message; 'e' is a second one the export does not have.
+    expect(await ingestSpool('default', dir, false)).toMatchObject({ messages: 4, alreadyImported: 1 })
+    expect(count(chat)).toBe(5)
+    await ingestSpool('default', dir, true)
+    expect(count(chat)).toBe(5)
+  })
+
+  it('keeps a live picture the export only mentions, such as a sticker', async () => {
+    const chat = exported('900', 'Example Group', [[null, T, 0]], 'group')
+    getDb().prepare("UPDATE messages SET type = 'other' WHERE chat_id = ?").run(chat)
+    fs.writeFileSync(spool, line({ kind: 'thread', thread_id: '900', thread_type: 'group', name: 'Example Group' }) + msg('900', 'a', null, T, { images_pending: 1 }))
+    expect(await ingestSpool('default', dir, false)).toMatchObject({ messages: 1, alreadyImported: 0 })
+    expect(count(chat)).toBe(2)
+  })
+
+  it('keeps a live voice message sent in the same second as an exported photo', async () => {
+    const chat = exported('900', 'Example Group', [[null, T, 0]], 'group')
+    fs.writeFileSync(spool, line({ kind: 'thread', thread_id: '900', thread_type: 'group', name: 'Example Group' }) + msg('900', 'a', null, T))
+    expect(await ingestSpool('default', dir, false)).toMatchObject({ messages: 1, alreadyImported: 0 })
+    expect(count(chat)).toBe(2)
+  })
+
+  it('knows a skipped message in later syncs: its picture is not missing, a reply points to the imported one', async () => {
+    const chat = exported('900', 'Example Group', [[null, T, 0]], 'group')
+    fs.writeFileSync(spool, line({ kind: 'thread', thread_id: '900', thread_type: 'group', name: 'Example Group' }) + msg('900', 'pic', null, T, { images_pending: 1 }))
+    await ingestSpool('default', dir, false)
+    fs.appendFileSync(spool,
+      line({ kind: 'media', thread_id: '900', message_id: 'pic', images: [{ path: path.join(dir, 'media', 'x.jpg') }] }) +
+        msg('900', 'answer', 'nice', T + 5, { reply_to: 'pic' }))
+    expect(await ingestSpool('default', dir, false)).toMatchObject({ messages: 1, imagesMissing: 0 })
+    expect(getDb().prepare("SELECT reply_to_external_id FROM messages WHERE external_id = 'answer'").pluck().get()).toBe('export:900-0')
+    expect(count(chat)).toBe(2)
+  })
+
+  it('waits while an export import runs, and links nobody after an interrupted one', async () => {
+    exported('501', 'Twin Name', [['a', T, 0]]) // the second person of that name is not imported yet
+    fs.writeFileSync(spool, person('202', 'Twin Name') + msg('202', 'm1', 'x', T + 9))
+    const run = beginExportImport('default')
+    beginExportImport('default').stop() // a second import took over: the first must not clear its marker
+    run.finish()
+    run.stop()
+    expect(await ingestSpool('default', dir, false)).toMatchObject({ messages: 0 })
+    expect(loadPosition(dir)).toEqual({ segment: 0, offset: 0 })
+
+    getDb().prepare('UPDATE facebook_imports SET beat_at = beat_at - 600').run()
+    expect(exportImportState('default')).toBe('interrupted')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(await ingestSpool('default', dir, false)).toMatchObject({ messages: 1 })
+    expect(warn.mock.calls.join(' ')).toContain('did not finish')
+    expect(chats().map((c) => (c as { external_id: string }).external_id)).toEqual(['202', '501'])
+  })
+
+  it('stops before a batch when an import starts during the sync, and reads it again later', async () => {
+    fs.writeFileSync(spool, person('200', 'Example Friend') + msg('200', 'm1', 'x', T + 9))
+    const read = spoolMod.readSegments
+    const spy = vi.spyOn(spoolMod, 'readSegments').mockImplementation((...a) => { const r = read(...a); beginExportImport('default').stop(); return r })
+    expect(await ingestSpool('default', dir, false)).toMatchObject({ messages: 0, chats: 0 })
+    expect(loadPosition(dir)).toEqual({ segment: 0, offset: 0 })
+    spy.mockRestore()
+    getDb().prepare('DELETE FROM facebook_imports').run()
+    expect(await ingestSpool('default', dir, false)).toMatchObject({ messages: 1 })
+  })
+
+  it('stays fast when it replays a long history', async () => {
+    const n = 4000
+    const chat = exported('900', 'Example Group', Array.from({ length: n }, (_, i): [string, number, 0 | 1] => [`t${i}`, T + i, 0]), 'group')
+    fs.writeFileSync(spool, line({ kind: 'thread', thread_id: '900', thread_type: 'group', name: 'Example Group' }) + Array.from({ length: n }, (_, i) => msg('900', `m${i}`, `t${i}`, T + i)).join(''))
+    const plan = getDb().prepare("EXPLAIN QUERY PLAN SELECT 1 FROM facebook_live_links WHERE account = ? AND kind = 'message' AND export_id = ?").all('a', 'b') as Array<{ detail: string }>
+    expect(plan[0]!.detail).toContain('export_id=?')
+    expect(await ingestSpool('default', dir, false)).toMatchObject({ messages: 0, alreadyImported: n })
+    expect(count(chat)).toBe(n)
+  })
+
+  it('stays separate whenever the person is not certain', async () => {
+    exported('501', 'Twin Name', [['a', T, 0]])
+    exported('502', 'Twin Name', [['b', T, 0]])
+    exported('503', 'Facebook user', [['c', T, 0]])
+    exported('504', 'Shared Contact', [['d', T, 0]])
+    exported('505', 'Group Title', [['e', T, 0]], 'group')
+    exported('506', 'Not A Contact', [['f', T, 0]])
+    exported('209', 'Has Own Contact', [['g', T, 0]]) // its id is another contact's
+    db.upsertChat({ external_id: '507', account: 'default', name: 'Never Imported', type: 'private', username: null, platform: 'facebook' })
+    fs.writeFileSync(spool,
+      person('201', 'Twin Name') + msg('201', 'm1', 'x', T + 9) +
+        person('203', 'Facebook user') + msg('203', 'm3', 'x', T + 9) +
+        line({ kind: 'contact', contact_id: '299', name: 'Shared Contact' }) + person('204', 'Shared Contact') + msg('204', 'm4', 'x', T + 9) +
+        person('205', 'Group Title') + msg('205', 'm5', 'x', T + 9) +
+        line({ kind: 'thread', thread_id: '206', name: 'Not A Contact' }) + msg('206', 'm6', 'x', T + 9) +
+        person('207', 'Never Imported') + msg('207', 'm7', 'x', T + 9) +
+        line({ kind: 'contact', contact_id: '209', name: 'Somebody Else' }) + person('208', 'Has Own Contact') + msg('208', 'm8', 'x', T + 9))
+    await ingestSpool('default', dir, false)
+    const live = getDb().prepare("SELECT c.external_id FROM messages m JOIN chats c ON c.id = m.chat_id WHERE m.external_id NOT LIKE 'export:%' ORDER BY 1").pluck().all()
+    expect(live).toEqual(['201', '203', '204', '205', '206', '207', '208'])
+  })
+
+  it('links one exported chat to one person only, and leaves an existing live chat alone', async () => {
+    exported('555', 'Example Friend', [['hello', T, 0]])
+    fs.writeFileSync(spool, person('200', 'Example Friend') + msg('200', 'm1', 'x', T + 9))
+    await ingestSpool('default', dir, false)
+    // The first person changes name; someone else now has the old one.
+    fs.appendFileSync(spool, line({ kind: 'contact', contact_id: '200', name: 'Other Name' }) + person('300', 'Example Friend') + msg('300', 'm2', 'y', T + 10))
+    await ingestSpool('default', dir, false)
+    expect(getDb().prepare("SELECT c.external_id FROM messages m JOIN chats c ON c.id = m.chat_id WHERE m.external_id = 'm2'").pluck().get()).toBe('300')
+  })
+})
