@@ -88,7 +88,7 @@ describe('owner detection and ids', () => {
   it('builds stable thread keys and message ids', () => {
     expect(threadKeyFrom('inbox/someone_9876543210', 'x')).toBe('9876543210')
     expect(threadKeyFrom(null, 'secure/x')).toBe('export:secure/x')
-    const m = { senderName: 'A', timestampMs: 1, text: 'hi', photos: [], other: false }
+    const m = { id: null, senderName: 'A', timestampMs: 1, text: 'hi', photos: [], other: false }
     expect(exportMessageId('t', m, 0)).toBe(exportMessageId('t', { ...m }, 0))
     expect(exportMessageId('t', m, 0)).not.toBe(exportMessageId('t', m, 1))
     expect(exportMessageId('t', m, 0)).toMatch(/^export:[0-9a-f]{32}$/)

@@ -3,7 +3,9 @@
  * Zip entries are read in place (never extracted), so there is no zip-slip
  * surface; folder reads never follow symlinks or leave the folder.
  * Facebook splits large exports into several zips: pass them all and they
- * are read as one export (the first source that has a path wins).
+ * are read as one export (the first source that has a path wins). The one
+ * exception is a JSON file at the top: encrypted chats exports name every chat
+ * `<name>_<n>.json`, so the same name in two downloads is not the same file.
  */
 
 import fs from 'fs'
@@ -74,13 +76,18 @@ async function zipBackend(file: string): Promise<Backend> {
 }
 
 export async function openExport(inputs: readonly string[]): Promise<ExportSource> {
-  const owner = new Map<string, Backend>()
+  const owner = new Map<string, { backend: Backend; rel: string }>()
   const groups: string[][] = []
-  for (const input of inputs) {
+  for (const [i, input] of inputs.entries()) {
     const st = fs.statSync(input)
     const backend = st.isDirectory() ? folderBackend(input) : await zipBackend(input)
     const mine: string[] = []
-    for (const f of backend.files) if (!owner.has(f)) { owner.set(f, backend); mine.push(f) }
+    for (const f of backend.files) {
+      const name = owner.has(f) && /^[^/]+\.json$/i.test(f) ? `input-${i + 1}/${f}` : f
+      if (owner.has(name)) continue
+      owner.set(name, { backend, rel: f })
+      mine.push(name)
+    }
     groups.push(mine.sort())
   }
   const files = [...owner.keys()].sort()
@@ -98,8 +105,8 @@ export async function openExport(inputs: readonly string[]): Promise<ExportSourc
     files: () => files,
     groups: () => groups,
     read: (rel) => {
-      const b = owner.get(rel)
-      return b ? b.read(rel) : Promise.reject(new Error('not in export'))
+      const f = owner.get(rel)
+      return f ? f.backend.read(f.rel) : Promise.reject(new Error('not in export'))
     },
     resolve: (ref) => {
       const clean = ref.replace(/\\/g, '/').replace(/^\.?\/+/, '')

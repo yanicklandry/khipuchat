@@ -6,16 +6,21 @@
  *   per chunk of a thread: participants[].name, messages[].sender_name,
  *   timestamp_ms, content, photos[].uri, is_unsent, title, thread_path,
  *   thread_type. Text is double-encoded (UTF-8 bytes as \u00XX), see fixMojibake.
- * - Messenger "secure storage" (end-to-end encrypted chats) JSON. Its field
- *   names are not publicly documented, so parsing is tolerant: camelCase
- *   (threadName, senderName, text, timestamp, media[].uri, isUnsent) or the
- *   snake_case names above, and participants as strings or objects.
+ * - Messenger "secure storage" (end-to-end encrypted chats) JSON, not publicly
+ *   documented. A real one (December 2026) holds one `<name>_<n>.json` per chat:
+ *   participants (strings), threadName (the file's name), messages[] with
+ *   messageId, senderName, timestamp, text, type (text, link, media,
+ *   placeholder), media[].uri and isUnsent. Text is plain UTF-8, there is no
+ *   thread id, and <n> is only a position in that download. Parsing stays
+ *   tolerant: snake_case names and participants as objects also work.
  * Anything else returns null and is counted as skipped by the importer.
  */
 
 import { createHash } from 'crypto'
 
 export interface ParsedMessage {
+  /** The export's own message id (secure storage only). */
+  id: string | null
   senderName: string | null
   timestampMs: number
   text: string | null
@@ -26,8 +31,10 @@ export interface ParsedMessage {
 }
 
 export interface ParsedConversation {
-  /** Stable chat external id. */
+  /** Chat external id. Stable across exports only when `threadKnown`. */
   threadKey: string
+  /** False when the export names no thread: the importer then looks for the chat by its messages and person. */
+  threadKnown: boolean
   title: string | null
   type: 'private' | 'group'
   participants: string[]
@@ -47,17 +54,19 @@ export function fixMojibake(s: string): string {
 }
 
 const obj = (v: unknown): Record<string, unknown> | null => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null)
-const text = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 ? fixMojibake(v) : null)
+type ReadText = (v: unknown) => string | null
+const plainText: ReadText = (v) => (typeof v === 'string' && v.length > 0 ? v : null)
+const text: ReadText = (v) => { const s = plainText(v); return s === null ? null : fixMojibake(s) }
 const pick = (o: Record<string, unknown>, ...keys: string[]): unknown => {
   for (const k of keys) if (o[k] !== undefined) return o[k]
   return undefined
 }
 
-function participantNames(raw: unknown): string[] {
+function participantNames(raw: unknown, read: ReadText): string[] {
   if (!Array.isArray(raw)) return []
   const names: string[] = []
   for (const p of raw) {
-    const name = typeof p === 'string' ? text(p) : text(obj(p)?.['name'])
+    const name = read(typeof p === 'string' ? p : obj(p)?.['name'])
     if (name) names.push(name)
   }
   return names
@@ -78,8 +87,9 @@ function mediaUris(m: Record<string, unknown>, ...keys: string[]): string[] {
 
 const IMAGE_EXT = /\.(jpe?g|png|gif|webp)$/i
 const OTHER_KEYS = ['videos', 'audio_files', 'files', 'gifs', 'sticker', 'share', 'audioFiles']
+const MESSAGE_ID = /^[\w.$-]{1,128}$/
 
-function parseMessage(raw: unknown): ParsedMessage | null {
+function parseMessage(raw: unknown, read: ReadText, secure: boolean): ParsedMessage | null {
   const m = obj(raw)
   if (!m) return null
   if (pick(m, 'is_unsent', 'isUnsent') === true) return null
@@ -88,12 +98,16 @@ function parseMessage(raw: unknown): ParsedMessage | null {
   if (typeof ts !== 'number' || !Number.isFinite(ts) || ts <= 0) return null
   // Seconds (secure storage may use them) => milliseconds.
   const timestampMs = ts < 1e11 ? ts * 1000 : ts
-  const body = text(pick(m, 'content', 'text', 'body'))
-  const media = mediaUris(m, 'photos', 'media', 'images')
+  const body = read(pick(m, 'content', 'text', 'body'))
+  // The pictures of a link are its preview, not photos somebody sent.
+  const kind = secure && typeof m['type'] === 'string' ? m['type'] : 'text'
+  const link = kind === 'link'
+  const media = link ? [] : mediaUris(m, 'photos', 'media', 'images')
   const photos = media.filter((u) => IMAGE_EXT.test(u))
-  const other = media.length > photos.length || OTHER_KEYS.some((k) => m[k] !== undefined && m[k] !== null)
+  const other = kind !== 'text' || media.length > photos.length || OTHER_KEYS.some((k) => m[k] !== undefined && m[k] !== null)
   if (body === null && photos.length === 0 && !other) return null
-  return { senderName: text(pick(m, 'sender_name', 'senderName', 'sender')), timestampMs, text: body, photos, other }
+  const id = secure ? pick(m, 'messageId', 'message_id') : null
+  return { id: typeof id === 'string' && MESSAGE_ID.test(id) ? id : null, senderName: read(pick(m, 'sender_name', 'senderName', 'sender')), timestampMs, text: body, photos, other }
 }
 
 /** `inbox/examplefriend_1234567890` => `1234567890`; otherwise `export:<path>`. */
@@ -107,25 +121,32 @@ export function threadKeyFrom(threadPath: string | null, fallback: string): stri
 export function parseConversation(json: unknown, relPath: string): ParsedConversation | null {
   const o = obj(json)
   if (!o || !Array.isArray(o['messages'])) return null
-  const participants = participantNames(o['participants'])
+  // Only secure storage has threadName, and it is not double-encoded.
+  const read = typeof o['threadName'] === 'string' ? plainText : text
+  const participants = participantNames(o['participants'], read)
   const isDyi = typeof o['thread_path'] === 'string' || typeof o['is_still_participant'] === 'boolean'
-  const messages = (o['messages'] as unknown[]).map(parseMessage).filter((m): m is ParsedMessage => m !== null)
+  const messages = (o['messages'] as unknown[]).map((m) => parseMessage(m, read, !isDyi)).filter((m): m is ParsedMessage => m !== null)
   if (participants.length === 0 && messages.length === 0) return null
 
   const folder = relPath.split('/').slice(0, -1).join('/')
   const threadPath = typeof o['thread_path'] === 'string' ? o['thread_path'] : null
   const explicitId = pick(o, 'threadId', 'thread_id')
-  const threadKey =
-    typeof explicitId === 'string' && explicitId.length > 0
-      ? explicitId
-      : typeof explicitId === 'number'
-        ? String(explicitId)
-        : threadKeyFrom(threadPath, folder || relPath)
+  const first = messages.reduce<ParsedMessage | null>((a, m) => (m.id !== null && (a === null || m.timestampMs < a.timestampMs) ? m : a), null)
+  let threadKnown = true
+  let threadKey: string
+  if (typeof explicitId === 'string' && explicitId.length > 0) threadKey = explicitId
+  else if (typeof explicitId === 'number') threadKey = String(explicitId)
+  else if (!isDyi && first !== null) { threadKey = `export:e2ee/${first.id}`; threadKnown = false }
+  else threadKey = threadKeyFrom(threadPath, folder || relPath)
   const threadType = pick(o, 'thread_type', 'threadType')
   const group = typeof threadType === 'string' ? /group/i.test(threadType) : participants.length > 2
+  const title = read(pick(o, 'title', 'threadName', 'thread_name', 'name'))
+  // "Friend Example_12" => "Friend Example", only when that is a participant.
+  const person = isDyi ? undefined : title?.replace(/_\d+$/, '')
   return {
     threadKey,
-    title: text(pick(o, 'title', 'threadName', 'thread_name', 'name')),
+    threadKnown,
+    title: person !== undefined && participants.some((p) => p.normalize('NFC') === person.normalize('NFC')) ? person : title,
     type: group ? 'group' : 'private',
     participants,
     messages,
@@ -149,7 +170,7 @@ export function ownerFromParticipants(conversations: readonly ParsedConversation
 }
 
 /**
- * Stable message id: exports carry none. Same thread, sender, time and content
+ * Stable message id for exports that carry none. Same thread, sender, time and content
  * (photos by file name) give the same id on every import, also from a newer
  * export with another folder layout; `occurrence` separates true repeats.
  */

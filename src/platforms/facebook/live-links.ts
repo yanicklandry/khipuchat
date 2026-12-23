@@ -21,7 +21,7 @@ import { isRealName } from './direct/mapping'
 
 type Kind = 'thread' | 'message'
 
-const nameKey = (name: string): string => name.trim().normalize('NFC')
+export const nameKey = (name: string): string => name.trim().normalize('NFC')
 
 /** Facebook gives every deleted account the same name ("Facebook user"). */
 const isGenericName = (name: string): boolean => /facebook|messenger/i.test(name)
@@ -79,6 +79,38 @@ export function exportImportState(account: string): ImportState {
   return Math.abs(nowSeconds() - beat) <= BEAT_STALE_SECONDS ? 'running' : 'interrupted'
 }
 
+// ── Chats by name ─────────────────────────────────────────────────────────────
+
+function privateChatsNamed(account: string, name: string): Array<{ id: number; external_id: string; name: string }> {
+  const key = nameKey(name)
+  return (getDb()
+    .prepare("SELECT id, external_id, name FROM chats WHERE platform = 'facebook' AND account = ? AND type = 'private'")
+    .all(account) as Array<{ id: number; external_id: string; name: string }>).filter((c) => nameKey(c.name) === key)
+}
+
+/** The one 1:1 chat with this person, or null when the name leaves any doubt. */
+export function onlyChatWith(account: string, name: string): { id: number; external_id: string; name: string } | null {
+  if (isGenericName(name)) return null
+  const same = privateChatsNamed(account, name)
+  return same.length === 1 ? same[0]! : null
+}
+
+/** The live message stored in place of this exported one, with its chat, or null. */
+export function liveInstead(account: string, exportId: string): { id: number; external_id: string; message: string } | null {
+  const live = getDb().prepare("SELECT live_id FROM facebook_live_links WHERE account = ? AND kind = 'message' AND export_id = ?").pluck().get(account, exportId)
+  if (typeof live !== 'string') return null
+  const find = getDb().prepare(
+    "SELECT c.id, c.external_id, m.external_id AS message FROM messages m JOIN chats c ON c.id = m.chat_id WHERE m.external_id = ? AND c.platform = 'facebook' AND c.account = ? AND c.external_id = ?",
+  )
+  // Both halves of "<thread id>/<message id>" may hold a slash: take the split that names a stored message.
+  for (let i = live.indexOf('/'); i >= 0; i = live.indexOf('/', i + 1)) {
+    const thread = live.slice(0, i)
+    const row = find.get(live.slice(i + 1), account, linkedChat(account, thread) ?? thread) as { id: number; external_id: string; message: string } | undefined
+    if (row) return row
+  }
+  return null
+}
+
 // ── Threads ───────────────────────────────────────────────────────────────────
 
 /** External id of the exported chat a live thread is already linked to, or null. */
@@ -99,11 +131,8 @@ export function linkExportedChat(account: string, threadId: string, contacts: Re
   if (!isRealName(name, threadId) || isGenericName(name)) return null
   const key = nameKey(name)
   for (const [id, other] of contacts) if (id !== threadId && nameKey(other) === key) return null
-  const same = (getDb()
-    .prepare("SELECT id, external_id, name FROM chats WHERE platform = 'facebook' AND account = ? AND type = 'private'")
-    .all(account) as Array<{ id: number; external_id: string; name: string }>).filter((c) => nameKey(c.name) === key)
-  if (same.length !== 1) return null
-  const chat = same[0]!
+  const chat = onlyChatWith(account, name)
+  if (chat === null) return null
   if (contacts.has(chat.external_id)) return null
   const linked = getDb().prepare("SELECT 1 FROM facebook_live_links WHERE account = ? AND kind = 'thread' AND export_id = ?").get(account, chat.external_id)
   if (linked !== undefined) return null
@@ -125,11 +154,31 @@ export function importedInstead(account: string, threadId: string, chatId: numbe
   return getDb().prepare('SELECT 1 FROM messages WHERE chat_id = ? AND external_id = ?').get(chatId, id) === undefined ? null : id
 }
 
+function takeOverEntry(account: string, threadId: string, live: Message): void {
+  const db = getDb()
+  // Message ids of encrypted chats are short numbers; the ids made for the main export are 32 hex digits.
+  const entry = db
+    .prepare(
+      `SELECT id, external_id FROM messages
+       WHERE chat_id = ? AND timestamp = ? AND is_sender = ? AND IFNULL(text, '') = IFNULL(?, '')
+         AND type = 'other' AND media_file_path IS NULL
+         AND external_id GLOB 'export:[0-9]*' AND external_id NOT GLOB 'export:*[^0-9]*' AND length(external_id) < 32
+       ORDER BY id LIMIT 1`,
+    )
+    .get(live.chat_id, live.timestamp, live.is_sender, live.text) as { id: number; external_id: string } | undefined
+  if (entry === undefined) return
+  db.prepare("UPDATE messages SET external_id = ?, type = 'image' WHERE id = ?").run(live.external_id, entry.id)
+  saveLink(account, 'message', messageKey(threadId, live.external_id), entry.external_id)
+}
+
 /**
  * True when the export import already stored this live message: same chat,
  * second, side and text, both with a picture or both without (the export only
  * mentions stickers and GIFs, so a live picture of one is kept). The further
  * photos of an exported message (`:p2`) are not messages of their own.
+ *
+ * An encrypted chats download without media holds a photo as an empty entry. The
+ * live picture takes that entry over, under its live id, and is then stored on it.
  */
 export function isImportedMessage(account: string, threadId: string, live: Message): boolean {
   if (importedInstead(account, threadId, live.chat_id, live.external_id) !== null) return true
@@ -146,7 +195,10 @@ export function isImportedMessage(account: string, threadId: string, live: Messa
     )
     .pluck()
     .get(live.chat_id, live.timestamp, live.is_sender, live.text, live.type, account)
-  if (typeof exportId !== 'string') return false
+  if (typeof exportId !== 'string') {
+    if (live.type === 'image') takeOverEntry(account, threadId, live)
+    return false
+  }
   saveLink(account, 'message', messageKey(threadId, live.external_id), exportId)
   return true
 }

@@ -7,6 +7,7 @@ import fs from 'fs'
 import { initDb } from '../../../db'
 import { importExport, type ImportOptions, type ImportSummary } from './importer'
 import { openExport, type ExportSource } from './source'
+import { readContacts, stateDirFor } from '../direct/paths'
 
 export const USAGE = `Usage: khipu import facebook-export <folder-or-zip> [<more zips>...] [--account <name>] [--me "<your name>"]
 
@@ -110,7 +111,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     exists: (p) => fs.existsSync(p),
     openArchive: () => { initDb(resolveDbPathOrExit({ env: LAUNCH_ENV })) },
     open: openExport,
-    importExport,
+    importExport: (source, opts) => importExport(source, { ...opts, contactNames: [...readContacts(stateDirFor(opts.account)).values()] }),
   })
 }
 
