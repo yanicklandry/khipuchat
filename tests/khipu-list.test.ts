@@ -25,6 +25,7 @@ function makeMessage(overrides: Partial<MessageResult> = {}): MessageResult {
   return {
     id: 1,
     chat_id: 10,
+    chat_name: 'Work friends',
     sender_name: 'Bob',
     text: 'Hello world',
     type: 'text',
@@ -146,6 +147,12 @@ describe('runList', () => {
     const output = logLines.join('\n')
     expect(output).toContain('Hello world')
     expect(exitCode).toBeUndefined()
+  })
+
+  it('list messages names the chat and keeps its id for other commands', async () => {
+    const handleListArchiveMessages = vi.fn().mockReturnValue({ messages: [makeMessage()], has_more: false })
+    await run(['messages'], { handleListArchiveMessages })
+    expect(logLines[0]).toMatch(/\] Work friends \(telegram, Chat #10\)$/)
   })
 
   it('list messages with empty results prints empty-results message and exits 0', async () => {

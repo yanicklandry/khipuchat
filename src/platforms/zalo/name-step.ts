@@ -42,7 +42,8 @@ async function updateChatIndex(chatIds: readonly number[]): Promise<void> {
 }
 
 /**
- * `before` holds the uid-named chat ids noted before capture wrote any chat.
+ * `before` holds the uid-named chat ids noted before capture wrote any chat;
+ * `renamed` the chats whose stored name capture replaced, uid or not.
  * Returns the report line for the sync log, or null when there is none. Never throws.
  */
 export async function runNameStep(
@@ -50,11 +51,12 @@ export async function runNameStep(
   account: string,
   before: readonly number[],
   options?: NameResolutionOptions,
+  renamed: ReadonlySet<number> = new Set(),
 ): Promise<string | null> {
   try {
     const captured = namedByCapture(account, before)
     const report = await resolveUidChatNames(lookup, account, options)
-    await updateChatIndex([...captured, ...report.renamed.map((r) => r.chatId)])
+    await updateChatIndex([...new Set([...renamed, ...captured, ...report.renamed.map((r) => r.chatId)])])
     return formatNameReport(report, captured.length)
   } catch {
     console.error('[zalo] Chat name step failed; the sync continues.')

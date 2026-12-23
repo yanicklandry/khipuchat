@@ -69,7 +69,7 @@ This feature adds a new `zalo` platform adapter built on the unofficial `zca-js`
 **Objective:** As a KhipuChat maintainer, I want Zalo threads and messages mapped onto the shared `Chat`/`Message` model consistently, so that Zalo data behaves identically to other platforms in queries and search.
 
 #### Acceptance Criteria
-1. When mapping a Zalo direct-message conversation, the system shall produce a chat record with the platform-native thread identifier as its external id, the contact's display name as its name, a private conversation type, and platform `zalo`.
+1. When mapping a Zalo direct-message conversation, the system shall produce a chat record with the platform-native thread identifier as its external id, the contact's display name as its name, a private conversation type, and platform `zalo`. Where the user gave the contact a nickname in Zalo, the nickname is the name instead (added 2026-12-23).
 2. When mapping a Zalo message, the system shall produce a message record with the platform-native message identifier as its external id, the conversation's archive id, the message text (when the content is textual), a Unix-second timestamp, a sent/received flag, and platform `zalo`.
 3. When a message is authored by the logged-in user, the system shall record no sender id or sender name for it; otherwise it shall record the sender's platform id and display name.
 4. When a message's content is textual, the system shall classify its type as text; otherwise it shall classify it as a non-text type.

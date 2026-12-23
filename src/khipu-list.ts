@@ -75,7 +75,7 @@ export async function runList(args: string[], deps: ListDeps): Promise<void> {
     }
     for (const m of messages) {
       const label = formatPlatformLabel(m.platform, m.account, isMultiAccount)
-      console.log(`[${ts(m.timestamp)}] Chat #${m.chat_id} (${label})`)
+      console.log(`[${ts(m.timestamp)}] ${m.chat_name} (${label}, Chat #${m.chat_id})`)
       if (m.sender_name) console.log(`  ${m.sender_name}: ${m.text?.slice(0, 120) ?? ''}`)
       else console.log(`  ${m.text?.slice(0, 120) ?? ''}`)
       console.log()

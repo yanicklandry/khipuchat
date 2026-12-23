@@ -74,7 +74,7 @@ class FakeZalo extends EventEmitter {
 }
 
 async function sync(listener: FakeZalo, since: number | null = T0): Promise<void> {
-  zca.login.mockResolvedValueOnce({ listener, getAllFriends: async () => [], getUserInfo: async () => ({}) })
+  zca.login.mockResolvedValueOnce({ listener, getAllFriends: async () => [], getAliasList: async () => ({ items: [] }), getUserInfo: async () => ({}) })
   const client = await createZaloClient()
   if (since === null) await runBackfillImpl(client, 'default', 0)
   else await runIncrementalImpl(client, new Date(since * 1000), 'default', 0)
