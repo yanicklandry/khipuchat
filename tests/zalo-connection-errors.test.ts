@@ -42,6 +42,14 @@ class FakeListener extends EventEmitter {
     this.connecting = false
   }
   connecting = false
+  /** Zalo holds no missed message in these tests. */
+  requestOldMessages(): void {
+    this.emit('old_messages', [], 0)
+  }
+  open(): void {
+    this.emit('connected')
+    this.emit('cipher_key', 'fake-key')
+  }
 }
 
 const rawMessage = (msgId: string) => ({
@@ -98,7 +106,7 @@ describe('Zalo connection errors', () => {
 
   it('keeps the messages captured before the connection dropped', async () => {
     const client = await clientWith((l) => {
-      l.emit('connected')
+      l.open()
       l.emit('message', rawMessage('m-1'))
       l.emit('error', socketError(new Error('read ECONNRESET')))
     })
@@ -108,7 +116,7 @@ describe('Zalo connection errors', () => {
 
   it('logs one unreadable event without its content and goes on capturing', async () => {
     const client = await clientWith((l) => {
-      l.emit('connected')
+      l.open()
       l.emit('error', new SyntaxError('Unexpected token in "private words"'))
       l.emit('message', rawMessage('m-2'))
     })
@@ -120,7 +128,7 @@ describe('Zalo connection errors', () => {
   })
 
   it('completes normally on a healthy connection, and stopping twice is harmless', async () => {
-    const client = await clientWith((l) => { l.emit('connected') })
+    const client = await clientWith((l) => { l.open() })
     await expect(runBackfillImpl(client, 'default', 0)).resolves.toBeUndefined()
     await expect(client.stop()).resolves.toBeUndefined()
   })
