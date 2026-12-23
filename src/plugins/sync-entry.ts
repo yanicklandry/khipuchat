@@ -3,13 +3,17 @@
 // Spawned by `khipu sync <platform>[@account]` and by sync-all. Exit 1 when the name is
 // not a loaded plugin or the sync fails; exit 0 with the usual line when the platform
 // is skipped (unsupported host, not configured).
+import type { AccountRegistry } from '../account-registry'
 import { resolveDbPathOrExit } from '../db-path'
+import type Database from 'better-sqlite3-multiple-ciphers'
 import { initDb } from '../db'
 import { DeploymentConfigError } from '../deployment'
 import { describeSkip as describeGateSkip, gatePlatform } from '../platform-capabilities'
 import { runSyncEntrypoint } from '../sync-runner'
+import { embedNewChats, embedNewMessages } from '../index-embeddings'
+import { isIndexed } from '../vec-db'
 import { runCli } from '../cli-exit'
-import type { PluginPlatform } from '../platforms/types'
+import type { AdapterFactory, PluginPlatform } from '../platforms/types'
 import { pluginAdapterFactory } from './adapter-wrapper'
 import { describeSkip, errorMessage } from './loader'
 import { initPlatformRegistry, type PlatformRegistry } from './platform-registry'
@@ -69,6 +73,44 @@ export function checkPluginPlatform(
   return { kind: 'run', platform: name }
 }
 
+const EMBED_CHAT_BATCH = 500
+
+/**
+ * Built-in adapters embed what they just stored; plugins cannot (the contract has no
+ * embedding operation), so the host does it for them once the sync is over.
+ */
+async function embedPluginChats(platform: PluginPlatform, db: Database.Database): Promise<void> {
+  const chatIds = db.prepare('SELECT id FROM chats WHERE platform = ?').pluck().all(platform) as number[]
+  const messages = isIndexed('messages')
+  const chats = isIndexed('chats')
+  // In slices: each call binds one SQL variable per chat.
+  for (let start = 0; start < chatIds.length; start += EMBED_CHAT_BATCH) {
+    const batch = chatIds.slice(start, start + EMBED_CHAT_BATCH)
+    if (messages) await embedNewMessages(batch)
+    if (chats) await embedNewChats(batch)
+  }
+}
+
+/** One-shot sync of a plugin platform, then its embeddings, also after a partly failed sync. */
+export async function syncPluginPlatform(
+  platform: PluginPlatform,
+  factory: AdapterFactory,
+  db: Database.Database,
+  argv: readonly string[],
+  registry?: AccountRegistry,
+): Promise<void> {
+  try {
+    await runSyncEntrypoint(platform, factory, db, argv, registry)
+  } finally {
+    // An indexing problem must not fail the sync or hide why the sync failed.
+    try {
+      await embedPluginChats(platform, db)
+    } catch (err) {
+      console.error(`[${platform}] index error: ${errorMessage(err)}`)
+    }
+  }
+}
+
 async function main(argv: readonly string[]): Promise<number> {
   const io: PluginSyncIo = { out: (line) => console.log(line), err: (line) => console.error(line) }
   // The run directory's .env counts, as for built-ins: the profile and the plugin's settings.
@@ -78,7 +120,7 @@ async function main(argv: readonly string[]): Promise<number> {
   if (check.kind === 'exit') return check.code
   const db = initDb(resolveDbPathOrExit())
   const factory = pluginAdapterFactory(check.platform, registry.pluginFor(check.platform), env)
-  await runSyncEntrypoint(check.platform, factory, db, argv)
+  await syncPluginPlatform(check.platform, factory, db, argv)
   return 0
 }
 
