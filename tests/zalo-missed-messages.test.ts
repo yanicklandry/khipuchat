@@ -18,11 +18,16 @@ vi.mock('../src/platforms/zalo/session', () => ({
   readSession: () => ({ imei: 'fake', cookie: [], userAgent: 'fake' }),
   writeSession: vi.fn(),
 }))
-const embed = vi.hoisted(() => ({ messages: vi.fn(async () => {}), chats: vi.fn(async () => {}) }))
+const embed = vi.hoisted(() => ({
+  messages: vi.fn(async () => {}),
+  chats: vi.fn(async () => {}),
+  reembed: vi.fn(async () => ({ reembedded: 1, failed: [] })),
+}))
 vi.mock('../src/index-embeddings', async (original) => ({
   ...(await original<typeof import('../src/index-embeddings')>()),
   embedNewMessages: embed.messages,
   embedNewChats: embed.chats,
+  reembedChats: embed.reembed,
 }))
 vi.mock('../src/vec-db', async (original) => ({
   ...(await original<typeof import('../src/vec-db')>()),
@@ -90,6 +95,7 @@ describe('Zalo messages missed between two syncs', () => {
     vi.restoreAllMocks()
     embed.messages.mockClear()
     embed.chats.mockClear()
+    embed.reembed.mockClear()
   })
 
   it.each([['full', null], ['incremental', T0]] as const)('stores them in a %s sync', async (_mode, since) => {
@@ -111,10 +117,10 @@ describe('Zalo messages missed between two syncs', () => {
     expect(zalo.requests).toEqual([[0, null], [0, '2'], [0, '4'], [0, '5']])
   })
 
-  it('stops asking when Zalo keeps returning the same page', async () => {
+  it('stops asking when Zalo repeats a page, and fails because newer ones may remain', async () => {
     const zalo = new FakeZalo([raw(1), raw(2)])
     zalo.answer = () => { zalo.emit('old_messages', zalo.held, 0) }
-    await sync(zalo)
+    await expect(sync(zalo)).rejects.toThrow('Zalo did not send all missed messages')
     expect(zalo.requests).toHaveLength(2)
     expect(storedIds()).toEqual(['1', '2'])
   })
@@ -129,6 +135,17 @@ describe('Zalo messages missed between two syncs', () => {
     expect(embed.messages).toHaveBeenCalledTimes(1)
     expect(embed.chats).toHaveBeenCalledTimes(1)
     expect(storedIds()).toEqual(['1', '2'])
+  })
+
+  it('still runs the name step when a failed sync only repeats stored messages', async () => {
+    await sync(new FakeZalo([raw(1)]))
+    getDb().prepare("UPDATE chats SET name = external_id").run()
+    const zalo = new FakeZalo([raw(1)])
+    zalo.answer = () => { zalo.emit('old_messages', zalo.held, 0) }
+    out.length = 0
+    await expect(sync(zalo)).rejects.toThrow('Zalo did not send all missed messages')
+    expect(getDb().prepare('SELECT name FROM chats').pluck().all()).toEqual(['Alice'])
+    expect(embed.reembed).toHaveBeenCalledTimes(1)
   })
 
   it('stores a message once when it is both missed and delivered live', async () => {

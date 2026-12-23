@@ -55,7 +55,7 @@
 
 - [x] 3.2 Implement the bounded backfill/live-capture loop
   - Add `runBackfillImpl(client, account, windowMs)`: seed DM chats via `upsertChat(mapChat(...))` from `client.getFriends()`, register an `onMessage` handler that drops non-DM (group/OA) events, `upsertChat`+`insertMessage(mapMessage(...))` for DM events, `start()` the listener, await the bounded capture window, then `stop()`
-  - Handle each event in a per-event try/catch that logs and continues; record non-text content as `type='other'` without aborting; use only the listener (recent-window replay + live), never a full-history fetch
+  - Handle each event in a per-event try/catch that logs and continues; record non-text content as `type='other'` without aborting; use only the listener (recent-window catch-up + live), never a full-history fetch
   - After the session, run `embedNewMessages`/`embedNewChats` (guarded by `isIndexed`) for chats that received messages; print a `[zalo]` summary that states capture is live plus best-effort recent-window only (not a full export)
   - Observable done: against a scripted mock client, one run upserts chats and inserts DM messages; a second run inserts zero new rows (idempotent); a group event and a non-text event do not create text rows and do not abort; the bounded-fidelity notice is printed
   - _Requirements: 3.1, 3.2, 3.3, 3.5, 3.6, 3.7, 4.1, 4.2, 4.3, 7.4_
@@ -129,5 +129,5 @@ Normalization mapping (raw → `ZaloMessage`, done at the client boundary in `cl
 - `client.ts` split proactively per the design's note: session persistence extracted to `session.ts` (`readSession`/`writeSession`/`resolveSessionPath`/`DEFAULT_SESSION_PATH`) to keep every file < 200 lines.
 - `siZalo` confirmed present in installed `simple-icons@16.18.1` — no fallback icon needed.
 - `khipu.ts` needs no edit: it derives `PLATFORM_SET` from `PLATFORMS` (verified) — `zalo` is accepted automatically.
-- Bounded fidelity (R4): capture is live + best-effort recent-window replay only, enforced by a configurable window (`ZALO_CAPTURE_WINDOW_MS`, default 20000 ms) after which the listener is stopped; no full-history fetch is performed. Stated in the `[zalo]` completion log and code comments.
+- Bounded fidelity (R4): capture is live + best-effort recent-window catch-up only, enforced by a configurable window (`ZALO_CAPTURE_WINDOW_MS`, default 20000 ms) after which the listener is stopped; no full-history fetch is performed. Stated in the `[zalo]` completion log and code comments.
 - Default session path: `<cwd>/.zalo_session.json` (written `mode 0o600`), overridable via the `ZALO_SESSION` credential field.

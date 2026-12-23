@@ -11,7 +11,7 @@
 ### Goals
 - Register `zalo` as a first-class platform across every enumeration touchpoint.
 - Authenticate via a QR-code Zalo Web session with local session persistence (scan once).
-- Capture direct-message conversations live via the `zca-js` listener, plus the recent window it replays on connect.
+- Capture direct-message conversations live via the `zca-js` listener, plus the recent messages Zalo returns when asked on connect.
 - Map Zalo threads/messages onto the shared `Chat`/`Message` model and ingest via existing `src/db.ts` functions, achieving query-surface parity.
 
 ### Non-Goals
@@ -267,7 +267,7 @@ export function mapMessage(msg: ZaloMessage, chatId: number): Message
 **Responsibilities & Constraints**
 - `runBackfillImpl(client, account, windowMs)`: seed chats from `client.getFriends()` via `upsertChat`; register an `onMessage` handler that drops non-DM events, `upsertChat`+`insertMessage` for DM events (idempotent), and counts inserts; `start()`; await the capture window; `stop()`.
 - `runIncrementalImpl(client, since, account, windowMs)`: identical, plus skip live events with `ts/1000 <= since` (Req 4.4).
-- Catch-up (`missed-messages.ts`, added 2026-12-23): on `cipher_key` the client calls `requestOldMessages(User, null)`, then asks again after the newest id of each `old_messages` page until a page holds nothing unseen. An unfinished catch-up makes `stop()` reject (Req 4.5). Deletion notices are skipped, as on the live path.
+- Catch-up (`missed-messages.ts`, added 2026-12-23): on `cipher_key` the client calls `requestOldMessages(User, null)`, then asks again after the newest id of each `old_messages` page until a page is empty. A page that only repeats known messages ends the requests but leaves the catch-up unfinished. An unfinished catch-up makes `stop()` reject (Req 4.5). Deletion notices are skipped, as on the live path. In an incremental sync the messages are recorded as `live` events, like any platform's after a gap, so triage sees those within its own age limit.
 - Each event is handled in a try/catch that logs and continues (Req 7.4). Non-text content maps to `type='other'` and never aborts the session (Req 3.6).
 - After the session, run per-chat embedding hooks (`embedNewMessages`/`embedNewChats` guarded by `isIndexed`) for chats that received messages, matching whatsapp/signal.
 

@@ -31,7 +31,7 @@ function newestOf<M extends RawMissedMessage>(messages: M[]): M {
 
 /**
  * Asks for the missed direct messages once connected and passes each to `deliver`,
- * page after page until Zalo has nothing newer. `isComplete` is false until then.
+ * page after page until Zalo answers with an empty one. `isComplete` is false until then.
  */
 export function catchUpOnMissedMessages<M extends RawMissedMessage>(
   listener: MissedMessagesListener<M>,
@@ -48,13 +48,15 @@ export function catchUpOnMissedMessages<M extends RawMissedMessage>(
   })
 
   listener.on('old_messages', (messages, threadType) => {
-    if (threadType !== USER_THREADS || complete) return
-    const unseen = messages.filter((m) => !seen.has(m.data.msgId))
-    // Also ends when Zalo repeats a page, so a request can never loop.
-    if (unseen.length === 0) {
+    if (threadType !== USER_THREADS) return
+    if (messages.length === 0) {
       complete = true
       return
     }
+    const unseen = messages.filter((m) => !seen.has(m.data.msgId))
+    // A repeated page: asking again would loop, and newer messages may remain, so the
+    // catch-up stays incomplete.
+    if (unseen.length === 0) return
     for (const message of unseen) {
       seen.add(message.data.msgId)
       if (!isDeletion(message)) deliver(message)

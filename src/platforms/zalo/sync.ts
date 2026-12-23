@@ -62,6 +62,7 @@ async function captureSession(
   }
 
   const touched = new Set<number>()
+  let received = 0
   let inserted = 0
 
   client.onMessage((msg) => {
@@ -79,6 +80,7 @@ async function captureSession(
         chatId = upsertChat(mapChat({ threadId: msg.threadId, name }, account))
         chatIdByThread.set(msg.threadId, chatId)
       }
+      received++
       const { outcome } = insertMessage(mapMessage(msg, chatId)) // idempotent on (external_id, chat_id)
       // Zalo sends the same missed messages on every sync: count and index only what changed.
       if (outcome !== 'unchanged') touched.add(chatId)
@@ -94,7 +96,7 @@ async function captureSession(
   // it never saw. What did arrive is still named and indexed first.
   let connectionError: unknown = null
   await client.stop().catch((err: unknown) => { connectionError = err })
-  if (connectionError !== null && touched.size === 0) throw connectionError
+  if (connectionError !== null && received === 0) throw connectionError
 
   // Before the embedding below, so a new chat is never indexed under its uid.
   const nameReport = await runNameStep(client, account, uidNamedBefore, names)
