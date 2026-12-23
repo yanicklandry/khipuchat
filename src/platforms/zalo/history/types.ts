@@ -52,6 +52,8 @@ export interface WaitProgress {
 
 export type ImportError =
   | { kind: 'not_installed'; step: 'locate'; searched: string[] }
+  /** This Zalo PC version refuses to start with a debugging port; found before touching the app. */
+  | { kind: 'debugging_blocked'; step: 'locate'; zaloVersion: string }
   /** untouched: failed before Zalo PC was quit or opened, so there is nothing to relaunch. */
   | { kind: 'launch_failed'; step: 'launch'; message: string; untouched?: true }
   | { kind: 'attach_failed'; step: 'attach'; message: string; cause?: AttachCause }

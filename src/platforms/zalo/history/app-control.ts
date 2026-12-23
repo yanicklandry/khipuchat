@@ -17,8 +17,25 @@ const PAGE_WAIT_S = 90
 const PORT_MIN = 20_000
 const PORT_SPAN = 20_000
 const PORT_TRIES = 10
+/**
+ * First version seen to exit when started with a debugging port. This is Zalo's own
+ * protection, so the importer stops instead of working around it. Versions between
+ * 26.11.10 (last one that worked) and this one were never tried.
+ */
+const DEBUG_BLOCKED_SINCE = [26, 12, 10]
 /** Zalo PC's main window; other Electron/Chromium apps never serve this path. */
 const ZALO_PAGE = '/pc-dist/index.html'
+
+/** False for a version that cannot be read, so the import is still tried. */
+function blocksDebugging(version: string): boolean {
+  const parts = version.split('.').map(Number)
+  if (version === '' || parts.some(Number.isNaN)) return false
+  for (const [i, since] of DEBUG_BLOCKED_SINCE.entries()) {
+    const part = parts[i] ?? 0
+    if (part !== since) return part > since
+  }
+  return true
+}
 
 /** True when nothing listens on 127.0.0.1:port (so Zalo PC can bind it). */
 export function defaultIsPortFree(port: number): Promise<boolean> {
@@ -97,7 +114,9 @@ export function createAppControl(opts: AppControlOptions): AppControl {
     if (!appPath) return { ok: false, error: { kind: 'not_installed', step: 'locate', searched: candidates } }
     located = appPath
     const read = exec('defaults', ['read', path.join(appPath, 'Contents', 'Info'), 'CFBundleShortVersionString'])
-    cached = { appPath, version: read.status === 0 ? read.stdout.trim() : 'unknown' }
+    const version = read.status === 0 ? read.stdout.trim() : 'unknown'
+    if (blocksDebugging(version)) return { ok: false, error: { kind: 'debugging_blocked', step: 'locate', zaloVersion: version } }
+    cached = { appPath, version }
     return { ok: true, value: cached }
   }
 

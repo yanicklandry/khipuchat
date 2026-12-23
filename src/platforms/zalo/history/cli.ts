@@ -26,6 +26,7 @@ export const USAGE = `Usage: khipu import zalo-history [--account <name>] [--app
 Imports the DM history held by the Zalo PC desktop app (macOS) into the archive.
 Zalo PC must be installed and logged in. It is restarted hidden with local
 debugging enabled, then reopened normally. Re-running never duplicates messages.
+Zalo PC 26.12.10 and later block this: the import stops without touching the app.
 
 Options:
   --account <name>     Zalo account to attribute history to (default: "default", or the only account)
@@ -70,6 +71,8 @@ export function errorMessage(e: ImportError, account: string): string {
   switch (e.kind) {
     case 'not_installed':
       return `Zalo PC not found. Looked in: ${e.searched.join(', ')}. Pass --app-path <path to Zalo.app>.`
+    case 'debugging_blocked':
+      return `Zalo PC ${e.zaloVersion} does not allow the local debugging this importer needs, so the import cannot run with it. Zalo PC was not restarted and nothing was imported. To save a conversation, use Settings, Data, Export Data in Zalo PC (khipuchat cannot read those files).`
     case 'launch_failed':
     case 'attach_failed':
       return `Could not start or attach to Zalo PC: ${e.message.replace(/\.$/, '')}.`

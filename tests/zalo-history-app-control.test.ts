@@ -21,6 +21,8 @@ interface World {
   openFails: boolean
   pageAfterPolls: number
   installed: Set<string>
+  /** What the app bundle reports; 26.11.10 when absent. */
+  version?: string
   /** Ports handed out by randomPort, in order (the last one repeats). */
   portsTried?: number[]
   busyPorts?: Set<number>
@@ -38,7 +40,7 @@ function setup(over: Partial<World> = {}, appPath?: string) {
   const exec: ExecFn = (cmd, args) => {
     const line = [cmd, ...args].join(' ')
     calls.push(line)
-    if (cmd === 'defaults') return { status: 0, stdout: '26.11.10\n' }
+    if (cmd === 'defaults') return { status: 0, stdout: `${w.version ?? '26.11.10'}\n` }
     if (cmd === 'pgrep') {
       if (quitSent && w.quitWorks && polls++ >= w.exitAfterPolls) w.running = false
       return { status: w.running ? 0 : 1, stdout: '' }
@@ -174,6 +176,19 @@ describe('review findings 8 and 10', () => {
     const other = { ...PAGE, id: 'x', url: 'file:///Applications/Other.app/Contents/Resources/index.html' }
     expect(findPageTarget([other])).toBeNull()
     expect(findPageTarget([other, PAGE])).toBe(PAGE)
+  })
+
+  it.each(['26.12.10', '26.12.10.3817', '26.12.11', '27.1'])(
+    'refuses Zalo PC %s, which blocks debugging, without quitting or launching it', async (version) => {
+      const { ctl, calls } = setup({ running: true, version })
+      const blocked = { ok: false, error: { kind: 'debugging_blocked', step: 'locate', zaloVersion: version } }
+      expect(ctl.locate()).toEqual(blocked)
+      expect(await ctl.ensureDebugInstance()).toEqual(blocked)
+      expect(calls.filter((c) => !c.startsWith('defaults'))).toEqual([])
+    })
+
+  it.each(['26.11.10', '26.9.99', '25.12.31', 'unknown', ''])('still tries Zalo PC version "%s"', (version) => {
+    expect(setup({ version }).ctl.locate()).toMatchObject({ ok: true })
   })
 
   it('reads the app bundle version once per run', async () => {

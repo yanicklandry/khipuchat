@@ -231,6 +231,7 @@ export type ImportStep = 'locate' | 'launch' | 'attach' | 'login' | 'shape' | 'a
 
 export type ImportError =
   | { kind: 'not_installed'; step: 'locate'; searched: string[] }
+  | { kind: 'debugging_blocked'; step: 'locate'; zaloVersion: string }
   | { kind: 'launch_failed'; step: 'launch'; message: string }
   | { kind: 'attach_failed'; step: 'attach'; message: string; cause?: 'timeout' | 'protocol' | 'exception' | 'decode' | 'connect' }
   | { kind: 'not_logged_in'; step: 'login' }
@@ -443,6 +444,7 @@ No schema change. Field mapping into existing tables:
 | Error | Step | Operator message | Exit |
 |-------|------|------------------|------|
 | `not_installed` | locate | "Zalo PC not found. Looked in: ... Pass --app-path <path to Zalo.app>." | 1 |
+| `debugging_blocked` | locate | "Zalo PC <version> does not allow the local debugging this importer needs ..." (26.12.10 and later; nothing is quit or launched) | 1 |
 | `launch_failed` / `attach_failed` | launch, attach | "Could not start or attach to Zalo PC: <msg>." | 1 |
 | `not_logged_in` | login | "Zalo PC is not logged in. Log in to Zalo PC, then re-run." | 1 |
 | `shape_unrecognised` | shape | "This Zalo PC version (<v>) is not supported by the importer: <detail>. The importer needs updating." | 1 |

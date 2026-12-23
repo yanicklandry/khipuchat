@@ -54,6 +54,7 @@ describe('exitCodeFor', () => {
 describe('errorMessage', () => {
   const cases: Array<[ImportError, RegExp]> = [
     [{ kind: 'not_installed', step: 'locate', searched: ['/a', '/b'] }, /Zalo PC not found\. Looked in: \/a, \/b\. Pass --app-path/],
+    [{ kind: 'debugging_blocked', step: 'locate', zaloVersion: '26.12.10' }, /Zalo PC 26\.12\.10 does not allow.*was not restarted and nothing was imported.*Export Data/],
     [{ kind: 'launch_failed', step: 'launch', message: 'boom' }, /Could not start or attach to Zalo PC: boom/],
     [{ kind: 'attach_failed', step: 'attach', message: 'boom' }, /Could not start or attach to Zalo PC: boom/],
     [{ kind: 'not_logged_in', step: 'login' }, /Log in to Zalo PC, then re-run/],

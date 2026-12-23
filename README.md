@@ -337,6 +337,8 @@ On a non-image message ID, or when the message is not found, the CLI exits non-z
 
 `khipu sync zalo` only captures messages that arrive while it runs, because Zalo no longer serves past DM history to third-party clients. To bring in your older DMs, import them once from the official Zalo PC desktop app:
 
+> **Zalo PC 26.12.10 and later are not supported.** These versions refuse to start with the local debugging the import relies on. The import checks the version first and stops without restarting Zalo PC or importing anything. The last version known to work is 26.11.10. Messages imported earlier stay in the archive, and `khipu sync zalo` is not affected.
+
 ```bash
 khipu import zalo-history                    # default (or only) Zalo account
 khipu import zalo-history --account work     # a named account from khipu.config.json
@@ -344,7 +346,7 @@ khipu import zalo-history --app-path /path/to/Zalo.app
 ```
 
 **Prerequisites**
-- macOS, with Zalo PC installed in `/Applications` or `~/Applications` (or pass `--app-path`).
+- macOS, with Zalo PC older than 26.12.10 installed in `/Applications` or `~/Applications` (or pass `--app-path`).
 - Zalo PC logged in to the account you want to import.
 - Recommended: in Zalo PC, run "sync messages from phone" first. Zalo PC often holds only recent days of history for a chat until you do.
 
