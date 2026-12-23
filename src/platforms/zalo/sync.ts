@@ -88,7 +88,11 @@ async function captureSession(
 
   client.start()
   await delay(windowMs)
-  await client.stop()
+  // A failed connection fails the sync, so its sync point does not move past messages
+  // it never saw. What did arrive is still named and indexed first.
+  let connectionError: unknown = null
+  await client.stop().catch((err: unknown) => { connectionError = err })
+  if (connectionError !== null && touched.size === 0) throw connectionError
 
   // Before the embedding below, so a new chat is never indexed under its uid.
   const nameReport = await runNameStep(client, account, uidNamedBefore, names)
@@ -97,6 +101,8 @@ async function captureSession(
     if (isIndexed('messages')) await embedNewMessages([chatId])
     if (isIndexed('chats')) await embedNewChats([chatId])
   }
+
+  if (connectionError !== null) throw connectionError
 
   const mode = sinceSec === null ? 'backfill' : 'incremental'
   console.log(

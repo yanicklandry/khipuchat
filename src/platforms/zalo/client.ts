@@ -49,7 +49,10 @@ export interface ZaloClient {
   onMessage(handler: (msg: ZaloMessage) => void): void
   /** Begin listening (idempotent). */
   start(): void
-  /** Stop the listener and release the session connection. */
+  /**
+   * Stop the listener and release the session connection. Rejects, once, when the
+   * connection failed or never opened, so the caller does not record a clean sync.
+   */
   stop(): Promise<void>
 }
 
@@ -80,6 +83,9 @@ interface RawMessage {
 
 interface RawListener {
   on(event: 'message', cb: (m: RawMessage) => void): void
+  on(event: 'connected', cb: () => void): void
+  /** An Error for one unreadable event; a `ws` error event for a socket failure. */
+  on(event: 'error', cb: (err: unknown) => void): void
   start(opts?: { retryOnClose?: boolean }): void
   stop(): void
 }
@@ -126,7 +132,34 @@ function normalize(m: RawMessage): ZaloMessage {
   }
 }
 
+/** Why the socket failed: the error code, or its message when there is no code. */
+function socketFailureReason(event: unknown): string {
+  const cause = ((event as { error?: unknown } | null)?.error ?? event) as { code?: unknown; message?: unknown } | null
+  return String(cause?.code || cause?.message || 'unknown reason')
+}
+
 function wrapApi(api: RawApi): ZaloClient {
+  let started = false
+  let connected = false
+  let stopped = false
+  let failure: Error | null = null
+
+  // zca-js emits 'error' on an EventEmitter: with no handler, a socket failure is
+  // thrown as an uncaught exception and ends the process, with every other platform.
+  function watchConnection(): void {
+    api.listener.on('connected', () => { connected = true })
+    api.listener.on('error', (event) => {
+      // Stopping before the socket opened makes ws report an abort after stop() returned.
+      if (stopped) return
+      if (event instanceof Error) {
+        // One event zca-js could not read. Name only: a parse error can quote the message.
+        console.error(`[zalo] Skipped an event that could not be read (${event.name}).`)
+        return
+      }
+      failure ??= new Error(`Zalo connection failed (${socketFailureReason(event)}). The next sync tries again.`)
+    })
+  }
+
   return {
     async getFriends(): Promise<ZaloThread[]> {
       const users = await api.getAllFriends().catch(() => [] as RawUser[])
@@ -139,10 +172,18 @@ function wrapApi(api: RawApi): ZaloClient {
       api.listener.on('message', (m) => handler(normalize(m)))
     },
     start(): void {
+      if (!started) watchConnection()
+      started = true
       api.listener.start()
     },
     async stop(): Promise<void> {
+      if (stopped) return
+      stopped = true
       api.listener.stop()
+      if (failure) throw failure
+      if (started && !connected) {
+        throw new Error('Zalo connection did not open before the capture window ended. The next sync tries again.')
+      }
     },
   }
 }
