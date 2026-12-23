@@ -534,6 +534,36 @@ describe('facebook export import: encrypted chats as Facebook writes them', () =
     expect(getDb().prepare('SELECT count(*) FROM messages WHERE chat_id = ? AND media_file_path IS NOT NULL').pluck().get(id)).toBe(1)
   })
 
+  it('keeps the further photos of a message live capture stored', async () => {
+    const id = chat('1111111111', 'Friend Example')
+    liveRow(id, null, 'image')
+    write(dir, { 'Friend Example_0': [msg(0, 'Friend Example', '', { type: 'media', media: [{ uri: 'media/a.jpg' }, { uri: 'media/b.jpg' }] })], ...other })
+    writeFolder(dir, { 'media/a.jpg': jpg, 'media/b.jpg': jpg })
+    expect(await load()).toMatchObject({ alreadyLive: 1, photosStored: 2 })
+    expect(await load()).toMatchObject({ alreadyLive: 1, photosStored: 0 })
+    expect(rows().filter((r) => r['chat_id'] === id).map((r) => r['external_id'])).toEqual(['mid.live', 'export:7000000000000000010:p2'])
+  })
+
+  it('takes a photo from the download its message is in', async () => {
+    const [a, b] = [path.join(dir, 'a'), path.join(dir, 'b')]
+    const photo = (n: number, who: string) => [msg(n, who, '', { type: 'media', media: [{ uri: './media/1.jpg' }] })]
+    write(a, { 'Aa Example_0': photo(0, 'Aa Example') })
+    write(b, { 'Bb Example_0': photo(1, 'Bb Example') })
+    writeFolder(a, { 'media/1.jpg': 'picture a' }); writeFolder(b, { 'media/1.jpg': 'picture b' })
+    await importExport(await openExport([a, b]), { account: 'default', me: null })
+    const files = getDb().prepare('SELECT media_file_path FROM messages ORDER BY timestamp').pluck().all() as string[]
+    expect(files.map((f) => fs.readFileSync(f, 'utf8'))).toEqual(['picture a', 'picture b'])
+  })
+
+  it('keeps equal file names without message ids in separate chats', async () => {
+    const [a, b] = [path.join(dir, 'a'), path.join(dir, 'b')]
+    const bare = (n: number, who: string) => [{ senderName: who, timestamp: 1_700_000_000_000 + n, text: `from ${who}` }]
+    for (const to of [a, b]) write(to, { 'Aa Example_0': bare(to === a ? 1 : 2, 'Aa Example'), 'Bb Example_1': bare(3, 'Bb Example') })
+    await importExport(await openExport([a, b]), { account: 'default', me: null })
+    const mixed = getDb().prepare("SELECT count(*) FROM messages m JOIN chats c ON c.id = m.chat_id WHERE m.text <> 'from ' || c.name").pluck().get()
+    expect(mixed).toBe(0)
+  })
+
   it('keeps media entries that name no file', async () => {
     write(dir, { 'Friend Example_0': [msg(0, 'Friend Example', '', { type: 'media' })], ...other })
     expect(await load()).toMatchObject({ messagesAdded: 2 })

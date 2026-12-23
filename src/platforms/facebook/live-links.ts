@@ -159,13 +159,14 @@ function takeOverEntry(account: string, threadId: string, live: Message): void {
   // Message ids of encrypted chats are short numbers; the ids made for the main export are 32 hex digits.
   const entry = db
     .prepare(
-      `SELECT id, external_id FROM messages
+      `SELECT id, external_id FROM messages m
        WHERE chat_id = ? AND timestamp = ? AND is_sender = ? AND IFNULL(text, '') = IFNULL(?, '')
          AND type = 'other' AND media_file_path IS NULL
          AND external_id GLOB 'export:[0-9]*' AND external_id NOT GLOB 'export:*[^0-9]*' AND length(external_id) < 32
+         AND NOT EXISTS (SELECT 1 FROM facebook_live_links l WHERE l.account = ? AND l.kind = 'message' AND l.export_id = m.external_id)
        ORDER BY id LIMIT 1`,
     )
-    .get(live.chat_id, live.timestamp, live.is_sender, live.text) as { id: number; external_id: string } | undefined
+    .get(live.chat_id, live.timestamp, live.is_sender, live.text, account) as { id: number; external_id: string } | undefined
   if (entry === undefined) return
   db.prepare("UPDATE messages SET external_id = ?, type = 'image' WHERE id = ?").run(live.external_id, entry.id)
   saveLink(account, 'message', messageKey(threadId, live.external_id), entry.external_id)

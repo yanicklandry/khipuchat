@@ -70,7 +70,7 @@ export interface ImportOptions {
 const CHUNK = /(^|\/)message_\d+\.json$/
 const SECURE_SEGMENT = /secure|encrypted/i
 /** Counts Facebook adds to a secure-storage export; not a conversation. */
-const REPORT = /(^|\/)export_report\.json$/
+const REPORT = /(^|[/:])export_report\.json$/
 
 /**
  * Files that should hold a conversation, for the files of one input (folder or
@@ -243,7 +243,7 @@ async function importAll(source: ExportSource, opts: ImportOptions, run: ExportI
       const id = messageIdFor(conv.threadKey, m, occurrences)
       const timestamp = Math.floor(m.timestampMs / 1000)
       const mine = owner !== null && m.senderName !== null && sameName(m.senderName, owner)
-      const found = m.photos.map((p) => source.resolve(p))
+      const found = m.photos.map((p) => source.resolve(p, rel))
       const first = found.findIndex((p) => p !== null)
       const type: MessageType = first >= 0 ? 'image' : m.text !== null ? 'text' : 'other'
       const row: Message = {
@@ -258,22 +258,27 @@ async function importAll(source: ExportSource, opts: ImportOptions, run: ExportI
         reply_to_external_id: null,
         platform: FACEBOOK,
       }
+      /** The first photo goes on the message's own row, each further one on a row of its own. */
+      const addPhotos = (ownRow: string): void => {
+        for (const [n, photo] of found.entries()) {
+          if (photo === null) continue
+          const externalId = n === first ? ownRow : `${id}:p${n + 1}`
+          if (n !== first) photoRows.push({ ...row, external_id: externalId, text: null, type: 'image' })
+          photos.push({ photo, externalId })
+        }
+      }
       if (isLiveMessage(opts.account, chatKey, row, owner !== null)) {
         summary.alreadyLive++
-        // Live capture may have missed the picture; storePhoto leaves one that is there alone.
+        // Live capture stores one picture of a message, and may have missed it;
+        // storePhoto leaves a stored one alone.
         const live = first >= 0 ? liveInstead(opts.account, id) : null
-        if (live?.id === chatId) photos.push({ photo: found[first]!, externalId: live.message })
+        if (live?.id === chatId) addPhotos(live.message)
         continue
       }
       if (mine) summary.ownerMessages++
       summary.photosMissing += found.filter((p) => p === null).length
       rows.push(row)
-      for (const [n, photo] of found.entries()) {
-        if (photo === null) continue
-        const externalId = n === first ? id : `${id}:p${n + 1}`
-        if (n !== first) photoRows.push({ ...row, external_id: externalId, text: null, type: 'image' })
-        photos.push({ photo, externalId })
-      }
+      addPhotos(id)
     }
     getDb().transaction(() => {
       for (const row of rows) {

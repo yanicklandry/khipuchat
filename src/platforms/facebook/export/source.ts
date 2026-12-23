@@ -5,7 +5,8 @@
  * Facebook splits large exports into several zips: pass them all and they
  * are read as one export (the first source that has a path wins). The one
  * exception is a JSON file at the top: encrypted chats exports name every chat
- * `<name>_<n>.json`, so the same name in two downloads is not the same file.
+ * `<name>_<n>.json`, so the same name in two downloads is not the same file:
+ * the later one is listed as `<input number>:<name>`.
  */
 
 import fs from 'fs'
@@ -21,8 +22,11 @@ export interface ExportSource {
   /** The same files grouped by the input (folder or zip) they come from, in input order. */
   groups(): readonly (readonly string[])[]
   read(rel: string): Promise<Buffer>
-  /** Find a path an export file refers to (exact, or under a top folder). */
-  resolve(ref: string): string | null
+  /**
+   * Find a path an export file refers to (exact, or under a top folder): first in
+   * the input that holds `from`, then in all (a split export).
+   */
+  resolve(ref: string, from?: string): string | null
 }
 
 interface Backend {
@@ -75,32 +79,44 @@ async function zipBackend(file: string): Promise<Backend> {
   }
 }
 
+const TOP_JSON = /^[^/]+\.json$/i
+
+/**
+ * Every path suffix that starts at a folder boundary, so a reference written
+ * relative to the export root still resolves when the export sits under a top
+ * folder. A full path wins over a suffix of another one.
+ */
+function addSuffixes(to: Map<string, string>, file: string, name: string): void {
+  const parts = file.split('/')
+  for (let i = 1; i < parts.length; i++) {
+    const suffix = parts.slice(i).join('/')
+    if (!to.has(suffix)) to.set(suffix, name)
+  }
+  to.set(file, name)
+}
+
 export async function openExport(inputs: readonly string[]): Promise<ExportSource> {
   const owner = new Map<string, { backend: Backend; rel: string }>()
   const groups: string[][] = []
+  const all: Map<string, string> = new Map()
+  const perInput = new Map<Backend, Map<string, string>>()
   for (const [i, input] of inputs.entries()) {
     const st = fs.statSync(input)
     const backend = st.isDirectory() ? folderBackend(input) : await zipBackend(input)
     const mine: string[] = []
-    for (const f of backend.files) {
-      const name = owner.has(f) && /^[^/]+\.json$/i.test(f) ? `input-${i + 1}/${f}` : f
-      if (owner.has(name)) continue
+    const own = new Map<string, string>()
+    for (const f of [...backend.files].sort()) {
+      const taken = owner.has(f)
+      const name = taken ? `${i + 1}:${f}` : f
       owner.set(name, { backend, rel: f })
-      mine.push(name)
+      addSuffixes(own, f, name)
+      if (!taken || TOP_JSON.test(f)) mine.push(name)
     }
-    groups.push(mine.sort())
+    perInput.set(backend, own)
+    groups.push(mine)
   }
-  const files = [...owner.keys()].sort()
-  // Every path suffix that starts at a folder boundary, so a reference written
-  // relative to the export root still resolves when the export sits under a top folder.
-  const bySuffix = new Map<string, string>()
-  for (const f of files) {
-    const parts = f.split('/')
-    for (let i = 0; i < parts.length; i++) {
-      const suffix = parts.slice(i).join('/')
-      if (!bySuffix.has(suffix)) bySuffix.set(suffix, f)
-    }
-  }
+  const files = groups.flat().sort()
+  for (const f of files) addSuffixes(all, f, f)
   return {
     files: () => files,
     groups: () => groups,
@@ -108,10 +124,11 @@ export async function openExport(inputs: readonly string[]): Promise<ExportSourc
       const f = owner.get(rel)
       return f ? f.backend.read(f.rel) : Promise.reject(new Error('not in export'))
     },
-    resolve: (ref) => {
+    resolve: (ref, from) => {
       const clean = ref.replace(/\\/g, '/').replace(/^\.?\/+/, '')
       if (clean === '' || clean.split('/').includes('..')) return null
-      return owner.has(clean) ? clean : (bySuffix.get(clean) ?? null)
+      const home = from === undefined ? undefined : owner.get(from)
+      return (home && perInput.get(home.backend)?.get(clean)) ?? all.get(clean) ?? null
     },
   }
 }
