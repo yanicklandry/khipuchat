@@ -393,7 +393,7 @@ By default Facebook Messenger syncs through Beeper Desktop. With `FACEBOOK_BACKE
 khipu import facebook-export ~/Downloads/facebook-*.zip
 ```
 
-The import stores each conversation as a Facebook chat with its messages and photos, repairs accented letters and emoji, and prints only counts. Re-running never duplicates. It finds which participant is you from the export itself; if it cannot, it says so, and you re-run with `--me "Your Name"` (your name as shown in the export). `--account <name>` stores the history under another Facebook account. The secure storage format is not publicly documented: files the importer does not recognise are counted as skipped, not guessed at.
+The import stores each conversation as a Facebook chat with its messages and photos, repairs accented letters and emoji, and prints only counts. A message with several photos becomes one entry per photo. Videos, GIFs, voice messages and other files are not copied: only the message entry is kept. Re-running never duplicates, and it restores any photo whose stored file has gone missing. It finds which participant is you from the export itself; if it cannot, it says so, and you re-run with `--me "Your Name"` (your name as shown in the export). `--account <name>` stores the history under another Facebook account. The secure storage format is not publicly documented: files the importer does not recognise are counted as skipped, not guessed at.
 
 ### Live capture with fbbridge (macOS)
 
