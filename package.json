@@ -80,6 +80,9 @@
     },
     "chromium-bidi": {
       "zod": "^4.6.6"
+    },
+    "htmlparser2": {
+      "domutils": "^4.1.0"
     }
   }
 }
