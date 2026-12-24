@@ -143,6 +143,8 @@ export class FakeSlack {
         if (!w.conversations.some((c) => c.id === ch)) return json({ ok: false, error: 'channel_not_found' })
         const oldest = params['oldest']
         const latest = params['latest']
+        // The live API rejects a zero ts.
+        if (oldest !== undefined && cmpTs(oldest, '0') <= 0) return json({ ok: false, error: 'invalid_ts_oldest' })
         const items = (w.history.get(ch) ?? [])
           .filter((m) => (oldest === undefined || cmpTs(m.ts, oldest) > 0) && (latest === undefined || cmpTs(m.ts, latest) < 0))
           .sort((a, b) => cmpTs(b.ts, a.ts))

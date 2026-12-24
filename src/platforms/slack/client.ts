@@ -115,7 +115,8 @@ export function createSlackClient(transport: SlackTransport, options: { teamId?:
 
     fetchHistory(channelId, window, deadline) {
       const params: Record<string, string> = { channel: channelId }
-      if (window.oldest !== undefined) params['oldest'] = window.oldest
+      // Slack rejects a zero ts (invalid_ts_oldest); without the parameter it reads from the start.
+      if (window.oldest !== undefined && compareTs(window.oldest, '0') > 0) params['oldest'] = window.oldest
       if (window.latest !== undefined) params['latest'] = window.latest
       const after = window.oldest
       const before = window.latest

@@ -135,6 +135,50 @@ describe('ChannelSync', () => {
     expect(await pollConversation(h.deps, view(), null)).toEqual({ kind: 'stop', failure: { kind: 'auth', code: 'token_revoked' } })
   })
 
+  it('reads the first message of a conversation that was empty when first read', async () => {
+    const { h, chatId, view } = setup({ SLACK_BACKFILL_DAYS: '0' })
+    expect(await initializeConversation(h.deps, view(), null)).toMatchObject({ kind: 'ok', stored: 0 })
+    expect(await pollConversation(h.deps, view(), null)).toMatchObject({ kind: 'ok', stored: 0 })
+    expect(h.slack.callsOf('conversations.history').at(-1)?.params).not.toHaveProperty('oldest')
+    h.slack.post('T1', 'C1', msg(ts(1), 'first'))
+    expect(await pollConversation(h.deps, view(), null)).toMatchObject({ kind: 'ok', stored: 1 })
+    expect(view().state.cursorTs).toBe(ts(1))
+    expect(messagesOf(h.db, chatId).map((r) => r.text)).toEqual(['first'])
+  })
+
+  it.each(['first read', 'stored zero position'])('keeps the history depth of a conversation with only older messages (%s)', async (from) => {
+    const { h, chatId, view } = setup({ SLACK_BACKFILL_DAYS: '1' })
+    h.slack.post('T1', 'C1', msg('1699000000.000000', 'too old'))
+    if (from === 'first read') await initializeConversation(h.deps, view(), null)
+    else h.store.setCursor('acme', 'C1', '0.000000', 0)
+    expect(await pollConversation(h.deps, view(), null)).toMatchObject({ kind: 'ok', stored: 0 })
+    // The position is fixed at the first read: a message is not lost when the next poll comes days later.
+    h.slack.post('T1', 'C1', msg(ts(1), 'new'))
+    h.clock.advance(5 * 86_400_000)
+    expect(await pollConversation(h.deps, view(), null)).toMatchObject({ kind: 'ok', stored: 1 })
+    expect(messagesOf(h.db, chatId).map((r) => r.text)).toEqual(['new'])
+  })
+
+  it('does not count the start position of an empty conversation as activity', async () => {
+    const { h, view } = setup({ SLACK_BACKFILL_DAYS: '1' })
+    await initializeConversation(h.deps, view(), null)
+    await pollConversation(h.deps, view(), null)
+    expect(view().state).toMatchObject({ cursorTs: '1699913600.000000', lastActivityTs: null, lastPolledAt: h.clock.now() })
+  })
+
+  it('closes the gap of a partial read that started from a stored zero position', async () => {
+    const { h, chatId, view } = setup({ SLACK_BACKFILL_DAYS: '1' })
+    h.store.setCursor('acme', 'C1', '0.000000', 0)
+    h.slack.pageSize = 2
+    for (let i = 1; i <= 6; i++) h.slack.post('T1', 'C1', msg(ts(i)))
+    let n = 0
+    h.slack.overrides.push((c) => (c.method === 'conversations.history' && n++ === 1 ? json({ ok: false }, 429, { 'Retry-After': '600' }) : null))
+    expect((await pollConversation(h.deps, view(), h.clock.now() + 10_000)).kind).toBe('partial')
+    h.clock.advance(3 * 86_400_000)
+    expect((await pollConversation(h.deps, view(), null)).kind).toBe('ok')
+    expect(messagesOf(h.db, chatId).map((r) => r.external_id)).toEqual([1, 2, 3, 4, 5, 6].map(ts))
+  })
+
   it('does not duplicate messages read twice', async () => {
     const { h, chatId, view } = setup()
     h.slack.post('T1', 'C1', msg(ts(1)))
