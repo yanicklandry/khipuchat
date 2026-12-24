@@ -64,6 +64,8 @@ export interface SlackStateStore {
   getChannel(account: string, channelId: string): ChannelState | null
   upsertChannel(account: string, channelId: string, chatId: number, init: Partial<ChannelState>): ChannelState
   setCursor(account: string, channelId: string, cursorTs: string, lastPolledAt: number): void
+  /** Read position of a conversation with no message yet; unlike setCursor, it is not activity. */
+  setStart(account: string, channelId: string, cursorTs: string, lastPolledAt: number | null): void
   markPolled(account: string, channelId: string, lastPolledAt: number): void
   setBackfill(account: string, channelId: string, beforeTs: string | null, done: boolean): void
   setPending(account: string, channelId: string, lowTs: string | null, highTs: string | null): void
@@ -170,6 +172,10 @@ export function createSlackStateStore(db: Database.Database): SlackStateStore {
       const activity = maxTs(current.lastActivityTs, cursorTs)
       db.prepare('UPDATE slack_channel_state SET cursor_ts = ?, last_activity_ts = ?, last_polled_at = ? WHERE account = ? AND channel_id = ?')
         .run(cursor, activity, lastPolledAt, account, channelId)
+    },
+    setStart(account, channelId, cursorTs, lastPolledAt) {
+      db.prepare('UPDATE slack_channel_state SET cursor_ts = ?, last_polled_at = ? WHERE account = ? AND channel_id = ?')
+        .run(cursorTs, lastPolledAt, account, channelId)
     },
     markPolled(account, channelId, lastPolledAt) {
       db.prepare('UPDATE slack_channel_state SET last_polled_at = ? WHERE account = ? AND channel_id = ?')

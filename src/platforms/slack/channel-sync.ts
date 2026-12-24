@@ -37,7 +37,7 @@ export function makeStoreMessage(
   }
 }
 
-/** Read position of a conversation that had no message when it was first read. */
+/** Read position of a conversation that had no message when it was first read, with no history depth limit. */
 export const EMPTY_CURSOR = '0.000000'
 
 function failed(deps: ChannelSyncDeps, view: ConversationView, failure: SlackFailure): PollOutcome {
@@ -91,6 +91,12 @@ function afterThreads(threads: ThreadSyncOutcome, stored: number, batch: Message
  */
 export async function pollConversation(deps: ChannelSyncDeps, view: ConversationView, deadline: number | null): Promise<PollOutcome> {
   let cursor = view.state.cursorTs ?? EMPTY_CURSOR
+  // Rows stored before the depth limit was used as the start: without it, this read would pass the limit.
+  // Stored before the read, so a read that stops early resumes from the same start.
+  if (cursor === EMPTY_CURSOR) {
+    cursor = startPosition(deps)
+    deps.store.setStart(deps.account, view.id, cursor, view.state.lastPolledAt)
+  }
   let stored = 0
   const { pendingLowTs, pendingHighTs } = view.state
   if (pendingLowTs !== null && pendingHighTs !== null && compareTs(pendingHighTs, cursor) > 0) {
@@ -139,15 +145,22 @@ function depthBound(deps: ChannelSyncDeps): string | undefined {
   return `${Math.floor((deps.now() - days * 86_400_000) / 1000)}.000000`
 }
 
+/** Read position of a conversation with no message inside the history depth: later messages are all newer. */
+function startPosition(deps: ChannelSyncDeps): string {
+  return depthBound(deps) ?? EMPTY_CURSOR
+}
+
 /** First page of a conversation without a read position, as a historical import (4.6, 7.4). */
 export async function initializeConversation(deps: ChannelSyncDeps, view: ConversationView, deadline: number | null): Promise<PollOutcome> {
   return deps.historical(async () => {
-    const res = await deps.client.fetchHistory(view.id, { maxPages: 1, oldest: depthBound(deps) }, deadline)
+    const start = startPosition(deps)
+    const res = await deps.client.fetchHistory(view.id, { maxPages: 1, oldest: start }, deadline)
     if (!res.ok) return failed(deps, view, res.failure)
     const batch = res.value
     const stored = await storeBatch(deps, view, batch)
     const threads = await syncThreads(deps, view, batch, deadline, false)
-    deps.store.setCursor(deps.account, view.id, batch.newestTs ?? EMPTY_CURSOR, deps.now())
+    if (batch.newestTs !== null) deps.store.setCursor(deps.account, view.id, batch.newestTs, deps.now())
+    else deps.store.setStart(deps.account, view.id, start, deps.now())
     deps.store.setBackfill(deps.account, view.id, batch.oldestTs, batch.complete || batch.oldestTs === null)
     return afterThreads(threads, stored, null)
   })
