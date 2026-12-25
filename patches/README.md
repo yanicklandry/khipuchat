@@ -34,3 +34,14 @@ chromium-bidi for `protocol: 'webDriverBiDi'` or Firefox.
 
 **Remove** the patch and the `chromium-bidi` override once the puppeteer used by whatsapp-web.js ships a
 chromium-bidi that depends on zod 4 (the latest chromium-bidi releases already do).
+
+## @huggingface+transformers+4.3.2.patch
+
+`FileResponse`, what the file cache returns for a cached model file, opened a read stream in its constructor and
+pushed the whole file into memory whether or not anyone read it. Model files are loaded by onnxruntime from their
+path, so every model load read the 90 MB `model.onnx` once for nothing. On a busy disk that read was still running
+when a command tried to end: the exit was forced ("still busy 1 s after shutdown"). The patch opens the file on the
+first read (`pull` with `highWaterMark: 0`) in `dist/transformers.node.mjs` and `.cjs`.
+`tests/transformers-file-cache.test.ts` fails when the patch is not applied.
+
+**Remove** the patch and that test once a transformers release opens the file lazily.

@@ -1,6 +1,6 @@
 # Implementation Plan
 
-- [ ] 1. Implement khipu command router
+- [x] 1. Implement khipu command router
 - [x] 1.1 Implement `src/khipu.ts` command router
   - Implement `resolveCommand(argv: readonly string[]): CommandResolution` as a pure function with no I/O: map operational subcommands (`mcp`, `web`, `setup-claude`, `setup-sync`, `index`) to their role scripts; map `sync all` / `sync` (no arg) to `src/sync-all.ts`; map `sync <platform>` to `src/platforms/<platform>/sync.ts` for known platforms; forward all query subcommands (`search`, `semantic-search`, `semantic-contacts`, `list-chats`, `find-chat`, `messages`, `summary`) to `src/cli.ts` with argv unchanged; return `kind: 'error'` for unknown subcommands or unknown platforms; return `kind: 'help'` for empty argv.
   - Import `PLATFORMS` from `src/sync-all.ts` as the single source of truth for platform names; do not hardcode a separate list in this file.
@@ -17,7 +17,7 @@
   - After `npm link`, running `khipu` in the terminal prints usage and exits 0; running `khipu mcp` starts the MCP server over stdio.
   - _Requirements: 5.1_
 
-- [ ] 2. Write khipu router tests
+- [x] 2. Write khipu router tests
 - [x] 2.1 Unit tests for `resolveCommand`
   - Test each operational subcommand (`mcp`, `web`, `setup-claude`, `setup-sync`, `index`) resolves to the correct script path with `kind: 'run'`.
   - Test `resolveCommand(['sync', 'all'])` and `resolveCommand(['sync'])` both resolve to `src/sync-all.ts`.
@@ -37,7 +37,7 @@
   - _Requirements: 5.1_
   - _Depends: 1.1, 1.2_
 
-- [ ] 3. Update packaging, policy, and documentation
+- [x] 3. Update packaging, policy, and documentation
 - [x] 3.1 (P) Update `Dockerfile` to install and use the `khipu` command
   - Retain the existing multi-stage build structure (`builder` stage + runtime stage on `node:20-alpine`).
   - Add `ENV PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true` before `npm ci` in the builder stage to prevent Chromium download failure on Alpine.
@@ -76,7 +76,7 @@
   - _Requirements: 5.2, 5.3, 6.1, 6.2, 6.3, 6.4_
   - _Boundary: README.md_
 
-- [ ] 4. Verify existing CI and release workflows meet requirements
+- [x] 4. Verify existing CI and release workflows meet requirements
 - [x] 4.1 Audit `.github/workflows/ci.yml` and `.github/workflows/release.yml`
   - Read `ci.yml` and confirm: trigger covers `push` and `pull_request` to `main`; job runs on `ubuntu-latest`; uses Node 20; runs `npm ci` then `npm test`; a test failure will mark the check failed.
   - Read `release.yml` and confirm: trigger is `push: tags: ['v*']`; uses QEMU and Buildx for multi-arch; authenticates to `ghcr.io` using `GITHUB_TOKEN` only (no manually created secrets); builds and pushes `linux/amd64,linux/arm64`; tags the image with the git tag version and `latest`.
