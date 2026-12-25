@@ -132,7 +132,7 @@ describe('manual receive mode', () => {
   })
 
   it('stores nothing and succeeds for the empty answers', async () => {
-    const store = vi.fn()
+    const store = vi.fn(() => true)
     for (const answer of [[], {}, null, undefined]) {
       receive = () => answer
       expect(await drainReceive(fakeClient(), 1, store)).toBeNull()
@@ -147,6 +147,16 @@ describe('manual receive mode', () => {
     await adapter().syncIncremental!(getDb(), new Date(T))
     expect(storedWhenAsked).toEqual([0, BATCH_SIZE])
     expect(texts()).toHaveLength(BATCH_SIZE + 1)
+  })
+
+  it('takes no more when a batch could not be stored', async () => {
+    const batch = Array.from({ length: BATCH_SIZE }, (_, i) => item(i))
+    refuseText('text 7')
+    const asked = vi.fn(() => batch)
+    receive = asked
+    await expect(adapter().syncIncremental!(getDb(), new Date(T))).rejects.toThrow(/1 received message\(s\) could not be stored/)
+    expect(asked).toHaveBeenCalledTimes(1)
+    expect(readPending(waiting())).toEqual([item(7)])
   })
 
   it('creates no chat for a typing notice or a receipt', async () => {

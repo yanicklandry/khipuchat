@@ -10,7 +10,7 @@
 
 /** `INFO  SocketHandler - ...`, or with a time and a thread in front when the daemon runs with `-v`. */
 const LOGGER_LINE =
-  /^(?:\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d) \[.*\] )?(?:TRACE|DEBUG|INFO|WARN|ERROR) +[A-Za-z][\w.$]* - /
+  /^(?:\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:?\d\d) \[.*\] )?(?:TRACE|DEBUG|INFO|WARN|ERROR) +[A-Za-z][\w.$]* - /
 const EXCEPTION_LINE = /^[a-z]\w*(?:\.[\w$]+)*\.[\w$]*(?:Exception|Error|Throwable)(?:: .*)?$/
 const TRACE_LINE = /^(?:\t+(?:at |\.\.\. \d+ |Suppressed: |Caused by: )|Caused by: )/
 /** What the Java runtime itself warns about, followed by an empty line. */
@@ -65,12 +65,13 @@ function readHeader(lines: readonly string[], at: number): { from: string; self:
 }
 
 /**
- * Every complete entry ends with an empty line. After it, a logger line and
- * whatever follows (an exception message may span lines) belong to the program.
- * Before it, a logger line may as well be part of a message: parse.ts decides.
+ * Every complete entry ends with an empty line. After the last one, a logger
+ * line and whatever follows (an exception message may span lines) belong to the
+ * program. Before it, a line of the program (a runtime warning has an empty line
+ * of its own) may as well be part of a message: parse.ts decides.
  */
 function entryLines(all: readonly Line[]): Pick<LogEntry, 'lines' | 'withLoggerLines'> {
-  const end = all.reduce((last, l, i) => (!l.logger && l.text === '' ? i + 1 : last), 0)
+  const end = all.reduce((last, l, i) => (l.text === '' ? i + 1 : last), 0)
   const after = all.slice(end)
   const drop = end > 0 && after[0]?.logger === true && !after.some((l) => l.text.startsWith(HEADER_START))
   const kept = drop ? all.slice(0, end) : all

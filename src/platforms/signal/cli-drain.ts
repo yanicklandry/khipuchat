@@ -55,18 +55,20 @@ function hasNoEnvelope(item: unknown): boolean {
 
 /**
  * Hands every queued message to `store`, one batch at a time, as raw items still
- * to be read with extractEnvelope. Returns why it stopped early, or null.
+ * to be read with extractEnvelope. Returns why the daemon could not, or null.
+ * When `store` answers false (it could not store them all) no more are taken:
+ * the rest is safer on the Signal server.
  */
 export async function drainReceive(
   client: SignalCliClient,
   timeoutSeconds: number,
-  store: (items: readonly unknown[]) => void,
+  store: (items: readonly unknown[]) => boolean,
 ): Promise<Error | null> {
   let arrived: unknown[] = []
-  const flush = (): void => {
+  const flush = (): boolean => {
     const batch = arrived
     arrived = []
-    if (batch.length > 0) store(batch)
+    return batch.length === 0 || store(batch)
   }
   // Only a daemon in the default mode pushes messages to a connected client.
   client.onReceive((env) => arrived.push(env))
@@ -81,8 +83,9 @@ export async function drainReceive(
     const isList = Array.isArray(result)
     if (isList) arrived.push(...(result as unknown[]).filter((item) => !hasNoEnvelope(item)))
     else if (!isEmptyAnswer(result)) arrived.push(result)
-    flush()
+    const stored = flush()
     if (!isList) return isEmptyAnswer(result) ? null : receiveError('unexpected answer to "receive" (not a list)')
-    if ((result as unknown[]).length < BATCH_SIZE) return null
+    // The limit also counts messages signal-cli takes but does not hand over, so a full batch may look smaller.
+    if (!stored || (result as unknown[]).length < BATCH_SIZE / 2) return null
   }
 }

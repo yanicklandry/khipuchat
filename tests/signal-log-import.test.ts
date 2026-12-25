@@ -182,6 +182,12 @@ describe('khipu import signal-daemon-log', () => {
     expect(getDb().prepare('SELECT name FROM chats').pluck().all()).toEqual(['Alice Example'])
   })
 
+  it('skips and reports an own message without a destination', async () => {
+    expect(await run([], io(sent('<unknown>', T, ['  Body: hi'])))).toBe(0)
+    expect(rows()).toEqual([])
+    expect(out.join('\n')).toMatch(/1 messages? .*(sender|destination)/)
+  })
+
   it('refuses a log of two receiving accounts', async () => {
     const other = LOG.replaceAll(`to ${ME.number}`, 'to +15550009999')
     expect(await run(['--dry-run'], io(LOG + other))).toBe(1)
@@ -205,13 +211,41 @@ describe('reading the log', () => {
   })
 
   it('drops what the program prints after an entry', () => {
-    const one = received(alice, T, ['Body: one'])
+    const one = received(alice, T, ['Body: one', 'With profile key'])
     for (const noise of [
       'ERROR Job - failed\njava.lang.Error: x\n\tat a.b.C(D.java:1)\n',
       'ERROR Job - failed\njava.io.IOException: first\nsecond line\n\tat a.b.C(D.java:1)\n',
-      '2025-01-02T03:04:05.678+01:00 [main] INFO  o.a.s.Main - verbose\n',
-      'WARNING: A restricted method in java.lang.System has been called\nWARNING: java.lang.System::load has been called by a.B\nWARNING: Restricted methods will be blocked in a future release\n\n',
+      '2025-01-02T03:04:05.678+0100 [main] INFO  o.a.s.Main - verbose\n',
+      'WARNING: A restricted method in java.lang.System has been called\nWARNING: java.lang.System::load has been called by a.B\nWARNING: Restricted methods will be blocked in a future release\n\nINFO  App - go\n',
     ]) expect(read(one + noise + received(alice, T + 1, ['Body: two']))).toEqual({ bodies: ['one', 'two'], unreadable: 0, other: 0 })
+  })
+
+  it('takes a runtime warning at the end of a text for neither', () => {
+    const pasted = received(alice, T, ['Body: I get this:', '', 'WARNING: A restricted method in java.lang.System has been called'])
+    expect(read(pasted + 'INFO  App - go\n')).toEqual({ bodies: [], unreadable: 1, other: 0 })
+  })
+
+  it('keeps an entry whose text is the same with or without the logger line', () => {
+    const [heading, item, ...fields] = image('', 'a.jpg')
+    const lines = ['Body: x', 'With profile key', heading!, item!, ...fields.slice(0, 4), '  Filename: a.jpg', 'WARN  Pool - slow', ...fields.slice(4)]
+    expect(read(received(alice, T, lines))).toEqual({ bodies: ['x'], unreadable: 0, other: 0 })
+  })
+
+  it('gives up fast on an unreadable album', () => {
+    const file = image('', 'a.jpg').slice(1)
+    const album = Array.from({ length: 20 }, () => [...file.slice(0, 5), '  Filename: a.jpg', ...file.slice(5)]).flat()
+    const good = ['Body: x', 'With profile key', 'Attachments:', ...album]
+    const start = Date.now()
+    expect(read(received(alice, T, good) + 'SLF4J: x\n')).toEqual({ bodies: [], unreadable: 1, other: 0 })
+    expect(Date.now() - start).toBeLessThan(2000)
+    expect(parseLog(received(alice, T, good)).messages[0]!.data.attachments).toHaveLength(20)
+  })
+
+  it('reads polls, and keeps a text that only starts like one', () => {
+    const poll = ['Body: x', 'Poll Create: "Where', 'to?" (single)', '- here', '- there']
+    expect(read(received(alice, T, poll)).bodies).toEqual(['x'])
+    const words = ['team', 'Poll Create: where do we eat?', '- sushi', 'Poll Vote: please all answer']
+    expect(read(received(alice, T, [`Body: ${words[0]}`, ...words.slice(1)])).bodies).toEqual([words.join('\n')])
   })
 
   it('never stores a field it cannot read as text', () => {
@@ -221,6 +255,7 @@ describe('reading the log', () => {
       ['Body: x', ...image('', 'a.jpg'), '  Colour: red'],
       ['Body: x', 'Quote:', `  Id: ${T}`, '  Colour: red'],
       ['Body: x', 'Envelope from: “Al'],
+      ['Body: x', 'Mentions:', '- “Al', `ice” ${ALICE.number}: 0 (length: 1)`],
     ]
     for (const lines of odd) expect(read(received(alice, T, lines)), lines.join('|')).toEqual({ bodies: [], unreadable: 1, other: 0 })
   })

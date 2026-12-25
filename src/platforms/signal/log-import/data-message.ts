@@ -35,7 +35,10 @@ const FIELD_HEADS: ReadonlyArray<[RegExp, RegExp]> = [
   [/^Previews:$/, /^ *- Preview$/],
   [/^Contacts:$/, /^ *- Contact:$/],
   [/^Attachments:$/, /^ *- Attachment:$/],
-  [/^(?:Mentions|Text styles):$/, new RegExp(`^ *${RANGE}$`, 's')],
+  [/^- Attachment:$/, /^ *Content-Type: /],
+  [/^- Preview$/, /^ *Title: /],
+  // A name may hold a line break, so that only its opening quote is on the line.
+  [/^(?:Mentions|Text styles):$/, new RegExp(`^ *(?:- “.*|${RANGE})$`, 's')],
 ]
 
 /**
@@ -85,6 +88,15 @@ function attachment(indent: string, keep: boolean): S {
     optional(line(p(String.raw`Dimensions: (\d+)x(\d+)`), read((g) => ({ width: side(g[1]), height: side(g[2]) })))),
     optional(line(p('Stored plaintext in: .+'))),
   )
+}
+
+/** `Poll Create: "question" (multi)`, then the options; both may hold line breaks. */
+function pollCreate(indent: string): S {
+  return function* (lines, at, draft) {
+    if (!lines[at]?.startsWith(`${indent}Poll Create: "`)) return
+    const end = lines.findIndex((l, i) => i >= at && /" \((?:multi|single)\)$/.test(l))
+    if (end >= 0) yield* text<DataDraft>('')(lines, end, draft)
+  }
 }
 
 /** Matches every field from `Message timestamp` on, each line starting with `indent`. */
@@ -140,9 +152,9 @@ export function dataMessage(indent: string): S {
     list('Mentions:', RANGE),
     list('Text styles:', RANGE),
     optional(seq<DataDraft>(line(p('Attachments:')), many(seq<DataDraft>(line(p('- Attachment:')), attachment(deep, true))))),
-    optional(text(`${indent}Poll Create: `)),
-    flag('Poll Vote: .+'),
-    flag('Poll Terminate: .+'),
+    optional(pollCreate(indent)),
+    flag(String.raw`Poll Vote: ".+" \(${TIME}\) selected [\d,]* \(vote #\d+\)`),
+    flag(`Poll Terminate: ${TIME}`),
     section('Pin Message:'),
     section('Unpin Message:'),
     section('Admin Delete:'),

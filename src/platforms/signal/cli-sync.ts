@@ -103,7 +103,11 @@ async function drainOnce(db: Database.Database, account: string, opts: SignalCli
     const waiting = readPending(file)
     const result = nothingStored()
     storeItems(waiting, account, names, result)
-    const drainError = await drainReceive(client, DRAIN_SECONDS, (items) => storeItems(items, account, names, result))
+    const drainError = await drainReceive(client, DRAIN_SECONDS, (items) => {
+      const before = result.kept.length
+      storeItems(items, account, names, result)
+      return result.kept.length === before
+    })
     const { messages, noChat, imagesByChat, kept, reason } = result
     const notStored = keepForNextSync(file, waiting, kept, reason)
 

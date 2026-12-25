@@ -52,6 +52,8 @@ function parseSent(entry: LogEntry, lines: readonly string[]): ParsedEntry {
   const data = matchAll(SENT_DATA, rest, EMPTY_DATA)
   if (!data) return { kind: 'unreadable' }
   if (data.groupId !== null) return message(entry, data, { to: null })
+  // As in the JSON, which then has no destination: the caller counts it as a message without a chat.
+  if (head.draft.to === '<unknown>') return message(entry, data, { to: null })
   const to = parseContact(head.draft.to)
   // Several destinations without a group: signal-cli gives no single chat for it.
   if (!to || /” \S+, “/s.test(head.draft.to)) return { kind: 'unreadable' }
@@ -66,12 +68,13 @@ function message(entry: LogEntry, data: DataDraft, sent: LogMessage['sent']): Pa
 
 /**
  * A line that looks like the program's own may be one the sender pasted. When the
- * entry reads as a message with that line in its text, nothing tells which it is.
+ * entry reads as another message with that line in its text, nothing tells which it is.
  */
 export function parseEntry(entry: LogEntry): ParsedEntry {
   const parsed = parseLines(entry, entry.lines)
   if (parsed.kind !== 'message' || entry.withLoggerLines === null) return parsed
-  return parseLines(entry, entry.withLoggerLines).kind === 'message' ? { kind: 'unreadable' } : parsed
+  const other = parseLines(entry, entry.withLoggerLines)
+  return other.kind === 'message' && JSON.stringify(other) !== JSON.stringify(parsed) ? { kind: 'unreadable' } : parsed
 }
 
 function parseLines(entry: LogEntry, all: readonly string[]): ParsedEntry {

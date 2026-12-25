@@ -32,12 +32,24 @@ export function text<T>(prefix: string, isField: IsField, read?: (draft: T, valu
   }
 }
 
+/**
+ * One after the other. What follows depends on the position only, not on the
+ * draft, so each position is tried once per step, with its first draft: without
+ * this an entry that does not match takes exponential time.
+ */
 export function seq<T>(...steps: ReadonlyArray<Step<T>>): Step<T> {
-  return function* run(lines, at, draft): Iterable<Match<T>> {
-    const [first, ...rest] = steps
-    if (!first) { yield { next: at, draft }; return }
-    const after = seq(...rest)
-    for (const m of first(lines, at, draft)) yield* after(lines, m.next, m.draft)
+  return function* (lines, start, startDraft) {
+    const tried = steps.map(() => new Set<number>())
+    function* run(i: number, at: number, draft: T): Iterable<Match<T>> {
+      const step = steps[i]
+      if (!step) { yield { next: at, draft }; return }
+      for (const m of step(lines, at, draft)) {
+        if (tried[i]!.has(m.next)) continue
+        tried[i]!.add(m.next)
+        yield* run(i + 1, m.next, m.draft)
+      }
+    }
+    yield* run(0, start, startDraft)
   }
 }
 
@@ -50,10 +62,21 @@ export function optional<T>(step: Step<T>): Step<T> {
   }
 }
 
-/** One or more. */
+/** One or more, as many as there are; each position is tried once, as in seq. */
 export function many<T>(step: Step<T>): Step<T> {
-  return function* (lines, at, draft): Iterable<Match<T>> {
-    for (const m of step(lines, at, draft)) yield* optional(many(step))(lines, m.next, m.draft)
+  return function* (lines, start, startDraft) {
+    const tried = new Set<number>()
+    function* run(at: number, draft: T, first: boolean): Iterable<Match<T>> {
+      let any = false
+      for (const m of step(lines, at, draft)) {
+        any = true
+        if (tried.has(m.next)) continue
+        tried.add(m.next)
+        yield* run(m.next, m.draft, false)
+      }
+      if (!any && !first) yield { next: at, draft }
+    }
+    yield* run(start, startDraft, true)
   }
 }
 
