@@ -312,6 +312,25 @@ describe('signal: a full history that stops part way', () => {
     expect(stored('signal', '1')).toEqual([11, 12, 13, 14, 15])
   })
 
+  it.each([[[3], 4], [[1, 7, 13, 19, 25, 26], 51]])('--force (at %j h) rescues what is readable of a chat never read whose old page never loads', async (hours, retryHour) => {
+    expect(await syncAt(signalAdapter, 0)).toBe(true)
+    server.chats[3] = [{ id: 31, at: T0 - 40 * H }, { id: 32, at: T0 + H / 2 }]
+    server.unreadable.add(31)
+    // Incremental runs first (until quarantine in the second case), then the --force.
+    for (const hour of hours.slice(0, -1)) await syncAt(signalAdapter, hour)
+    expect(await syncAt(signalAdapter, hours.at(-1)!, ['--force'])).toBe(true)
+    expect(record('signal', '3')?.sinceAt).toBe(0)
+
+    server.chats[3].push({ id: 33, at: T0 + (retryHour - 0.5) * H })
+    await syncAt(signalAdapter, retryHour)
+    expect(stored('signal', '3')).toEqual([32, 33])
+    expect(record('signal', '3')?.sinceAt).toBe(0)
+
+    server.unreadable.clear()
+    expect(await syncAt(signalAdapter, retryHour + 1, ['--retry-quarantined'])).toBe(true)
+    expect(stored('signal', '3')).toEqual([31, 32, 33])
+  })
+
   it.each(['every chat fails', 'the chat list fails'])('--force, a chat never read, then %s: the chat stays first-time', async (reason) => {
     expect(await syncAt(signalAdapter, 0)).toBe(true)
     server.chats = { 3: [{ id: 31, at: T0 - 40 * H }, { id: 32, at: T0 + 2 * H }], ...server.chats }

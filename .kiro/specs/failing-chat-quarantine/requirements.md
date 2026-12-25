@@ -5,7 +5,7 @@ Telegram, Signal and Facebook incremental syncs reject the run when a chat fails
 
 Terms:
 - **Run**: one incremental sync of one platform account (a daemon cycle or a one-shot `khipu sync <platform>`).
-- **Full sync** (added 2026-12-25): a first sync or a `--force` re-read. Requirements 1, 2.3, 2.4, 3.3 and 4.4 also apply to the Signal and Telegram full syncs, with two differences: a recorded failure does not reject the run, and the position is 0 for a chat never read. See "Full syncs" in design.md.
+- **Full sync** (added 2026-12-25): a first sync or a `--force` re-read. Requirements 1, 2.2 to 2.5, 3.1, 3.3, 4.3 and 4.4 also apply to the Signal and Telegram full syncs, with two differences: a recorded failure does not reject the run, and the position is 0 for a chat never read. See "Full syncs" in design.md.
 - **Account sync time**: `sync_state.last_synced_at`, the `since` of the next incremental run.
 - **Chat position**: the time from which a chat with a failure record must be re-read (`since_at`).
 - **Quarantine thresholds**: at least `KHIPU_QUARANTINE_AFTER_RUNS` consecutive failed runs (default 5) AND at least `KHIPU_QUARANTINE_AFTER_HOURS` hours since the first failure of the streak (default 24).
