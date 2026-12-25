@@ -7,6 +7,7 @@ import { loadRegistry } from '../account-registry'
 import { ArchiveReadError, openArchiveReadOnly, type ArchiveFreshnessReader } from '../db-readonly'
 import type { Platform } from '../platforms/types'
 import { PLATFORMS } from '../sync-all'
+import { formatAge } from './format'
 import { sanitizeLogMessage, type AccountStatus } from './sync-log'
 import { describeQuarantineRule, syncCommand, type ChatFailureRecord, type QuarantineSettings } from '../platforms/chat-quarantine-settings'
 import type { Finding } from './types'
@@ -14,7 +15,8 @@ import type { Finding } from './types'
 const CHECK = 'freshness'
 const QUARANTINE_CHECK = 'chat quarantine'
 const MAX_LISTED_CHATS = 5
-const HOUR_MS = 3_600_000
+
+export { formatAge }
 
 export interface ArchiveAccount {
   readonly platform: Platform
@@ -173,13 +175,6 @@ export function checkFreshness(input: FreshnessInput): Finding[] {
       message: `${parts.join(', ')}${stale ? ` (threshold ${formatAge(staleMs)})` : ''}`,
     }
   })
-}
-
-/** "45 min", "5 h", "12 d". */
-export function formatAge(ms: number): string {
-  if (ms < HOUR_MS) return `${Math.max(0, Math.floor(ms / 60_000))} min`
-  if (ms < 48 * HOUR_MS) return `${Math.floor(ms / HOUR_MS)} h`
-  return `${Math.floor(ms / (24 * HOUR_MS))} d`
 }
 
 export interface QuarantineInput {

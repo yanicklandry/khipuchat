@@ -22,7 +22,8 @@ export interface ChannelSyncDeps extends ThreadSyncDeps {
 
 export type PollOutcome =
   | { readonly kind: 'ok'; readonly stored: number; readonly threadsChecked: number }
-  | { readonly kind: 'partial'; readonly stored: number; readonly failure: SlackFailure | null }
+  /** unread: the history read itself did not happen, so it says nothing about the conversation */
+  | { readonly kind: 'partial'; readonly stored: number; readonly failure: SlackFailure | null; readonly unread?: boolean }
   | { readonly kind: 'skipped'; readonly failure: SlackFailure }
   | { readonly kind: 'stop'; readonly failure: SlackFailure }
 
@@ -40,10 +41,11 @@ export function makeStoreMessage(
 /** Read position of a conversation that had no message when it was first read, with no history depth limit. */
 export const EMPTY_CURSOR = '0.000000'
 
-function failed(deps: ChannelSyncDeps, view: ConversationView, failure: SlackFailure): PollOutcome {
+/** marksPoll false: a failing history import must not push back the next read of new messages. */
+function failed(deps: ChannelSyncDeps, view: ConversationView, failure: SlackFailure, marksPoll = true): PollOutcome {
   if (failure.kind === 'auth' || failure.kind === 'restricted') return { kind: 'stop', failure }
-  if (failure.kind === 'deadline' || failure.kind === 'rate_limited') return { kind: 'partial', stored: 0, failure }
-  deps.store.markPolled(deps.account, view.id, deps.now())
+  if (failure.kind === 'deadline' || failure.kind === 'rate_limited') return { kind: 'partial', stored: 0, failure, unread: true }
+  if (marksPoll) deps.store.markPolled(deps.account, view.id, deps.now())
   return { kind: 'skipped', failure }
 }
 
@@ -118,7 +120,7 @@ export async function pollConversation(deps: ChannelSyncDeps, view: Conversation
     deps.store.setPending(deps.account, view.id, null, null)
   }
   const res = await deps.client.fetchHistory(view.id, { oldest: cursor }, deadline)
-  if (!res.ok) return stored > 0 ? { kind: 'partial', stored, failure: res.failure } : failed(deps, view, res.failure)
+  if (!res.ok) return stored > 0 ? { kind: 'partial', stored, failure: res.failure, unread: true } : failed(deps, view, res.failure)
   const batch = res.value
   stored += await storeBatch(deps, view, batch)
   const threads = await syncThreads(deps, view, batch, deadline, true)
@@ -181,7 +183,7 @@ export async function importHistory(
       return { kind: 'ok', stored: 0, threadsChecked: 0 } as PollOutcome
     }
     const res = await deps.client.fetchHistory(view.id, { latest, oldest: bound, maxPages }, deadline)
-    if (!res.ok) return failed(deps, view, res.failure)
+    if (!res.ok) return failed(deps, view, res.failure, false)
     const batch = res.value
     const stored = await storeBatch(deps, view, batch)
     const threads = await syncThreads(deps, view, batch, deadline, false)
@@ -194,6 +196,9 @@ export async function importHistory(
   })
 }
 
+/** older: the read was of the pass through older pages. passOver: no older page is left to read. */
+export type ScanOutcome = PollOutcome & { readonly older: boolean; readonly passOver: boolean }
+
 /**
  * Late-reply scan of one conversation polled in this cycle (revision 2026-12-15, 5.2),
  * then a fetch of the threads it found with new replies, under maxThreadChecks.
@@ -202,15 +207,17 @@ export async function importHistory(
  */
 export async function scanConversation(
   deps: ChannelSyncDeps, view: ConversationView, previousReadAt: number | null, deadline: number | null,
-): Promise<PollOutcome> {
+): Promise<ScanOutcome> {
   const scan = await scanThreads(deps, view.id, deps.now(), previousReadAt, deadline)
-  if (scan.kind === 'not_due') return { kind: 'ok', stored: 0, threadsChecked: 0 }
+  // Nothing was read: the pass through older pages aged out of the thread window.
+  if (scan.kind === 'not_due') return { kind: 'partial', stored: 0, failure: null, unread: true, older: false, passOver: true }
   if (scan.kind === 'failed') {
     const f = scan.failure
-    if (f.kind === 'auth' || f.kind === 'restricted') return { kind: 'stop', failure: f }
-    if (f.kind === 'deadline' || f.kind === 'rate_limited') return { kind: 'partial', stored: 0, failure: f }
-    return { kind: 'skipped', failure: f }
+    const which = { older: !scan.head, passOver: false }
+    if (f.kind === 'auth' || f.kind === 'restricted') return { kind: 'stop', failure: f, ...which }
+    if (f.kind === 'deadline' || f.kind === 'rate_limited') return { kind: 'partial', stored: 0, failure: f, unread: true, ...which }
+    return { kind: 'skipped', failure: f, ...which }
   }
   const threads = await fetchPendingThreads(deps, view.id, view.state.chatId, deadline)
-  return afterThreads(threads, 0, null)
+  return { ...afterThreads(threads, 0, null), older: !scan.head, passOver: scan.passOver }
 }
