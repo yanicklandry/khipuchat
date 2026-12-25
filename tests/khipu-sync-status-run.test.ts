@@ -258,7 +258,8 @@ describe('khipu-sync-status module', () => {
   })
 
   // A fresh process: in this one, an `import 'dotenv/config'` stays cached and would not run again.
-  it('loads no env file when imported', () => {
+  // Starts a fresh Node that compiles the module: 1 to 3.5 s alone, over 5 s during a full run.
+  it('loads no env file when imported', { timeout: 30_000 }, () => {
     writeRunFile('.env', 'KHIPU_FAKE_IMPORT_KEY=FAKEvalue\n')
     const project = path.resolve(__dirname, '..')
     const script = `
