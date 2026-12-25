@@ -66,7 +66,7 @@ export function applySlackSchema(db: Database.Database): void {
     CREATE TABLE IF NOT EXISTS slack_skips (
       account         TEXT    NOT NULL,
       channel_id      TEXT    NOT NULL,
-      stage           TEXT    NOT NULL, -- 'read' | 'history' | 'scan'
+      stage           TEXT    NOT NULL, -- 'read' | 'history' | 'scan' | 'scan_older'
       failures        INTEGER NOT NULL, -- in a row
       first_failed_at INTEGER NOT NULL, -- unix seconds
       last_failed_at  INTEGER NOT NULL, -- unix seconds

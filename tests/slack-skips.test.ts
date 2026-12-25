@@ -8,6 +8,8 @@ import { initDb } from '../src/db'
 import { openArchiveReadOnly } from '../src/db-readonly'
 import { checkSlackSkips } from '../src/doctor/slack-checks'
 import { createCycleSession, runSlackCycle, type CycleSession } from '../src/platforms/slack/cycle'
+import { recordSkip } from '../src/platforms/slack/skips'
+import { createSlackStateStore } from '../src/platforms/slack/state-store'
 import { FakeClock, FakeSlack, channel, json, msg, workspace, type FakeCall } from './helpers/fake-slack'
 
 const TOKEN = 'xoxc-1-2-3-skipsfake'
@@ -68,6 +70,12 @@ function failHistory(channelId: string, response: () => Response, when: (c: Fake
 
 const apiError = () => json({ ok: false, error: 'invalid_ts_oldest' })
 const serverError = () => json({}, 503)
+const rateLimited = () => json({ ok: false, error: 'ratelimited' }, 429, { 'Retry-After': '600' })
+
+/** A late-reply scan reads from the start of the thread window, a whole second; a poll from the last message. */
+const isScan = (c: FakeCall): boolean => c.params['oldest']?.endsWith('.000000') === true
+const rows = () => db.prepare('SELECT stage FROM slack_skips WHERE channel_id = ? ORDER BY stage').pluck().all('C0000001')
+const storedTexts = () => db.prepare('SELECT text FROM messages').pluck().all()
 
 describe('doctor: skipped Slack conversations', () => {
   it('warns with the name, reason and start of a conversation that keeps failing', async () => {
@@ -117,7 +125,7 @@ describe('doctor: skipped Slack conversations', () => {
     const failure = failHistory('C0000001', apiError)
     await cycles(4)
     failure.stop()
-    failHistory('C0000001', () => json({ ok: false, error: 'ratelimited' }, 429, { 'Retry-After': '600' }))
+    failHistory('C0000001', rateLimited)
     await cycles(2)
     expect(findings()).toHaveLength(1)
   })
@@ -128,6 +136,91 @@ describe('doctor: skipped Slack conversations', () => {
     failHistory('C0000001', apiError, (c) => c.params['latest'] !== undefined)
     await cycles(5)
     expect(findings()[0].message).toContain('history import, api: invalid_ts_oldest')
+  })
+
+  it('still reads new messages of a conversation whose history import keeps failing', async () => {
+    slack.pageSize = 1
+    slack.post('T1', 'C0000001', msg('1699998000.000001'))
+    failHistory('C0000001', apiError, (c) => c.params['latest'] !== undefined)
+    await cycles(3, 61_000)
+    slack.post('T1', 'C0000001', msg('1700000100.000001', 'later'))
+    await cycles(10, 61_000)
+    expect(storedTexts()).toContain('later')
+  })
+
+  it('reports a failing read before a longer failing history import', async () => {
+    slack.pageSize = 1
+    slack.post('T1', 'C0000001', msg('1699998000.000001'))
+    failHistory('C0000001', apiError, (c) => c.params['latest'] !== undefined)
+    await cycles(3)
+    failHistory('C0000001', () => json({ ok: false, error: 'invalid_ts_latest' }))
+    await cycles(5)
+    expect(findings()[0].message).toContain(': api: invalid_ts_latest)')
+    expect(findings()[0].message).not.toContain('history import')
+  })
+
+  for (const [half, latestSet] of [['older pages', true], ['newest page', false]] as const) {
+    it(`warns when the thread scan of the ${half} keeps failing while the other half works`, async () => {
+      slack.pageSize = 1
+      // Enough pages for the pass through older messages to still be running at the end.
+      for (let i = 0; i < 80; i++) slack.post('T1', 'C0000001', msg(`${1699990000 + i}.000001`))
+      fields = { ...fields, SLACK_WATCH_CHANNELS: 'C0000001' }
+      await cycles(6, 61_000)
+      failHistory('C0000001', apiError, (c) => isScan(c) && (c.params['latest'] !== undefined) === latestSet)
+      await cycles(80, 61_000)
+      expect(findings()[0]?.message).toContain('thread scan')
+    })
+  }
+
+  it('forgets a failing older-page scan once no older page is left', async () => {
+    await cycles(1)
+    recordSkip(db, 'acme', 'C0000001', 'scan', 'api: x', 1)
+    recordSkip(db, 'acme', 'C0000001', 'scan_older', 'api: x', 1)
+    // The newest page was just read, and the pass position aged out of the thread window: nothing to read.
+    createSlackStateStore(db).saveThreadScan({ account: 'acme', channelId: 'C0000001', baselineTs: '1.000000', beforeTs: '1.000000', scannedAt: clock.now() })
+    await cycles(1)
+    expect(rows()).toEqual(['scan'])
+  })
+
+  it('keeps a failing scan record when the next scan is rate limited', async () => {
+    fields = { ...fields, SLACK_WATCH_CHANNELS: 'C0000001' }
+    await cycles(1)
+    recordSkip(db, 'acme', 'C0000001', 'scan', 'api: x', 1)
+    failHistory('C0000001', rateLimited, isScan)
+    await cycles(1)
+    expect(rows()).toEqual(['scan'])
+  })
+
+  it('keeps the record when the gap closes but the newer read fails', async () => {
+    await cycles(1)
+    recordSkip(db, 'acme', 'C0000001', 'read', 'api: x', 1)
+    slack.post('T1', 'C0000001', msg('1699999100.000001', 'in the gap'))
+    createSlackStateStore(db).setPending('acme', 'C0000001', '1699999200.000001', '1699999300.000001')
+    failHistory('C0000001', apiError, (c) => c.params['oldest'] === '1699999300.000001')
+    await cycles(1)
+    expect(storedTexts()).toContain('in the gap')
+    expect(rows()).toEqual(['read'])
+  })
+
+  it('keeps tokens out of reasons and out of odd names', async () => {
+    slack.ws('T1').conversations.push(channel('C0000003', '550e8400-e29b-41d4-a716-446655440000'))
+    failHistory('C0000003', apiError)
+    failHistory('C0000001', () => { throw new Error('boom Ab12cd34Ef56gh78Ij90kl') })
+    await cycles(4)
+    const [finding] = findings()
+    expect(finding.message).toContain('boom [redacted]')
+    expect(finding.message).not.toContain('Ab12cd34')
+    expect(finding.message).toContain('[redacted] C0000003')
+    expect(finding.message).not.toContain('446655440000')
+  })
+
+  it('says so when the skip rows cannot be read', () => {
+    const [finding] = checkSlackSkips({
+      accounts: [{ platform: 'slack', account: 'acme' }],
+      reader: { slackSkips: () => { throw new Error('query failed') } },
+      now: new Date(clock.now()),
+    })
+    expect(finding).toMatchObject({ status: 'warn', message: 'not checked: query failed' })
   })
 
   it('drops an excluded conversation', async () => {
@@ -151,7 +244,7 @@ describe('doctor: skipped Slack conversations', () => {
   it('suggests excluding a conversation that is gone', async () => {
     failHistory('C0000001', () => json({ ok: false, error: 'channel_not_found' }))
     await cycles(4)
-    expect(findings()[0].fix).toContain('add C0000001 to SLACK_EXCLUDE_CHANNELS')
+    expect(findings()[0].fix).toContain('add C0000001 to SLACK_EXCLUDE_CHANNELS in khipu.config.json')
   })
 
   it('keeps tokens out of names and counts the conversations it does not list', async () => {

@@ -114,7 +114,9 @@ export async function executePlan(input: ExecuteInput): Promise<ExecuteResult> {
     const view = fresh(item.id)
     if (view === null || !scanDue(deps, item.id, clock.now())) continue
     historyCalls++
-    applyOutcome(view, 'scan', await scanConversation(deps, view, item.previousReadAt, deadline))
+    const scan = await scanConversation(deps, view, item.previousReadAt, deadline)
+    applyOutcome(view, scan.older ? 'scan_older' : 'scan', scan)
+    if (scan.passOver) clearSkip(ctx.db, account, item.id, 'scan_older')
   }
   const pages = mode === 'one-shot' ? undefined : settings.backfillPagesPerCycle
   // One-shot runs import the full history, including conversations initialized just now.

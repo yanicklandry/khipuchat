@@ -141,7 +141,7 @@ The status never shows tokens or cookies. An account that needs re-authenticatio
 
 A conversation whose history Slack refuses to return is skipped and read again later, while the rest of the account keeps syncing and stays `ok`. `khipu doctor` warns about it after 3 failures in a row spread over at least 30 minutes, so one network cut raises nothing. It names the conversation, when the failures started and why. `history import` means that only older messages fail; `thread scan` means that only the search for new thread replies fails.
 
-The warning clears when the same read works again. For a conversation that no longer exists or that you left (`channel_not_found`, `not_in_channel`, `is_archived`), add its ID to `SLACK_EXCLUDE_CHANNELS`: the warning clears on the next cycle.
+The warning clears when the same read works again. For a conversation that no longer exists or that you left (`channel_not_found`, `not_in_channel`, `is_archived`), add its ID to `SLACK_EXCLUDE_CHANNELS`. Set in the account's `khipu.config.json` entry, it applies on the next cycle and the warning clears; set in `.env`, it applies after the sync agent restarts.
 
 ## Risks
 

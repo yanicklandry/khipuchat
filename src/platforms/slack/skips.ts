@@ -5,8 +5,11 @@
  */
 import type Database from 'better-sqlite3-multiple-ciphers'
 
-/** Each kind of read fails on its own: new messages keep arriving while the history import fails. */
-export type SkipStage = 'read' | 'history' | 'scan'
+/**
+ * Each kind of read fails on its own: new messages keep arriving while the history import
+ * fails. The late-reply scan has two reads, the newest page and the pass through older ones.
+ */
+export type SkipStage = 'read' | 'history' | 'scan' | 'scan_older'
 
 export interface SlackSkip {
   readonly channelId: string

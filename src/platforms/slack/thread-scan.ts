@@ -21,9 +21,10 @@ import type { SlackFailure } from './types'
 
 export type ThreadScanOutcome =
   | { readonly kind: 'not_due' }
-  | { readonly kind: 'scanned'; readonly recorded: number; readonly head: boolean }
+  /** passOver: no older page is left to read */
+  | { readonly kind: 'scanned'; readonly recorded: number; readonly head: boolean; readonly passOver: boolean }
   /** the history read failed; deadline and rate limit leave the scan due, other failures wait threadScanMs */
-  | { readonly kind: 'failed'; readonly failure: SlackFailure }
+  | { readonly kind: 'failed'; readonly failure: SlackFailure; readonly head: boolean }
 
 /** Slack ts of an epoch ms time, at whole seconds. */
 function tsOf(epochMs: number): string {
@@ -67,7 +68,7 @@ export async function scanThreads(
     const retrySoon = res.failure.kind === 'deadline' || res.failure.kind === 'rate_limited'
     // Other failures (one conversation, transient, api) wait threadScanMs instead of costing a call every poll.
     save(beforeTs, retrySoon || !headDue ? scannedAt : now)
-    return { kind: 'failed', failure: res.failure }
+    return { kind: 'failed', failure: res.failure, head: headDue }
   }
   const batch = res.value
   const recorded = recordThreads(deps, channelId, batch.messages).length
@@ -79,5 +80,5 @@ export async function scanThreads(
   } else {
     save(reachedStart ? null : batch.oldestTs, scannedAt)
   }
-  return { kind: 'scanned', recorded, head: headDue }
+  return { kind: 'scanned', recorded, head: headDue, passOver: reachedStart }
 }

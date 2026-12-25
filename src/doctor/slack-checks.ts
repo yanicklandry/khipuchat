@@ -13,11 +13,15 @@ export const SKIP_WARN_FAILURES = 3
 export const SKIP_WARN_SPAN_S = 30 * 60
 const MAX_LISTED = 5
 
-const STAGE: Record<SkipStage, string> = { read: '', history: 'history import, ', scan: 'thread scan, ' }
+/** Most serious first: a failing read means no new message arrives at all. */
+const STAGES: readonly SkipStage[] = ['read', 'history', 'scan', 'scan_older']
+const STAGE: Record<SkipStage, string> = {
+  read: '', history: 'history import, ', scan: 'thread scan, ', scan_older: 'thread scan of older messages, ',
+}
 /** Slack's codes for a conversation this account can no longer read. */
 const GONE = /: (channel_not_found|not_in_channel|is_archived)$/
-/** A channel name or a Slack error code: words of at most 19 characters, which no token is made of. */
-const PLAIN = /^(?!xox)[a-z0-9]{1,19}(?:[._-]+[a-z0-9]{1,19})*$/
+/** A channel name or a Slack error code: words of letters, short numbers or both (q4), as no token or ID is. */
+const PLAIN = /^(?!.*xox)(?:[a-z]{1,19}|[a-z]{0,4}\d{1,4})(?:[._-]+(?:[a-z]{1,19}|[a-z]{0,4}\d{1,4}))*$/
 
 /** sanitizeLogMessage masks any run of 20 characters, which would hide most long channel names. */
 function printable(text: string): string {
@@ -35,13 +39,13 @@ export interface SlackSkipInput {
   readonly now: Date
 }
 
-/** One entry per conversation: its longest-failing kind of read. */
+/** One entry per conversation: its most serious kind of read that keeps failing. */
 function lasting(skips: readonly SlackSkip[]): SlackSkip[] {
   const byChannel = new Map<string, SlackSkip>()
   for (const skip of skips) {
     if (skip.failures < SKIP_WARN_FAILURES || skip.lastFailedAt - skip.firstFailedAt < SKIP_WARN_SPAN_S) continue
     const known = byChannel.get(skip.channelId)
-    if (known === undefined || skip.firstFailedAt < known.firstFailedAt) byChannel.set(skip.channelId, skip)
+    if (known === undefined || STAGES.indexOf(skip.stage) < STAGES.indexOf(known.stage)) byChannel.set(skip.channelId, skip)
   }
   return [...byChannel.values()].sort((a, b) => a.firstFailedAt - b.firstFailedAt)
 }
@@ -77,7 +81,7 @@ export function checkSlackSkips(input: SlackSkipInput): Finding[] {
       message:
         `${skips.length} conversation(s) skipped by the sync because reading them keeps failing: ` +
         `${skips.slice(0, MAX_LISTED).map((s) => describe(s, input.now)).join('; ')}${more}`,
-      ...(gone.length === 0 ? {} : { fix: `if you no longer need them, add ${gone.join(',')} to SLACK_EXCLUDE_CHANNELS (docs/SLACK.md)` }),
+      ...(gone.length === 0 ? {} : { fix: `if you no longer need them, add ${gone.join(',')} to SLACK_EXCLUDE_CHANNELS in khipu.config.json (docs/SLACK.md)` }),
     })
   }
   return findings
