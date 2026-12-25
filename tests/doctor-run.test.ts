@@ -3,6 +3,9 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import * as archiveChecks from '../src/doctor/archive-checks'
+import { initDb, upsertChat } from '../src/db'
+import { createSlackStateStore } from '../src/platforms/slack/state-store'
+import { recordSkip } from '../src/platforms/slack/skips'
 import { parseDoctorArgs, readFileTail, runDoctor, type ArchiveChecks, type DoctorDeps } from '../src/doctor'
 import { registryFromReport } from '../src/plugins/platform-registry'
 
@@ -129,6 +132,28 @@ describe('runDoctor', () => {
     expect(text).toContain('info  remote MCP agent: not installed')
     expect(text).toContain('ok    freshness zalo/default: last recorded sync 1 h ago, newest message 2 h ago')
     expect(code).toBe(0)
+  })
+
+  it('names the Slack conversations the sync keeps skipping and writes nothing to the archive', async () => {
+    installCurrentAgent()
+    writeLog(HEALTHY_LOG)
+    writeConfig()
+    const dbPath = path.join(home, 'archive.db')
+    const db = initDb(dbPath)
+    try {
+      const chatId = upsertChat({ external_id: 'C0000001', account: 'default', name: 'general', type: 'group', username: null, platform: 'slack' })
+      createSlackStateStore(db).upsertChannel('default', 'C0000001', chatId, {})
+      for (const ago of [7200, 3600, 60]) recordSkip(db, 'default', 'C0000001', 'read', 'api: invalid_ts_oldest', nowSeconds - ago)
+      const files = () => [dbPath, `${dbPath}-wal`].map((f) => fs.readFileSync(f))
+      const before = files()
+      const { code, text } = await doctor(deps({ loadArchiveChecks: async () => archiveChecks, launchEnv: { KHIPU_DB_PATH: dbPath } }))
+      expect(text).toContain('warn  slack conversations slack/default: 1 conversation(s) skipped by the sync')
+      expect(text).toContain('general (since 2026-12-12 10:00Z, 2 h: api: invalid_ts_oldest)')
+      expect(files().every((bytes, i) => bytes.equals(before[i]))).toBe(true)
+      expect(code).toBe(0)
+    } finally {
+      db.close()
+    }
   })
 
   it('checks the direct Facebook backend only when FACEBOOK_BACKEND=direct', async () => {

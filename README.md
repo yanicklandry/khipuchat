@@ -199,6 +199,7 @@ Add `@<account>` after the platform for a named account. For the default Telegra
 - each platform account: the error its last sync hit (for example a rejected Zalo session or iMessage without Full Disk Access), with the fix;
 - each platform account: last recorded sync and newest archived message, with a warning past the threshold (`--stale-hours <n>`, default 24);
 - each platform account: quarantined chats (a warning with the retry command) and chats that fail but are not quarantined yet (see "A chat that keeps failing");
+- each Slack account: the conversations the sync keeps skipping, with their name, since when and why (see [docs/SLACK.md](docs/SLACK.md#skipped-conversations));
 - the Sync log size, the Node version (Node 24 only, also for the agent's Node), missing credentials in `khipu.config.json` or `.env`, and the remote MCP agent if it is installed.
 
 Each line is `ok`, `info`, `warn` or `error`, with a `fix:` line when the remedy is known. The command exits 1 when any line is an error and 0 otherwise, so it can run from cron. Cron does not load nvm, so name the Node 24 binary in full, for example every morning:
