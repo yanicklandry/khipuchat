@@ -77,7 +77,7 @@ export function keepForNextSync(
     saveError = err instanceof Error ? err.message : String(err)
   }
   if (kept.length === 0) return saveError === null ? null : new Error(`[signal] cannot update ${file}: ${saveError}`)
-  const what = `[signal] ${kept.length} received message(s) could not be stored (${reason})`
+  const what = `[signal] ${kept.length} received message(s) could not be stored (${(reason ?? '').replace(/\s+/g, ' ')})`
   return new Error(
     saveError === null
       ? `${what}. They are kept in ${file} and tried again at the next sync.`

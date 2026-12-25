@@ -28,7 +28,7 @@ import {
 } from './cli-client'
 import type { GroupNameLookup, ContactNameLookup } from './cli-mapping'
 import { drainReceive } from './cli-drain'
-import { storeItems } from './cli-ingest'
+import { nothingStored, storeItems } from './cli-ingest'
 import { keepForNextSync, pendingFile, readPending } from './cli-pending'
 import { seedChats } from './cli-seed'
 import { processCliImageMessages } from './cli-image-sync'
@@ -73,8 +73,12 @@ async function isLinked(client: SignalCliClient): Promise<boolean> {
       if (Array.isArray(nested)) return nested.length > 0
     }
     return true
-  } catch {
-    return false
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err)
+    // A daemon started for one account (`-a`) has no listAccounts: that account is linked.
+    if (/not implemented/i.test(reason)) return true
+    // Not "not linked": the run would end well while the messages wait.
+    throw new Error(`[signal] signal-cli did not say which accounts are linked: ${reason.replace(/\s+/g, ' ')}`)
   }
 }
 
@@ -97,9 +101,10 @@ async function drainOnce(db: Database.Database, account: string, opts: SignalCli
     // Read before the drain: a file that cannot be read stops the run while the server still has the messages.
     const file = pendingFile(db.name, account)
     const waiting = readPending(file)
-    const drained = await drainReceive(client, DRAIN_SECONDS)
-
-    const { messages, noChat, imagesByChat, kept, reason } = storeItems([...waiting, ...drained.items], account, names)
+    const result = nothingStored()
+    storeItems(waiting, account, names, result)
+    const drainError = await drainReceive(client, DRAIN_SECONDS, (items) => storeItems(items, account, names, result))
+    const { messages, noChat, imagesByChat, kept, reason } = result
     const notStored = keepForNextSync(file, waiting, kept, reason)
 
     const images = { stored: 0, failed: 0, skipped: 0 }
@@ -124,7 +129,7 @@ async function drainOnce(db: Database.Database, account: string, opts: SignalCli
       )
     }
     // Last, so that everything that could be stored is: the run still fails, visibly.
-    const errors = [drained.error, notStored].filter((e): e is Error => e !== null)
+    const errors = [drainError, notStored].filter((e): e is Error => e !== null)
     if (errors.length > 0) throw new Error(errors.map((e) => e.message).join(' '))
     if (messages === 0) console.log('[signal] Nothing new (no queued messages).')
   } finally {

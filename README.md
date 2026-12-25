@@ -413,7 +413,7 @@ khipu import signal-daemon-log                # recovers what was missed until n
 
 If `bootstrap` reports an input/output error, the old daemon is still stopping: run it again after a few seconds. No message is lost while the daemon is down: Signal's server holds them until the next sync.
 
-A message that was received but could not be stored (for example because the disk is full) is kept in `signal-pending.<account>.jsonl` next to the archive and tried again at each sync. The sync reports an error until it is stored.
+A message that was received but could not be stored (for example because the disk is full) is kept in `signal-pending.<account>.jsonl` next to the archive and tried again at each sync. The sync reports an error until it is stored. To give up on a message that can never be stored, delete the file.
 
 ### Recovering messages from the daemon log
 
@@ -428,7 +428,8 @@ khipu import signal-daemon-log /path/to/daemon.log --account work
 - It brings in received messages, your own messages sent from other devices, groups, replies, and the first image of each message when the file is still in signal-cli's attachments folder. Receipts, typing, reactions, edits and calls are not kept, as in the live sync.
 - The signal-cli daemon must be running, because the log names people by phone number and the archive uses their Signal id. The importer asks it for the contact and group lists only. A message whose number signal-cli does not know is counted and skipped.
 - Messages get the same identity as in the live sync, so re-running it, or running it over messages the sync already stored, never duplicates them.
-- An entry it cannot read is counted as unreadable and left out. The log format is that of signal-cli 0.14.11; another version may print it differently.
+- An entry it cannot read is counted as unreadable and left out. So is a message whose text holds a line that looks like signal-cli's own log lines: nothing tells which of the two it is.
+- The log format is that of signal-cli 0.14.11. Another version may print a field the importer does not know, and such a field right after a text cannot be told apart from the text. Do a dry run first.
 
 The log holds your messages in plain text, even when the archive is encrypted. Keep its folder private. To stop signal-cli from writing them, add `--no-receive-stdout` to the agent; the importer then has nothing to recover from.
 

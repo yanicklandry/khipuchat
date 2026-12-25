@@ -1,11 +1,14 @@
 /**
- * Takes the queued messages from the signal-cli daemon with one bounded
- * `receive` request.
+ * Takes the queued messages from the signal-cli daemon with bounded `receive`
+ * requests.
  *
  * signal-cli acknowledges a message to the Signal server before it answers, so
  * whatever is returned here exists nowhere else on the server: the caller must
  * store it or keep it (cli-pending.ts). A refused or failed request is returned,
  * not thrown, next to what did arrive, so nothing already taken is dropped.
+ *
+ * It asks for a limited number at a time, so that the caller stores each batch
+ * before the next one is taken: after days offline the queue can be long.
  *
  * Wire facts, from the signal-cli 0.14.11 source (ReceiveCommand.java,
  * JsonReceiveMessageHandler.java, ManagerImpl.java):
@@ -20,14 +23,9 @@ import type { SignalCliClient } from './cli-types'
 
 export const IMPORT_COMMAND = 'khipu import signal-daemon-log'
 
-const ALREADY_RECEIVING = /already being received|already receiving/i
+export const BATCH_SIZE = 200
 
-export interface Drained {
-  /** Raw items as received, each still to be read with extractEnvelope. */
-  items: unknown[]
-  /** Why the request failed, in words for the operator; null when it succeeded. */
-  error: Error | null
-}
+const ALREADY_RECEIVING = /already being received|already receiving/i
 
 /** One line (the sync log and `khipu doctor` read single lines), the fix first. */
 export function receiveError(cause: string): Error {
@@ -55,19 +53,36 @@ function hasNoEnvelope(item: unknown): boolean {
   return typeof item === 'object' && item !== null && 'exception' in item && !('envelope' in item)
 }
 
-export async function drainReceive(client: SignalCliClient, timeoutSeconds: number): Promise<Drained> {
-  const items: unknown[] = []
+/**
+ * Hands every queued message to `store`, one batch at a time, as raw items still
+ * to be read with extractEnvelope. Returns why it stopped early, or null.
+ */
+export async function drainReceive(
+  client: SignalCliClient,
+  timeoutSeconds: number,
+  store: (items: readonly unknown[]) => void,
+): Promise<Error | null> {
+  let arrived: unknown[] = []
+  const flush = (): void => {
+    const batch = arrived
+    arrived = []
+    if (batch.length > 0) store(batch)
+  }
   // Only a daemon in the default mode pushes messages to a connected client.
-  client.onReceive((env) => items.push(env))
-  try {
-    const result = await client.request<unknown>('receive', { timeout: timeoutSeconds })
-    if (Array.isArray(result)) items.push(...result.filter((item) => !hasNoEnvelope(item)))
-    else if (!isEmptyAnswer(result)) {
-      items.push(result)
-      return { items, error: receiveError('unexpected answer to "receive" (not a list)') }
+  client.onReceive((env) => arrived.push(env))
+  for (;;) {
+    let result: unknown
+    try {
+      result = await client.request<unknown>('receive', { timeout: timeoutSeconds, maxMessages: BATCH_SIZE })
+    } catch (err) {
+      flush()
+      return receiveError(err instanceof Error ? err.message : String(err))
     }
-    return { items, error: null }
-  } catch (err) {
-    return { items, error: receiveError(err instanceof Error ? err.message : String(err)) }
+    const isList = Array.isArray(result)
+    if (isList) arrived.push(...(result as unknown[]).filter((item) => !hasNoEnvelope(item)))
+    else if (!isEmptyAnswer(result)) arrived.push(result)
+    flush()
+    if (!isList) return isEmptyAnswer(result) ? null : receiveError('unexpected answer to "receive" (not a list)')
+    if ((result as unknown[]).length < BATCH_SIZE) return null
   }
 }

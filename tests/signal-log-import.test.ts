@@ -154,7 +154,7 @@ describe('khipu import signal-daemon-log', () => {
   })
 
   it('counts an entry it cannot read and imports the others', async () => {
-    const odd = received(alice, T + 10_000, ['Body: fine', 'With profile key', 'Hologram: unknown field'].slice(1))
+    const odd = received(alice, T + 10_000, ['Body: fine', 'With profile key', 'Hologram: unknown field'])
     expect(await run([], io(LOG + odd))).toBe(0)
     expect(rows()).toHaveLength(5)
     expect(out.join('\n')).toContain('Unreadable entries: 1.')
@@ -176,6 +176,12 @@ describe('khipu import signal-daemon-log', () => {
     expect(out.join('\n')).toContain('Skipped: 3 messages with a phone number that signal-cli does not know.')
   })
 
+  it('names a chat after the contact, never after the owner', async () => {
+    daemon = () => fakeDaemon([ALICE])
+    await run([], io(sent(ALICE.number, T, ['  Body: hi']) + received(alice, T + 1, ['Body: hello']) + sent(ALICE.number, T + 2, ['  Body: bye'])))
+    expect(getDb().prepare('SELECT name FROM chats').pluck().all()).toEqual(['Alice Example'])
+  })
+
   it('refuses a log of two receiving accounts', async () => {
     const other = LOG.replaceAll(`to ${ME.number}`, 'to +15550009999')
     expect(await run(['--dry-run'], io(LOG + other))).toBe(1)
@@ -185,9 +191,56 @@ describe('khipu import signal-daemon-log', () => {
 describe('reading the log', () => {
   const bodies = (log: string): (string | null)[] => parseLog(log).messages.map((m) => m.data.body)
 
-  it('takes logger lines and their stack traces out of an entry', () => {
-    const lines = received(alice, T, ['Body: one', 'WARN  HikariPool - slow', 'With profile key'])
-    expect(bodies(lines)).toEqual(['one'])
+  const read = (log: string) => { const { messages, unreadable, other } = parseLog(log); return { bodies: messages.map((m) => m.data.body), unreadable, other } }
+
+  it('takes logger lines out where they cannot be text', () => {
+    expect(read(received(alice, T, ['Body: one', 'With profile key', 'WARN  HikariPool - slow', ...image('', 'a.jpg')]))).toEqual({ bodies: ['one'], unreadable: 0, other: 0 })
+    expect(read(received(alice, T, ['WARN  HikariPool - slow', ...image('', 'a.jpg')]))).toEqual({ bodies: [null], unreadable: 0, other: 0 })
+  })
+
+  it('never drops a line of a text that looks like a logger line: the entry is unreadable', () => {
+    const pasted = ['Body: see this error:', 'ERROR PaymentJob - card refused', 'what do I do?', 'With profile key']
+    expect(read(received(alice, T, pasted))).toEqual({ bodies: [], unreadable: 1, other: 0 })
+    expect(read(received(alice, T, pasted.slice(0, 2)))).toEqual({ bodies: [], unreadable: 1, other: 0 })
+  })
+
+  it('drops what the program prints after an entry', () => {
+    const one = received(alice, T, ['Body: one'])
+    for (const noise of [
+      'ERROR Job - failed\njava.lang.Error: x\n\tat a.b.C(D.java:1)\n',
+      'ERROR Job - failed\njava.io.IOException: first\nsecond line\n\tat a.b.C(D.java:1)\n',
+      '2025-01-02T03:04:05.678+01:00 [main] INFO  o.a.s.Main - verbose\n',
+      'WARNING: A restricted method in java.lang.System has been called\nWARNING: java.lang.System::load has been called by a.B\nWARNING: Restricted methods will be blocked in a future release\n\n',
+    ]) expect(read(one + noise + received(alice, T + 1, ['Body: two']))).toEqual({ bodies: ['one', 'two'], unreadable: 0, other: 0 })
+  })
+
+  it('never stores a field it cannot read as text', () => {
+    const odd: string[][] = [
+      ['Body: x', 'With profile key', 'Hologram: unknown'],
+      ['Body: x', ...groupInfo('').slice(0, 3), '  Colour: red', '  Type: DELIVER'],
+      ['Body: x', ...image('', 'a.jpg'), '  Colour: red'],
+      ['Body: x', 'Quote:', `  Id: ${T}`, '  Colour: red'],
+      ['Body: x', 'Envelope from: “Al'],
+    ]
+    for (const lines of odd) expect(read(received(alice, T, lines)), lines.join('|')).toEqual({ bodies: [], unreadable: 1, other: 0 })
+  })
+
+  it('reads names that hold line breaks', () => {
+    const lines = ['Body: x', ...groupInfo('')].map((l) => l.replace('Example Group', 'Example\nGroup\u2028Three'))
+    const { messages } = parseLog(received(alice, T, ['Body: before']) + received(`“Al\nice” ${ALICE.number}`, T + 1, lines) + sent(`“Al\nice” ${ALICE.number}`, T + 2, ['  Body: y']))
+    expect(messages.map((m) => [m.data.body, m.from!.name, m.data.groupId, m.data.groupName])).toEqual([
+      ['before', 'Alice Example', null, null], ['x', 'Al\nice', GROUP, 'Example\nGroup\u2028Three'], ['y', 'Me Example', null, null]])
+    expect(messages[2]!.sent!.to).toEqual({ id: ALICE.number, name: 'Al\nice' })
+  })
+
+  it('keeps a list under a word that is also a field name', () => {
+    expect(bodies(received(alice, T, ['Body: todo', 'Mentions:', '- eggs']))).toEqual(['todo\nMentions:\n- eggs'])
+  })
+
+  it('counts stories, received and own, with the other notices', () => {
+    const story = ['  Story: with replies: true', '  Body: a day out']
+    const own = entry(me, T, ['Received a sync message', 'Received sync sent message', '  To: <unknown>', `  Timestamp: ${time(T)}`, ...story])
+    expect(read(entry(alice, T, story) + own)).toEqual({ bodies: [], unreadable: 0, other: 2 })
   })
 
   it('keeps field names and empty lines that belong to the text', () => {

@@ -5,7 +5,7 @@
  * and a message seen by both is stored once.
  */
 
-import { insertMessage, upsertChat, type Platform } from '../../db'
+import { getChatName, insertMessage, upsertChat, type Platform } from '../../db'
 import type { InsertResult } from '../../event-types'
 import { extractEnvelope, type SignalEnvelope } from './cli-types'
 import { mapEnvelope, resolveChat, type ContactNameLookup, type GroupNameLookup } from './cli-mapping'
@@ -27,12 +27,16 @@ export type StoreOutcome =
 
 /** Throws when the archive refuses the write; the caller then still holds the envelope. */
 export function storeEnvelope(env: SignalEnvelope, account: string, names: ChatNames): StoreOutcome {
-  const chat = resolveChat(env, names.groupName, names.contactName)
-  if (!chat) return { kind: mapEnvelope(env, 0) ? 'no-chat' : 'no-content' }
-  const chatId = upsertChat({ ...chat, account, username: null, platform: SIGNAL })
-  const mapped = mapEnvelope(env, chatId)
+  // First: a receipt or a typing notice must not create or rename a chat.
+  const mapped = mapEnvelope(env, 0)
   if (!mapped) return { kind: 'no-content' }
-  const { outcome } = insertMessage(mapped.message)
+  const chat = resolveChat(env, names.groupName, names.contactName)
+  if (!chat) return { kind: 'no-chat' }
+  // A bare id never replaces the name the archive already has.
+  const unnamed = chat.name === chat.external_id || `group.${chat.name}` === chat.external_id
+  const name = (unnamed && getChatName(SIGNAL, account, chat.external_id)) || chat.name
+  const chatId = upsertChat({ ...chat, name, account, username: null, platform: SIGNAL })
+  const { outcome } = insertMessage({ ...mapped.message, chat_id: chatId })
   const images = mapped.imageAttachments.map((attachment) => ({ externalId: mapped.message.external_id, attachment }))
   return { kind: 'stored', chatId, outcome, images }
 }
@@ -48,9 +52,10 @@ export interface StoredItems {
   reason: string | null
 }
 
-/** Stores raw `receive` items in order. One that fails never stops the others: it comes back in `kept`. */
-export function storeItems(items: readonly unknown[], account: string, names: ChatNames): StoredItems {
-  const result: StoredItems = { messages: 0, noChat: 0, imagesByChat: new Map(), kept: [], reason: null }
+export const nothingStored = (): StoredItems => ({ messages: 0, noChat: 0, imagesByChat: new Map(), kept: [], reason: null })
+
+/** Stores raw `receive` items in order and adds to `result`. One that fails never stops the others: it goes to `kept`. */
+export function storeItems(items: readonly unknown[], account: string, names: ChatNames, result: StoredItems): void {
   for (const item of items) {
     try {
       const env = extractEnvelope(item)
@@ -67,5 +72,4 @@ export function storeItems(items: readonly unknown[], account: string, names: Ch
       result.reason ??= err instanceof Error ? err.message : String(err)
     }
   }
-  return result
 }

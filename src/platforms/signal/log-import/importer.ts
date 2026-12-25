@@ -73,15 +73,23 @@ export function receiversIn(log: ParsedLog, directory: Directory): Set<string> {
   return new Set(log.messages.map((m) => directory.resolve(m.self) ?? m.self))
 }
 
+/** The last name printed for each identifier: not every entry prints one. */
+function printedNames(log: ParsedLog): Map<string, string> {
+  const people = log.messages.flatMap((m) => [m.from, m.sent?.to])
+  return new Map(people.flatMap((p) => (p?.name ? [[p.id, p.name] as const] : [])))
+}
+
 export function planImport(log: ParsedLog, directory: Directory): ImportPlan {
   const plan: ImportPlan = { planned: [], noContent: 0, unresolved: 0, noChat: 0 }
+  const names = printedNames(log)
   for (const m of log.messages) {
     if (!hasContent(m)) { plan.noContent++; continue }
     if (printedIds(m).some((id) => directory.resolve(id) === null)) { plan.unresolved++; continue }
     const resolve = (id: string | undefined): string | null => (id === undefined ? null : directory.resolve(id))
     const envelope = toEnvelope(m, { from: resolve(m.from?.id), to: resolve(m.sent?.to?.id) })
     if (!resolveChat(envelope, () => undefined, () => undefined)) { plan.noChat++; continue }
-    plan.planned.push({ envelope, peerName: m.sent?.to?.name ?? undefined, groupName: m.data.groupName ?? undefined })
+    const peer = m.sent ? m.sent.to : m.from
+    plan.planned.push({ envelope, peerName: peer ? names.get(peer.id) : undefined, groupName: m.data.groupName ?? undefined })
   }
   return plan
 }

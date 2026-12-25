@@ -13,7 +13,7 @@ import { initDb, getDb } from '../src/db'
 import { parseAccountStatuses } from '../src/doctor/sync-log'
 import { connectSignalCli, type SignalCliClient } from '../src/platforms/signal/cli-client'
 import { createSignalCliAdapter } from '../src/platforms/signal/cli-sync'
-import { drainReceive } from '../src/platforms/signal/cli-drain'
+import { BATCH_SIZE, drainReceive } from '../src/platforms/signal/cli-drain'
 import { pendingFile, readPending } from '../src/platforms/signal/cli-pending'
 
 // Invented people, ids and texts only.
@@ -131,11 +131,68 @@ describe('manual receive mode', () => {
     expect(texts()).toEqual(['text 1'])
   })
 
-  it('returns an empty drain for the empty answers', async () => {
+  it('stores nothing and succeeds for the empty answers', async () => {
+    const store = vi.fn()
     for (const answer of [[], {}, null, undefined]) {
       receive = () => answer
-      expect(await drainReceive(fakeClient(), 1)).toEqual({ items: [], error: null })
+      expect(await drainReceive(fakeClient(), 1, store)).toBeNull()
     }
+    expect(store).not.toHaveBeenCalled()
+  })
+
+  it('stores a full batch before it asks for the next one', async () => {
+    const batches = [Array.from({ length: BATCH_SIZE }, (_, i) => item(i)), [item(BATCH_SIZE)]]
+    const storedWhenAsked: number[] = []
+    receive = () => { storedWhenAsked.push(texts().length); return batches.shift() }
+    await adapter().syncIncremental!(getDb(), new Date(T))
+    expect(storedWhenAsked).toEqual([0, BATCH_SIZE])
+    expect(texts()).toHaveLength(BATCH_SIZE + 1)
+  })
+
+  it('creates no chat for a typing notice or a receipt', async () => {
+    const source = { source: 'u-stranger', sourceUuid: 'u-stranger', sourceName: 'Stranger', timestamp: T }
+    receive = () => [{ envelope: { ...source, typingMessage: { action: 'STARTED' } } }, { envelope: { ...source, receiptMessage: { isRead: true } } }]
+    await adapter().syncIncremental!(getDb(), new Date(T))
+    expect(getDb().prepare('SELECT count(*) FROM chats').pluck().get()).toBe(0)
+  })
+
+  it('never names a chat after the owner, nor drops its name for an id', async () => {
+    const sent = (n: number) => ({
+      envelope: { sourceUuid: 'u-me', sourceName: 'Me Example', timestamp: T + n, syncMessage: { sentMessage: { destinationUuid: 'u-alice', timestamp: T + n, message: `mine ${n}` } } },
+    })
+    const name = () => getDb().prepare("SELECT name FROM chats WHERE external_id = 'u-alice'").pluck().get()
+    receive = () => [sent(1)]
+    await adapter().syncIncremental!(getDb(), new Date(T))
+    expect(name()).toBe('u-alice')
+    receive = () => [item(2), sent(3)]
+    await adapter().syncIncremental!(getDb(), new Date(T))
+    expect(name()).toBe('Alice Example')
+  })
+})
+
+describe('the linked check', () => {
+  const failing = (message: string): void => {
+    vi.mocked(connectSignalCli).mockImplementation(async () => {
+      const client = fakeClient()
+      const request = client.request.bind(client)
+      client.request = (async (method: string, params?: never) => {
+        if (method === 'listAccounts') throw new Error(message)
+        return request(method, params)
+      }) as SignalCliClient['request']
+      return { ok: true, client }
+    })
+  }
+
+  it('drains a daemon started for one account, which has no listAccounts', async () => {
+    failing('Method not implemented')
+    receive = () => [item(1)]
+    await adapter().syncIncremental!(getDb(), new Date(T))
+    expect(texts()).toEqual(['text 1'])
+  })
+
+  it('fails the sync when the daemon cannot answer', async () => {
+    failing('signal-cli socket closed')
+    await expect(adapter().syncIncremental!(getDb(), new Date(T))).rejects.toThrow(/which accounts are linked: signal-cli socket closed/)
   })
 })
 

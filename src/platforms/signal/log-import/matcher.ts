@@ -17,13 +17,17 @@ export function line<T>(pattern: RegExp, read?: Read<T>): Step<T> {
   }
 }
 
-/** `<prefix>text`, where the text may go on over the next lines. */
-export function text<T>(prefix: string, read?: (draft: T, value: string) => T): Step<T> {
+/** Whether line `at` is certainly a field, so that no text can go on over it. */
+export type IsField = (lines: readonly string[], at: number) => boolean
+
+/** `<prefix>text`, where the text may go on over the next lines, up to a certain field. */
+export function text<T>(prefix: string, isField: IsField, read?: (draft: T, value: string) => T): Step<T> {
   return function* (lines, at, draft) {
     if (!lines[at]?.startsWith(prefix)) return
     for (let end = at + 1; end <= lines.length; end++) {
       const value = (): string => [lines[at]!.slice(prefix.length), ...lines.slice(at + 1, end)].join('\n')
       yield { next: end, draft: read ? read(draft, value()) : draft }
+      if (end < lines.length && isField(lines, end)) return
     }
   }
 }

@@ -4,7 +4,7 @@
  */
 
 import type { SignalEnvelope } from '../cli-types'
-import { dataMessage, EMPTY_DATA, parseContact, type DataDraft } from './data-message'
+import { dataMessage, EMPTY_DATA, parseContact, text, type DataDraft } from './data-message'
 import { line, matchAll, optional, seq, type Step } from './matcher'
 import type { LogEntry } from './segments'
 
@@ -36,7 +36,7 @@ const RECEIVED = seq(dataMessage(''), END)
 
 interface SentDraft extends DataDraft { to: string }
 const SENT_HEAD = seq<SentDraft>(
-  line(/^ {2}To: (.+)$/, (d, g) => ({ ...d, to: g[1]! })),
+  text('  To: ', (d, to) => ({ ...d, to })),
   line(/^ {2}Timestamp: \d+ \(.+\)$/),
   optional(line(/^ {2}Expiration started at: \d+ \(.+\)$/)),
 )
@@ -48,13 +48,13 @@ function parseSent(entry: LogEntry, lines: readonly string[]): ParsedEntry {
   const rest = lines.slice(head.next)
   // An edit of an own message is printed without its new text; a story has its own heading.
   if (rest.length === 1 && rest[0] === '') return { kind: 'edit' }
-  if (/^ {4}Story: with replies: /.test(rest[0] ?? '')) return { kind: 'other' }
+  if (/^ {2}Story: with replies: /.test(rest[0] ?? '')) return { kind: 'other' }
   const data = matchAll(SENT_DATA, rest, EMPTY_DATA)
   if (!data) return { kind: 'unreadable' }
   if (data.groupId !== null) return message(entry, data, { to: null })
   const to = parseContact(head.draft.to)
   // Several destinations without a group: signal-cli gives no single chat for it.
-  if (!to || /” \S+, “/.test(head.draft.to)) return { kind: 'unreadable' }
+  if (!to || /” \S+, “/s.test(head.draft.to)) return { kind: 'unreadable' }
   return message(entry, data, { to })
 }
 
@@ -64,10 +64,20 @@ function message(entry: LogEntry, data: DataDraft, sent: LogMessage['sent']): Pa
   return { kind: 'message', message: { from, self: entry.self, sent, envelopeTimestamp: entry.timestamp, data } }
 }
 
+/**
+ * A line that looks like the program's own may be one the sender pasted. When the
+ * entry reads as a message with that line in its text, nothing tells which it is.
+ */
 export function parseEntry(entry: LogEntry): ParsedEntry {
-  const lines = entry.lines[0] === 'Sent by unidentified/sealed sender' ? entry.lines.slice(1) : entry.lines
+  const parsed = parseLines(entry, entry.lines)
+  if (parsed.kind !== 'message' || entry.withLoggerLines === null) return parsed
+  return parseLines(entry, entry.withLoggerLines).kind === 'message' ? { kind: 'unreadable' } : parsed
+}
+
+function parseLines(entry: LogEntry, all: readonly string[]): ParsedEntry {
+  const lines = all[0] === 'Sent by unidentified/sealed sender' ? all.slice(1) : all
   const [first = ''] = lines
-  if (first === '' && lines.length <= 1) return { kind: 'other' }
+  if (first === '' && lines.length === 1) return { kind: 'other' }
   if (OTHER.test(first)) return { kind: 'other' }
   if (EXCEPTION.test(first)) {
     return { kind: lines.some((l) => /^ *Message timestamp: /.test(l)) ? 'unreadable' : 'undecryptable' }
