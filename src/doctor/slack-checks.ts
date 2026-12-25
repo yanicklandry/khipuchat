@@ -81,7 +81,7 @@ export function checkSlackSkips(input: SlackSkipInput): Finding[] {
       message:
         `${skips.length} conversation(s) skipped by the sync because reading them keeps failing: ` +
         `${skips.slice(0, MAX_LISTED).map((s) => describe(s, input.now)).join('; ')}${more}`,
-      ...(gone.length === 0 ? {} : { fix: `if you no longer need them, add ${gone.join(',')} to SLACK_EXCLUDE_CHANNELS in khipu.config.json (docs/SLACK.md)` }),
+      ...(gone.length === 0 ? {} : { fix: `if you no longer need them, add ${gone.join(',')} to SLACK_EXCLUDE_CHANNELS in the account's khipu.config.json entry, or in .env without one (docs/SLACK.md)` }),
     })
   }
   return findings

@@ -172,7 +172,21 @@ describe('doctor: skipped Slack conversations', () => {
     })
   }
 
+  it('forgets a failing older-page scan once the conversation is no longer polled often enough to run it', async () => {
+    slack.pageSize = 1
+    for (let i = 0; i < 80; i++) slack.post('T1', 'C0000001', msg(`${1699990000 + i}.000001`))
+    fields = { ...fields, SLACK_WATCH_CHANNELS: 'C0000001' }
+    await cycles(6, 61_000)
+    failHistory('C0000001', apiError, (c) => isScan(c) && c.params['latest'] !== undefined)
+    await cycles(80, 61_000)
+    expect(findings()).toHaveLength(1)
+    fields = { ...fields, SLACK_WATCH_CHANNELS: '' }
+    await cycles(1)
+    expect(findings()).toEqual([])
+  })
+
   it('forgets a failing older-page scan once no older page is left', async () => {
+    fields = { ...fields, SLACK_WATCH_CHANNELS: 'C0000001' }
     await cycles(1)
     recordSkip(db, 'acme', 'C0000001', 'scan', 'api: x', 1)
     recordSkip(db, 'acme', 'C0000001', 'scan_older', 'api: x', 1)
@@ -244,7 +258,7 @@ describe('doctor: skipped Slack conversations', () => {
   it('suggests excluding a conversation that is gone', async () => {
     failHistory('C0000001', () => json({ ok: false, error: 'channel_not_found' }))
     await cycles(4)
-    expect(findings()[0].fix).toContain('add C0000001 to SLACK_EXCLUDE_CHANNELS in khipu.config.json')
+    expect(findings()[0].fix).toContain("add C0000001 to SLACK_EXCLUDE_CHANNELS in the account's khipu.config.json entry, or in .env without one")
   })
 
   it('keeps tokens out of names and counts the conversations it does not list', async () => {

@@ -8,7 +8,7 @@ import { scanDue } from './thread-scan'
 import type { SlackClient } from './client'
 import type { ConversationDirectory } from './conversations'
 import type { CycleContext } from './cycle'
-import { classifyTier, planCycle, type ConversationView, type CycleMode } from './scheduler'
+import { classifyTier, intervalFor, planCycle, type ConversationView, type CycleMode } from './scheduler'
 import type { SlackSettings } from './settings'
 import { clearSkip, forgetSkips, recordSkip, type SkipStage } from './skips'
 import type { SlackStateStore } from './state-store'
@@ -54,8 +54,12 @@ export async function executePlan(input: ExecuteInput): Promise<ExecuteResult> {
   }
   const views = (): ConversationView[] => [...byId.keys()].map(fresh).filter((v): v is ConversationView => v !== null)
   const plan = planCycle(views(), settings, clock.now(), mode)
+  // Failures of reads that no longer happen: excluded conversations, and the older-page scan of
+  // one polled so rarely that its newest page is due at every scan.
   for (const view of views()) {
-    if (classifyTier(view, settings, clock.now()) === 'excluded') forgetSkips(ctx.db, account, view.id)
+    const tier = classifyTier(view, settings, clock.now())
+    if (tier === 'excluded') forgetSkips(ctx.db, account, view.id)
+    else if (intervalFor(tier, settings) >= settings.threadScanMs + settings.cycleBudgetMs) clearSkip(ctx.db, account, view.id, 'scan_older')
   }
 
   let polled = 0
