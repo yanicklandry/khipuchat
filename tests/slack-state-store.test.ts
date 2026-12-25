@@ -12,7 +12,7 @@ beforeEach(() => { db = initDb(':memory:'); store = createSlackStateStore(db) })
 describe('Slack schema module', () => {
   it('creates the Slack tables on archive open', () => {
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'slack_%' ORDER BY name").pluck().all()
-    expect(tables).toEqual(['slack_accounts', 'slack_channel_state', 'slack_thread_scan', 'slack_threads'])
+    expect(tables).toEqual(['slack_accounts', 'slack_channel_state', 'slack_skips', 'slack_thread_scan', 'slack_threads'])
   })
 
   it('imports only types', () => {
