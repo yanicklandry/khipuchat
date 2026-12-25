@@ -18,3 +18,5 @@ media/
 .tukuy/logs/
 .zalo_session.json
 .zalo_uids.json
+# Received Signal messages waiting to be stored (next to the archive)
+signal-pending.*.jsonl*

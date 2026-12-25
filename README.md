@@ -371,6 +371,71 @@ On the first run, the account is linked to the Zalo user logged in to Zalo PC, a
 **Manual fallback: Export Data**
 For a single conversation that Zalo PC does not hold locally, Zalo PC's own Settings, Data, Export Data feature can save it to a file, one conversation at a time. KhipuChat does not read these exports; keep them as a personal backup.
 
+## Signal without Beeper (signal-cli, macOS)
+
+With `SIGNAL_BACKEND=cli`, Signal is read from a [signal-cli](https://github.com/AsamK/signal-cli) daemon linked to your account as a secondary device (`brew install signal-cli`). For a server, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#signal-through-signal-cli).
+
+Save this LaunchAgent as `~/Library/LaunchAgents/com.khipuchat.signal-cli-daemon.plist`, with your user name in the paths and signal-cli's own path (`which signal-cli`):
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.khipuchat.signal-cli-daemon</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/bin/signal-cli</string>
+    <string>daemon</string>
+    <string>--socket=/Users/you/.local/share/signal-cli/socket</string>
+    <string>--receive-mode=manual</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ProcessType</key><string>Background</string>
+  <key>StandardOutPath</key><string>/Users/you/Library/Logs/signal-cli/daemon.log</string>
+  <key>StandardErrorPath</key><string>/Users/you/Library/Logs/signal-cli/daemon.log</string>
+</dict>
+</plist>
+```
+
+```bash
+mkdir -p ~/Library/Logs/signal-cli ~/.local/share/signal-cli && chmod 700 ~/Library/Logs/signal-cli
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.khipuchat.signal-cli-daemon.plist
+SIGNAL_BACKEND=cli khipu sync signal --link   # once: scan the QR code from Signal, Linked devices
+```
+
+**`--receive-mode=manual` is required.** Without it the daemon takes messages from Signal as soon as they arrive, and those that arrive between two syncs never reach the archive. The sync then fails with a message that names this option, and `khipu doctor` shows it. To add the option to an agent that is already installed:
+
+```bash
+/usr/libexec/PlistBuddy -c "Add :ProgramArguments: string --receive-mode=manual" ~/Library/LaunchAgents/com.khipuchat.signal-cli-daemon.plist
+launchctl bootout gui/$(id -u)/com.khipuchat.signal-cli-daemon
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.khipuchat.signal-cli-daemon.plist
+khipu import signal-daemon-log                # recovers what was missed until now
+```
+
+If `bootstrap` reports an input/output error, the old daemon is still stopping: run it again after a few seconds. No message is lost while the daemon is down: Signal's server holds them until the next sync.
+
+A message that was received but could not be stored (for example because the disk is full) is kept in `signal-pending.<account>.jsonl` next to the archive and tried again at each sync. The sync reports an error until it is stored. To give up on a message that can never be stored, delete the file.
+
+### Recovering messages from the daemon log
+
+The daemon prints every message it receives to its log, in either receive mode. The importer reads that log and stores what the archive does not have:
+
+```bash
+khipu import signal-daemon-log --dry-run      # counts only, writes nothing
+khipu import signal-daemon-log                # default: ~/Library/Logs/signal-cli/daemon.log
+khipu import signal-daemon-log /path/to/daemon.log --account work
+```
+
+- It brings in received messages, your own messages sent from other devices, groups, replies, and the first image of each message when the file is still in signal-cli's attachments folder. Receipts, typing, reactions, edits and calls are not kept, as in the live sync.
+- The signal-cli daemon must be running, because the log names people by phone number and the archive uses their Signal id. The importer asks it for the contact and group lists only. A message whose number signal-cli does not know is counted and skipped.
+- Messages get the same identity as in the live sync, so re-running it, or running it over messages the sync already stored, never duplicates them.
+- An entry it cannot read is counted as unreadable and left out. So is a message whose text holds a line that looks like signal-cli's own log lines: nothing tells which of the two it is.
+- The log format is that of signal-cli 0.14.11. Another version may print a field the importer does not know, and such a field right after a text cannot be told apart from the text. Do a dry run first.
+
+The log holds your messages in plain text, even when the archive is encrypted. Keep its folder private. To stop signal-cli from writing them, add `--no-receive-stdout` to the agent; the importer then has nothing to recover from.
+
 ## Facebook Messenger without Beeper
 
 By default Facebook Messenger syncs through Beeper Desktop. With `FACEBOOK_BACKEND=direct` khipuchat syncs it without Beeper, in two complementary ways:

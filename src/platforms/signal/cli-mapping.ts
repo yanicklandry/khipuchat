@@ -43,7 +43,9 @@ export function resolveChat(
   }
   const peer = peerId(env)
   if (!peer) return null
-  return { external_id: peer, name: contactName(peer) ?? env.sourceName ?? peer, type: 'private' }
+  // The source of an own message is the owner, not the peer.
+  const printed = env.syncMessage?.sentMessage ? undefined : env.sourceName
+  return { external_id: peer, name: contactName(peer) || printed || peer, type: 'private' }
 }
 
 /**

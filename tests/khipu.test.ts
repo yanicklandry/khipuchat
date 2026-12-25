@@ -463,6 +463,14 @@ describe('resolveCommand: facebook-direct', () => {
     })
   })
 
+  it('routes khipu import signal-daemon-log and lists it', () => {
+    expect(resolveCommand(['import', 'signal-daemon-log', '--dry-run'])).toEqual({
+      kind: 'run', script: expect.stringMatching(/platforms\/signal\/log-import\/cli\.ts$/), args: ['--dry-run'],
+    })
+    expect(resolveCommand([]).message).toMatch(/import signal-daemon-log/)
+    expect(resolveCommand(['import', '--help']).message).toMatch(/signal-daemon-log/)
+  })
+
   it('lists both in the usage texts', () => {
     expect(resolveCommand([]).message).toMatch(/import facebook-export/)
     expect(resolveCommand([]).message).toMatch(/facebook login\|status\|agent-plist/)
