@@ -129,8 +129,9 @@ export async function runIncrementalImpl(client: BeeperSignalClient, since: Date
     const fetchStartedAt = run.now()
 
     try {
-      if (getLastSyncedId(chatId) === null || plan.since.getTime() === 0) {
-        // First-time chat, or one a full sync read only in part: fetch full history. Stored only once the
+      const lastId = getLastSyncedId(chatId)
+      if (lastId === null) {
+        // First-time chat: fetch full history (same as backfill). Stored only once the
         // whole history is read, so a failure part way leaves it first-time for the retry.
         const firstFetch: BeeperMessage[] = []
         for await (const msg of client.listChatMessages(chat.id)) {
@@ -141,8 +142,11 @@ export async function runIncrementalImpl(client: BeeperSignalClient, since: Date
         totalMessages += firstFetch.length
         imageMsgs.push(...firstFetch.filter((msg) => msg.type === 'IMAGE'))
       } else {
-        // Returning chat: fetch only messages since last sync (or since its own position)
-        for await (const msg of client.listNewChatMessages(chat.id, plan.since)) {
+        // Returning chat: fetch only messages since last sync (or since its own position).
+        // Position 0: a full sync read its history only in part. Read it again, newest first and
+        // stored as it comes, so new messages arrive even when an old page keeps failing.
+        const messages = plan.since.getTime() === 0 ? client.listChatMessages(chat.id) : client.listNewChatMessages(chat.id, plan.since)
+        for await (const msg of messages) {
           if (msg.isDeleted || msg.isHidden) continue
           insertMessage(mapMessage(msg, chatId))
           totalMessages++

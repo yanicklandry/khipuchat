@@ -49,7 +49,8 @@ export async function runPlatformSync(
     const forgotten = forgetQuarantined_(adapter.platform, adapter.account)
     process.stdout.write(
       `[${adapter.platform}/${adapter.account}] forgot ${forgotten} quarantined or failing chat(s); ` +
-      'messages they missed while quarantined are not fetched (a --force re-read still gets them)\n',
+      'messages they missed while quarantined are not fetched (a --force re-read still gets them' +
+      `${adapter.platform === 'telegram' ? ' while no newer message of the chat is stored' : ''})\n`,
     )
   }
 

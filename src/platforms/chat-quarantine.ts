@@ -1,5 +1,6 @@
 /**
- * Quarantine of chats that fail every incremental sync (failing-chat-quarantine spec).
+ * Tracking of chats that fail in a sync, and quarantine of those that fail every time
+ * (failing-chat-quarantine spec).
  *
  * The no-gap rule (design.md): a chat that fails rejects the run, so the account sync
  * time stays put (PR #23). After N consecutive failed runs spanning at least H hours

@@ -182,9 +182,9 @@ When one chat fails, a Telegram, Signal or Facebook sync still syncs the other c
 - the chat keeps its own position, so once it works again it is read from where it stopped and gets every message it missed;
 - it is retried automatically every 24 hours, and a success ends the quarantine.
 
-A full sync (the first one, or `--force`) also keeps what a failed Telegram or Signal chat missed: it finishes and says which chats failed, and the next sync reads those chats from the previous sync time, or from the start if they were never read. A full sync that reads a quarantined chat ends its quarantine.
+A full sync (the first one, or `--force`) also keeps what a failed Telegram or Signal chat missed: it finishes and says which chats failed, and the next sync reads those chats from the previous sync time, or like a first sync if they were never read. If every chat fails, the full sync fails too and the sync time stays where it was. A full sync that reads a quarantined chat ends its quarantine.
 
-A chat that fails only now and then is never quarantined: any success starts the count again, and so does a pause of more than 12 hours (the Mac asleep). A run in which every chat fails is treated as an account problem and counts toward nothing. `khipu doctor` lists quarantined and failing chats, and `khipu sync` marks an account that has some. To retry now, or to drop chats that are gone for good (quarantined and failing ones; their missed messages are then not fetched, a `--force` re-read still gets them):
+A chat that fails only now and then is never quarantined: any success starts the count again, and so does a pause of more than 12 hours (the Mac asleep). A run in which every chat fails is treated as an account problem and counts toward nothing. `khipu doctor` lists quarantined and failing chats, and `khipu sync` marks an account that has some. To retry now, or to drop chats that are gone for good (quarantined and failing ones; their missed messages are then not fetched; a `--force` re-read still gets them, on Telegram only while no newer message of that chat is stored):
 
 ```bash
 node bin/khipu sync signal --retry-quarantined

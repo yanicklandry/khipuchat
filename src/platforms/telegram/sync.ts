@@ -132,8 +132,8 @@ export async function runBackfill(
   // Load per-chat last_synced_at so we can skip dialogs with no new activity
   const syncedAt = new Map<string, number>()
   const rows = getDb().prepare(
-    "SELECT external_id, last_synced_at FROM chats WHERE platform = 'telegram' AND last_synced_at IS NOT NULL"
-  ).all() as { external_id: string; last_synced_at: number }[]
+    "SELECT external_id, last_synced_at FROM chats WHERE platform = 'telegram' AND account = ? AND last_synced_at IS NOT NULL"
+  ).all(account) as { external_id: string; last_synced_at: number }[]
   for (const row of rows) syncedAt.set(row.external_id, row.last_synced_at)
   const hasPriorSync = syncedAt.size > 0
 
@@ -205,7 +205,8 @@ export async function runBackfill(
       fetched = true
       run.succeeded(chat.external_id, fetchStartedAt)
       await processImageMessages(client, chatId, imageMsgs as RawTelegramMessage[])
-      setLastSyncedAt(chatId, Math.floor(Date.now() / 1000))
+      // The fetch start, not now: a message that arrived during the image work is still to be read.
+      setLastSyncedAt(chatId, fetchStartedAt)
       if (isIndexed('messages')) await embedNewMessages([chatId])
       if (isIndexed('chats')) await embedNewChats([chatId])
       if (synced > 0) console.log(`\n  [${chat.name}] +${synced} messages`)
@@ -324,7 +325,7 @@ export async function syncIncrementalImpl(
       fetched = true
       run.succeeded(chat.external_id, fetchStartedAt)
       await processImageMessages(client, chatId, imageMsgs as RawTelegramMessage[])
-      setLastSyncedAt(chatId, Math.floor(Date.now() / 1000))
+      setLastSyncedAt(chatId, fetchStartedAt)
       if (isIndexed('messages')) await embedNewMessages([chatId])
       if (isIndexed('chats')) await embedNewChats([chatId])
     } catch (err) {

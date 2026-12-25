@@ -27,7 +27,11 @@ const ACCOUNT = 'acct'
 
 interface Msg { readonly id: number; readonly at: number }
 /** What the fake server holds, and which chats fail after how many messages (0 = at once). */
-interface Server { chats: Record<string, Msg[]>; failing: Map<string, number>; listFails: boolean; fetched: string[] }
+interface Server {
+  chats: Record<string, Msg[]>; failing: Map<string, number>; listFails: boolean; fetched: string[]
+  /** Messages whose page never loads (Signal). */
+  unreadable: Set<number>
+}
 let server: Server
 
 // ── Signal (Beeper backend): newest to oldest ────────────────────────────────
@@ -39,6 +43,7 @@ async function* signalMessages(chat: string, after: number): AsyncGenerator<Beep
   for (const m of [...server.chats[chat]].sort((a, b) => b.at - a.at)) {
     if (m.at <= after) continue
     if (sent === failAfter) break
+    if (server.unreadable.has(m.id)) throw new Error(`cannot load message ${m.id}`)
     sent++
     yield {
       id: String(m.id), chatID: chat, accountID: 's1', senderID: 'u1', senderName: 'Someone', sortKey: String(m.id),
@@ -90,13 +95,14 @@ const telegramClient = {
 } as unknown as TelegramClient
 
 const noSleep = async (): Promise<void> => undefined
-const telegramAdapter: PlatformAdapter = {
+const telegramAccount = (account: string): PlatformAdapter => ({
   platform: 'telegram',
-  account: ACCOUNT,
-  runBackfill: () => telegram.runBackfill(telegramClient, noSleep, 100, 200, ACCOUNT),
-  syncIncremental: (_db, since) => telegram.syncIncrementalImpl(telegramClient, since, noSleep, 100, 200, ACCOUNT),
+  account,
+  runBackfill: () => telegram.runBackfill(telegramClient, noSleep, 100, 200, account),
+  syncIncremental: (_db, since) => telegram.syncIncrementalImpl(telegramClient, since, noSleep, 100, 200, account),
   startListener: () => undefined,
-}
+})
+const telegramAdapter = telegramAccount(ACCOUNT)
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -139,6 +145,7 @@ beforeEach(() => {
     failing: new Map(),
     listFails: false,
     fetched: [],
+    unreadable: new Set(),
   }
 })
 afterEach(() => {
@@ -284,6 +291,27 @@ describe('signal: a full history that stops part way', () => {
     expect(stored('signal', '1')).toEqual([11, 12, 13])
   })
 
+  it('an old page that never loads does not stop the new messages of the chat', async () => {
+    server.unreadable.add(11)
+    expect(await syncAt(signalAdapter, 0)).toBe(true)
+    expect(stored('signal', '1')).toEqual([12, 13])
+    server.chats[1].push({ id: 14, at: T0 + H / 2 })
+    expect(await syncAt(signalAdapter, 1)).toBe(false)
+    expect(stored('signal', '1')).toEqual([12, 13, 14])
+    for (const hour of [7, 13, 19, 25]) await syncAt(signalAdapter, hour)
+    expect(record('signal', '1')?.quarantinedAt).not.toBeNull()
+
+    // Quarantined: the daily retry stores what is new, and the position still marks the gap.
+    server.chats[1].push({ id: 15, at: T0 + 30 * H })
+    expect(await syncAt(signalAdapter, 60)).toBe(true)
+    expect(stored('signal', '1')).toEqual([12, 13, 14, 15])
+    expect(record('signal', '1')?.sinceAt).toBe(0)
+
+    server.unreadable.clear()
+    expect(await syncAt(signalAdapter, 61, ['--retry-quarantined'])).toBe(true)
+    expect(stored('signal', '1')).toEqual([11, 12, 13, 14, 15])
+  })
+
   it.each(['every chat fails', 'the chat list fails'])('--force, a chat never read, then %s: the chat stays first-time', async (reason) => {
     expect(await syncAt(signalAdapter, 0)).toBe(true)
     server.chats = { 3: [{ id: 31, at: T0 - 40 * H }, { id: 32, at: T0 + 2 * H }], ...server.chats }
@@ -313,6 +341,33 @@ describe('telegram: positions and partial reads', () => {
 
     server.failing.clear()
     expect(await syncAt(telegramAdapter, 7)).toBe(true)
+    expect(stored('telegram', '1')).toEqual([11, 12, 13, 14])
+  })
+
+  it('a chat shared with another account is read, and retried, by what this account read', async () => {
+    const other = telegramAccount('other')
+    expect(await syncAt(other, 0)).toBe(true)
+    // First sync of this account: the other account's reads must not make its chats look read.
+    expect(await syncAt(telegramAdapter, 1)).toBe(true)
+    expect(getDb().prepare("SELECT COUNT(*) FROM messages m JOIN chats c ON c.id = m.chat_id WHERE c.account = ?").pluck().get(ACCOUNT)).toBe(4)
+
+    server.chats[1].push({ id: 14, at: T0 + 2 * H })
+    expect(await syncAt(other, 4)).toBe(true)
+    setPlatformLastSyncedAt('telegram', ACCOUNT, T0 + 5 * H)
+    server.failing.set('1', 0)
+    server.chats[2].push({ id: 22, at: T0 + 5.5 * H })
+    expect(await syncAt(telegramAdapter, 6, ['--force'])).toBe(true)
+    expect(record('telegram', '1')?.sinceAt).toBe(T0 + H)
+  })
+
+  it('a message that arrives during the image work of a full sync is read by a following --force', async () => {
+    const { processImageMessages } = await import('../src/platforms/telegram/image-sync')
+    vi.mocked(processImageMessages).mockImplementationOnce(async () => {
+      server.chats[1].push({ id: 14, at: T0 + 20 })
+      vi.setSystemTime((T0 + 60) * 1000)
+    })
+    expect(await syncAt(telegramAdapter, 0)).toBe(true)
+    expect(await syncAt(telegramAdapter, 1, ['--force'])).toBe(true)
     expect(stored('telegram', '1')).toEqual([11, 12, 13, 14])
   })
 
