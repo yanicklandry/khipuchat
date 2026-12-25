@@ -243,7 +243,8 @@ const presenceSettings = [
 
 const signalSettings = [
   'src/account-registry.ts',
-  ...fs.readdirSync(path.join(ROOT, 'src/platforms/signal')).map((f) => `src/platforms/signal/${f}`),
+  ...fs.readdirSync(path.join(ROOT, 'src/platforms/signal'), { recursive: true, encoding: 'utf8' })
+    .filter((f) => f.endsWith('.ts')).map((f) => `src/platforms/signal/${f}`),
 ].flatMap((file) => [...read(file).matchAll(/['"](SIGNAL_[A-Z0-9_]+)['"]/g)].map((m) => m[1]))
 
 const composeEnvironmentKeys = descendants(parseTree(COMPOSE))

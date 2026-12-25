@@ -515,7 +515,7 @@ On a server, Signal needs `SIGNAL_BACKEND=cli` and a [signal-cli](https://github
 
    The socket must be writable by uid 1000, which khipuchat runs as. Running the daemon as the same user takes care of that, and lets khipuchat read the attachments.
 
-   **Keep `--receive-mode=manual`.** khipuchat connects only while it polls. In the default mode the daemon receives messages as soon as it starts, and those that arrive between two polls are not stored.
+   **Keep `--receive-mode=manual`.** khipuchat connects only while it polls. In the default mode the daemon receives messages as soon as it starts, and those that arrive between two polls are not stored. The sync then fails on each poll with a message that names the option. On a Mac, see [the LaunchAgent in the README](../README.md#signal-without-beeper-signal-cli-macos).
 
 3. Build, start the daemon, and link it to your Signal account as a secondary device:
 
@@ -536,6 +536,8 @@ Things to know:
 - Only messages from the time of linking onward are archived.
 - The `signal-cli-data` volume holds the keys of the linked device. Treat it as a secret. `docker compose down -v` deletes it, and you then link again.
 - If the daemon is down, the sync log shows a Signal error on each poll and the other platforms continue.
+- A received message that could not be stored waits in `signal-pending.<account>.jsonl` next to the archive, in plain text, and is tried again on each poll.
+- The daemon also prints each received message to its output. To recover messages from it, save the output to a file (`docker compose logs --no-log-prefix signal-cli > daemon.log`), copy the file where the `sync` container can read it, and run `khipu import signal-daemon-log <file>` there. The `max-size` and `max-file` settings above limit how far back it goes. See [the README](../README.md#recovering-messages-from-the-daemon-log).
 
 ## Slack from a server
 

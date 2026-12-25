@@ -1,0 +1,73 @@
+/**
+ * Takes the queued messages from the signal-cli daemon with one bounded
+ * `receive` request.
+ *
+ * signal-cli acknowledges a message to the Signal server before it answers, so
+ * whatever is returned here exists nowhere else on the server: the caller must
+ * store it or keep it (cli-pending.ts). A refused or failed request is returned,
+ * not thrown, next to what did arrive, so nothing already taken is dropped.
+ *
+ * Wire facts, from the signal-cli 0.14.11 source (ReceiveCommand.java,
+ * JsonReceiveMessageHandler.java, ManagerImpl.java):
+ * - With `--receive-mode=manual` the result is an array of
+ *   `{ account, envelope?, exception? }`.
+ * - In the default mode (on-start) the daemon is already receiving, and refuses
+ *   with code -1 "Receive command cannot be used if messages are already being
+ *   received."
+ */
+
+import type { SignalCliClient } from './cli-types'
+
+export const IMPORT_COMMAND = 'khipu import signal-daemon-log'
+
+const ALREADY_RECEIVING = /already being received|already receiving/i
+
+export interface Drained {
+  /** Raw items as received, each still to be read with extractEnvelope. */
+  items: unknown[]
+  /** Why the request failed, in words for the operator; null when it succeeded. */
+  error: Error | null
+}
+
+/** One line (the sync log and `khipu doctor` read single lines), the fix first. */
+export function receiveError(cause: string): Error {
+  const reason = cause.replace(/\s+/g, ' ').trim().replace(/\.$/, '')
+  if (ALREADY_RECEIVING.test(reason)) {
+    return new Error(
+      '[signal] signal-cli refused to hand over messages: start its daemon with --receive-mode=manual, or messages ' +
+        `that arrive between two syncs are not stored. Recover them with "${IMPORT_COMMAND}". ` +
+        `(${reason}. With the option already set, another khipu sync was receiving at that moment.)`,
+    )
+  }
+  return new Error(
+    `[signal] signal-cli could not receive messages: ${reason}. If its daemon keeps a log, "${IMPORT_COMMAND}" ` +
+      'recovers any message it had already taken.',
+  )
+}
+
+/** `{}` is how signal-cli answers when a command wrote no result. */
+function isEmptyAnswer(result: unknown): boolean {
+  return result === undefined || result === null || (typeof result === 'object' && Object.keys(result).length === 0)
+}
+
+/** A failure to decrypt or a server notice: signal-cli reports it without any envelope to store. */
+function hasNoEnvelope(item: unknown): boolean {
+  return typeof item === 'object' && item !== null && 'exception' in item && !('envelope' in item)
+}
+
+export async function drainReceive(client: SignalCliClient, timeoutSeconds: number): Promise<Drained> {
+  const items: unknown[] = []
+  // Only a daemon in the default mode pushes messages to a connected client.
+  client.onReceive((env) => items.push(env))
+  try {
+    const result = await client.request<unknown>('receive', { timeout: timeoutSeconds })
+    if (Array.isArray(result)) items.push(...result.filter((item) => !hasNoEnvelope(item)))
+    else if (!isEmptyAnswer(result)) {
+      items.push(result)
+      return { items, error: receiveError('unexpected answer to "receive" (not a list)') }
+    }
+    return { items, error: null }
+  } catch (err) {
+    return { items, error: receiveError(err instanceof Error ? err.message : String(err)) }
+  }
+}

@@ -85,6 +85,7 @@ const PLATFORM_SET = new Set<string>(PLATFORMS)
 const IMPORT_SCRIPTS: Record<string, string> = {
   'zalo-history': 'platforms/zalo/history/cli.ts',
   'facebook-export': 'platforms/facebook/export/cli.ts',
+  'signal-daemon-log': 'platforms/signal/log-import/cli.ts',
 }
 
 // ── Help text ─────────────────────────────────────────────────────────────────
@@ -113,6 +114,8 @@ Operational commands:
   import zalo-history        Import DM history from the Zalo PC desktop app (macOS)
   import facebook-export <folder|zip...>
                              Import Messenger history from Facebook's own exports
+  import signal-daemon-log [<file>] [--dry-run]
+                             Recover Signal messages from a signal-cli daemon log
   presence [status|report|install-agent|uninstall-agent|forget]
                              Phone and laptop location: together or apart, place, local time
   triage [test|replay|log|show|status|feedback]
@@ -215,10 +218,11 @@ Write a verified snapshot of the archive, also while other services are using it
   import: `Usage: khipu import <target> [options]
 
 Targets:
-  zalo-history      Import DM history from the Zalo PC desktop app (macOS)
-  facebook-export   Import Messenger history from Facebook's own exports (folder or zips)
+  zalo-history       Import DM history from the Zalo PC desktop app (macOS)
+  facebook-export    Import Messenger history from Facebook's own exports (folder or zips)
+  signal-daemon-log  Recover Signal messages from a signal-cli daemon log
 
-Run "khipu import zalo-history --help" or "khipu import facebook-export --help" for options.`.trim(),
+Run "khipu import zalo-history --help" (or another target) for options.`.trim(),
 
   ask: ASK_USAGE,
 
