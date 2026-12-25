@@ -90,7 +90,9 @@ describe('chat_sync_failures schema', () => {
     expect(db.prepare('SELECT sql FROM sqlite_master').all()).toEqual(before)
   })
 
-  it('an archive created before the table gains it on open, its messages intact', () => {
+  // The only test here on a real file: 10 ms locally, but it waits for the disk (two opens of
+  // a WAL archive, each with synced commits) and took 9.1 s on a busy CI runner.
+  it('an archive created before the table gains it on open, its messages intact', { timeout: 60_000 }, () => {
     const dir = mkdtempSync(join(tmpdir(), 'khipu-quarantine-'))
     try {
       const file = join(dir, 'archive.db')

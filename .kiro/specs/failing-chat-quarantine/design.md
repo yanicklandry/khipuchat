@@ -1,7 +1,7 @@
 # Design: failing-chat-quarantine
 
 ## Overview
-One table, one tracker module used by the three incremental syncs, a run option carried from `runPlatformSync`, and two read-only views (doctor, sync status). The daemon loop (`src/watch.ts`) and the `PlatformAdapter` interface do not change.
+One table, one tracker module used by the three incremental syncs and the Signal and Telegram full syncs, a run option carried from `runPlatformSync`, and two read-only views (doctor, sync status). The daemon loop (`src/watch.ts`) and the `PlatformAdapter` interface do not change.
 
 ## The no-gap rule (binding)
 A message can only be missed if some chat is never fetched over some time window. The account sync time `S` moves to the start of a run only when that run resolves. So:
@@ -12,6 +12,18 @@ A message can only be missed if some chat is never fetched over some time window
 4. A record is removed only after a successful fetch by a run that read the record already in the **recovered** state (see "Races"), so no run that skipped the chat can be later than the last fetch that covered it.
 
 Intermittent failure never quarantines: quarantine needs `N` consecutive failed runs (default 5) **and** `H` hours since the first failure of the streak (default 24). Any success resets the streak, and so does a pause longer than `H/2` between two attempts (the Mac asleep), so a few quick failures after a pause cannot meet `H` from a failure days ago. A run in which every attempted chat failed (two or more) is an account problem and counts toward nothing. Until then rule 1 applies. Even a wrong quarantine (for example a long outage of one chat) loses nothing: rule 3 still holds, and the chat is retried after the back-off.
+
+## Full syncs (added 2026-12-25)
+A full sync (first sync, `--force`, or a daemon cycle of an account without a sync time) logs a failed chat and goes on. It used to resolve without a trace of the failure, so `S` moved past the window that chat missed, and later incremental runs filtered it out. The Signal (Beeper backend) and Telegram full syncs now use the same tracker through `beginBackfillRun`:
+
+1. A failed chat gets a record (same UPSERT, so it counts toward the streak and the thresholds) and the run **resolves**: `S` may move because `P` keeps the window (rule 2). The next incremental run reads the chat from `P`; if it still fails, that run rejects as usual.
+2. `P` is the sync time from before the run, or `0` ("from the start") on a first sync and for a chat never read. Telegram uses the chat's own last good read (`chats.last_synced_at`) when that is older. An existing older `P` always wins (`MIN`).
+3. The run **rejects**, so `S` stays, when every attempted chat failed (two or more: an account problem, nothing recorded) or when a record could not be written.
+4. With `KHIPU_QUARANTINE_AFTER_RUNS=0` the record is still written and still holds `P`; only the quarantine is off.
+5. A chat read successfully ends its streak or quarantine, exactly like an incremental success. This is safe: a Signal full sync reads the whole history, and a Telegram one reads forward from the newest stored message, so both cover everything since `P`. A Telegram dialog with nothing new since its last good read is not attempted and keeps its record.
+6. A partial read must not pass for a complete one. Telegram stores a first read all or nothing (later reads go forward from the newest stored message). Signal does the same for a chat never read when the account already has a sync time; on a first sync it keeps what it read, because either `P = 0` or another full sync follows. A Signal chat with `P = 0` is read with the full-history call.
+
+The tracker reads the previous sync time itself, so `PlatformAdapter.runBackfill`, `runPlatformSync` and the daemon cycle do not change.
 
 ## Table (schema module `failing-chat-quarantine`, 8th entry of SCHEMA_MODULES)
 ```sql
@@ -38,9 +50,10 @@ beginChatRun(platform, account, since: Date, deps?): ChatRun
 interface ChatRun {
   plan(chatId): { skip: boolean; since: Date; retry: boolean }
   succeeded(chatId, fetchStartedAt: number): void
-  failed(chatId, label, error): void
+  failed(chatId, label, error, position?): void
   finish(): void   // throws ChatSyncFailedError for failures that still count
 }
+beginBackfillRun(platform, account, deps?): BackfillRun   // full sync: no plan(), see "Full syncs"
 ```
 - `beginChatRun` reads a **snapshot** of the account's records once. Decisions in `plan` use the snapshot; writes are single statements.
 - `plan`: no record => fetch from `since`. Record => fetch from `min(since, P)`. Quarantined and not due (`now - last_attempt_at < retryHours`) and no `--retry-quarantined` => skip (one summary line per run). With quarantine off (`afterRuns = 0`) a quarantined chat is fetched like any other.
@@ -75,10 +88,13 @@ Temp in-memory archives and stub clients only, no real sync:
 - tracker: intermittent failures over 3 days never quarantine; 5 failures in 1 h do not; 5 failures over 24 h do; skip, back-off retry, forced retry, failed retry keeps `P`, success recovers then deletes, disabled with 0, concurrent snapshots.
 - Signal through `runPlatformSync` with a fake clock: sync time frozen during the streak, moves once quarantined, recovered chat fetched from its old position.
 - Telegram: the quarantined dialog is skipped; on retry the dialog date filter and message filter use the chat position.
+- Full syncs (`tests/backfill-failures.test.ts`), Signal and Telegram, through both writers of the sync time: a chat that fails, then an incremental run that reads the window; all chats failing; a record that cannot be written; quarantine off; a quarantined chat read by a full sync; partial reads; no duplicates.
 - Schema: registry order, idempotent, an archive created before this spec gains the table with its data intact.
 - Doctor and status rendering, and an archive without the table.
 
 ## Known limits (not changed here)
-- Backfill paths (`--force`, first sync) do not use the tracker: a backfill that fetches a quarantined chat leaves it quarantined until its next retry, and a chat that fails in a backfill is not recorded (pre-existing: Signal, Facebook and Telegram backfills log per-chat errors and resolve).
+- The full sync of the Beeper Facebook backend does not use the tracker: a chat that fails there is not recorded (that adapter is going away).
+- After a failed `--force`, a chat read before is retried from the previous sync time, not from the start: what a sync older than the 2026-12-25 fix lost before that time needs another `--force` (Telegram retries from the chat's last good read, so it recovers this).
+- Failures are written when the run ends, so a full sync that dies part way records nothing. Nothing is lost: the sync time did not move.
 - Two broken chats that are the only ones attempted in a run look like an account problem, so they are never quarantined (Telegram only attempts dialogs with new messages). The #23 behavior applies to them.
-- Retries of quarantined chats are not spread out, and messages a recovered chat missed arrive as live events.
+- Retries of quarantined chats are not spread out, and messages a recovered chat missed arrive as live events. That includes the whole history of a chat that failed in a first sync; triage skips messages older than its maximum age.
