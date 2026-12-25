@@ -2,6 +2,7 @@ import Database from 'better-sqlite3-multiple-ciphers'
 import fs from 'fs'
 import type { Platform } from './platforms/types'
 import { SELECT_FAILURES_SQL, toRecord, type ChatFailureRecord, type ChatFailureRow } from './platforms/chat-quarantine-settings'
+import { SELECT_SKIPS_SQL, toSkip, type SlackSkip, type SlackSkipRow } from './platforms/slack/skips'
 
 export interface ArchiveFreshnessReader {
   /** sync_state.last_synced_at for exactly (platform, account), in Unix seconds, or null. */
@@ -12,6 +13,8 @@ export interface ArchiveFreshnessReader {
   accountHealth?(platform: Platform, account: string): HealthLabel | null
   /** chat_sync_failures rows of the account; empty on an archive older than that table. */
   chatFailures?(platform: Platform, account: string): ChatFailureRecord[]
+  /** slack_skips rows of the account; empty on an archive older than that table. */
+  slackSkips?(account: string): SlackSkip[]
   close(): void
 }
 
@@ -88,7 +91,7 @@ function lookup(statement: Database.Statement, platform: Platform, account: stri
 /** Missing archive: returns a reader whose lookups all return null and that creates nothing. */
 export function openArchiveReadOnly(dbPath: string, dbKey: string | undefined): ArchiveFreshnessReader {
   if (!archiveExists(dbPath)) {
-    return { recordedSyncAt: () => null, newestMessageAt: () => null, chatFailures: () => [], close: () => {} }
+    return { recordedSyncAt: () => null, newestMessageAt: () => null, chatFailures: () => [], slackSkips: () => [], close: () => {} }
   }
   let database: Database.Database | undefined
   try {
@@ -111,6 +114,12 @@ export function openArchiveReadOnly(dbPath: string, dbKey: string | undefined): 
     } catch {
       // Archive written before chat_sync_failures existed: no failing chat to show.
     }
+    let skips: Database.Statement | null = null
+    try {
+      skips = connection.prepare(SELECT_SKIPS_SQL)
+    } catch {
+      // Archive written before slack_skips existed: no skipped conversation to show.
+    }
     return {
       recordedSyncAt: (platform, account) => lookup(recorded, platform, account),
       newestMessageAt: (platform, account) => lookup(newest, platform, account),
@@ -127,6 +136,14 @@ export function openArchiveReadOnly(dbPath: string, dbKey: string | undefined): 
         if (failures === null) return []
         try {
           return (failures.all(platform, account) as ChatFailureRow[]).map(toRecord)
+        } catch {
+          throw new ArchiveReadError('query_failed')
+        }
+      },
+      slackSkips: (account) => {
+        if (skips === null) return []
+        try {
+          return (skips.all(account) as SlackSkipRow[]).map(toSkip)
         } catch {
           throw new ArchiveReadError('query_failed')
         }

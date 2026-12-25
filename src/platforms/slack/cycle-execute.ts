@@ -8,8 +8,9 @@ import { scanDue } from './thread-scan'
 import type { SlackClient } from './client'
 import type { ConversationDirectory } from './conversations'
 import type { CycleContext } from './cycle'
-import { planCycle, type ConversationView, type CycleMode } from './scheduler'
+import { classifyTier, intervalFor, planCycle, type ConversationView, type CycleMode } from './scheduler'
 import type { SlackSettings } from './settings'
+import { clearSkip, forgetSkips, recordSkip, type SkipStage } from './skips'
 import type { SlackStateStore } from './state-store'
 import { describeFailure, type SlackFailure, type SlackIdentity } from './types'
 
@@ -53,6 +54,13 @@ export async function executePlan(input: ExecuteInput): Promise<ExecuteResult> {
   }
   const views = (): ConversationView[] => [...byId.keys()].map(fresh).filter((v): v is ConversationView => v !== null)
   const plan = planCycle(views(), settings, clock.now(), mode)
+  // Failures of reads that no longer happen: excluded conversations, and the older-page scan of
+  // one polled so rarely that its newest page is due at every scan.
+  for (const view of views()) {
+    const tier = classifyTier(view, settings, clock.now())
+    if (tier === 'excluded') forgetSkips(ctx.db, account, view.id)
+    else if (intervalFor(tier, settings) >= settings.threadScanMs + settings.cycleBudgetMs) clearSkip(ctx.db, account, view.id, 'scan_older')
+  }
 
   let polled = 0
   let stored = 0
@@ -64,12 +72,14 @@ export async function executePlan(input: ExecuteInput): Promise<ExecuteResult> {
   const touched = new Set<number>()
 
   /** Adds an outcome to the cycle totals; an auth or restricted failure stops the cycle. */
-  const applyOutcome = (view: ConversationView, outcome: PollOutcome): void => {
+  const applyOutcome = (view: ConversationView, stage: SkipStage, outcome: PollOutcome): void => {
     if (outcome.kind === 'stop') { stop = outcome.failure; return }
     if (outcome.kind === 'skipped') {
+      recordSkip(ctx.db, account, view.id, stage, describeFailure(outcome.failure), Math.floor(clock.now() / 1000))
       directory.logOnce(`skip:${view.id}`, `[slack/${account}] skipped ${view.name ?? view.id}: ${describeFailure(outcome.failure)}`)
       return
     }
+    if (outcome.kind === 'ok' || outcome.unread !== true) clearSkip(ctx.db, account, view.id, stage)
     if (outcome.stored > 0) touched.add(view.state.chatId)
     stored += outcome.stored
     if (outcome.kind === 'partial' && outcome.failure !== null) {
@@ -79,7 +89,7 @@ export async function executePlan(input: ExecuteInput): Promise<ExecuteResult> {
   }
   const timeLeft = (): boolean => !outOfTime && stop === null && (deadline === null || clock.now() < deadline)
 
-  const run = async (id: string, op: (view: ConversationView) => Promise<PollOutcome>): Promise<PollOutcome | null> => {
+  const run = async (id: string, stage: SkipStage, op: (view: ConversationView) => Promise<PollOutcome>): Promise<PollOutcome | null> => {
     const view = fresh(id)
     if (view === null) return null
     if (!timeLeft()) {
@@ -90,7 +100,7 @@ export async function executePlan(input: ExecuteInput): Promise<ExecuteResult> {
     historyCalls++
     const outcome = await op(view)
     polled++
-    applyOutcome(view, outcome)
+    applyOutcome(view, stage, outcome)
     return outcome
   }
 
@@ -98,17 +108,19 @@ export async function executePlan(input: ExecuteInput): Promise<ExecuteResult> {
   const scanQueue: Array<{ readonly id: string; readonly previousReadAt: number | null }> = []
   for (const item of plan.poll) {
     const previousReadAt = fresh(item.channelId)?.state.lastPolledAt ?? null
-    const outcome = await run(item.channelId, (v) => pollConversation(deps, v, deadline))
+    const outcome = await run(item.channelId, 'read', (v) => pollConversation(deps, v, deadline))
     if (outcome?.kind === 'ok') scanQueue.push({ id: item.channelId, previousReadAt })
   }
-  for (const item of plan.initialize) await run(item.channelId, (v) => initializeConversation(deps, v, deadline))
+  for (const item of plan.initialize) await run(item.channelId, 'read', (v) => initializeConversation(deps, v, deadline))
   // Late-reply scans use only the time left after every due read (revision 2026-12-15, 5.2).
   for (const item of scanQueue) {
     if (!timeLeft()) break
     const view = fresh(item.id)
     if (view === null || !scanDue(deps, item.id, clock.now())) continue
     historyCalls++
-    applyOutcome(view, await scanConversation(deps, view, item.previousReadAt, deadline))
+    const scan = await scanConversation(deps, view, item.previousReadAt, deadline)
+    applyOutcome(view, scan.older ? 'scan_older' : 'scan', scan)
+    if (scan.passOver) clearSkip(ctx.db, account, item.id, 'scan_older')
   }
   const pages = mode === 'one-shot' ? undefined : settings.backfillPagesPerCycle
   // One-shot runs import the full history, including conversations initialized just now.
@@ -116,7 +128,7 @@ export async function executePlan(input: ExecuteInput): Promise<ExecuteResult> {
   for (const id of backfill) {
     if (stop !== null) break
     if (outOfTime || (deadline !== null && clock.now() >= deadline)) { outOfTime = true; break }
-    await run(id, (v) => importHistory(deps, v, pages, deadline))
+    await run(id, 'history', (v) => importHistory(deps, v, pages, deadline))
   }
   const backfillPending = [...byId.keys()].filter((id) => { const s = store.getChannel(account, id); return s !== null && !s.backfillDone }).length
   return { polled, stored, deferred, backfillPending, historyCalls, historyRateLimited, touchedChats: [...touched], stop }
