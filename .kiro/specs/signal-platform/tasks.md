@@ -1,6 +1,6 @@
 # Implementation Plan
 
-- [ ] 1. Foundation: dependency install and platform registration
+- [x] 1. Foundation: dependency install and platform registration
 - [x] 1.1 Install the @beeper/desktop-api SDK
   - Add `@beeper/desktop-api@^5.0.0` to `dependencies` in `package.json`
   - Run `npm install` to update `package-lock.json` with the new dependency
@@ -29,7 +29,7 @@
   - _Requirements: 2.1, 2.2, 2.3_
   - _Depends: 1.1_
 
-- [ ] 3. Implement SignalAdapter in `src/platforms/signal/sync.ts`
+- [x] 3. Implement SignalAdapter in `src/platforms/signal/sync.ts`
 - [x] 3.1 Implement mapChat and mapMessage pure mapping functions
   - Create `src/platforms/signal/sync.ts` exporting `mapChat` and `mapMessage`
   - `mapChat(c, account)` maps `BeeperChat.id` to `external_id`, `title` to `name`, and chat type to `'private' | 'group'`; sets `platform: 'signal'`
@@ -68,7 +68,7 @@
   - `khipu sync signal` runs end-to-end: resolves Signal accounts, syncs chats and messages, exits cleanly with zero status
   - _Requirements: 1.2, 2.3, 7.1, 7.3, 7.4_
 
-- [ ] 4. Tests for the Signal adapter
+- [x] 4. Tests for the Signal adapter
 - [x] 4.1 Unit tests for mapChat and mapMessage
   - In `tests/signal.test.ts`, test `mapMessage` for correct `sender_name`, `timestamp` (ms-to-unix-s conversion), `is_sender` (0/1), `reply_to_external_id`, and `text` fields
   - Verify all `media_*` fields on the returned row are `null`

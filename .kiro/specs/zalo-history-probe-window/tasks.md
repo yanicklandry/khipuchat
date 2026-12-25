@@ -49,10 +49,14 @@
   - _Boundary: ReadinessWiring, Docs_
   - _Requirements: 1.5, 2.1, 2.2, 3.1, 3.3, 3.5, 5.1, 5.2, 5.3_
 
-- [ ] 4. Manual verification on a real Zalo PC (release gate, run by a person)
+- [x] 4. Manual verification on a real Zalo PC (release gate, run by a person): closed by owner decision 2026-12-25, **NOT performed**
   - Logged in: a normal run passes readiness; a run started right after Zalo PC launches waits, prints progress and continues
   - Logged out: confirm the app loads the store by itself, so the run reports "not logged in" no slower than before
   - Done: a person records both results here; a failure reopens the design
   - _Depends: 3.2_
   - _Requirements: 1.2, 1.6, 2.1_
-  - _Blocked: needs a person with a real Zalo PC; autonomous implementation must not run or check this task_
+  - _Closed (owner decision, 2026-12-25): neither check was run and no result exists. It cannot be done: Zalo PC 26.12.10 and later refuse the debugging port the import needs_
+
+## Implementation Notes
+
+- 2026-12-25: the owner closed this spec. Task 4 is ticked to close it, not because it passed: the manual check on a real Zalo PC was **NOT performed**. Zalo PC 26.12.10 and later refuse the debugging port `khipu import zalo-history` needs (the import now stops without touching the app, see `src/platforms/zalo/history/app-control.ts`), so neither the slow first launch nor the logged-out case can be observed. Requirements 1.2, 1.6 and 2.1 stay covered by automated tests only. `spec.json` still reads `MANUAL_VERIFY_REQUIRED`.

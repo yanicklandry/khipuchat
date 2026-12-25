@@ -4,7 +4,7 @@
 
 ---
 
-- [ ] 1. Extend message handler with pagination support
+- [x] 1. Extend message handler with pagination support
 - [x] 1.1 Extend `GET /api/messages/:chatId` in `src/web/routes.ts` to accept `?before=<timestamp>` and `?limit=<n>` query params
   - The current handler calls `getMessages(chatId, 500)` (hard-coded limit, no `before`). Replace this with param-aware logic.
   - Parse `before` as a positive integer (unix timestamp) if present; respond 400 `{ error: 'invalid before parameter' }` if non-integer or negative.
@@ -45,7 +45,7 @@
 
 ---
 
-- [ ] 2. Add `/api/semantic-search` route
+- [x] 2. Add `/api/semantic-search` route
 - [x] 2.1 Add `GET /api/semantic-search` handler to `src/web/routes.ts`
   - Validate `q` (string, non-empty) and optional `limit` (int 1–100, default 20); return 400 on invalid `limit`.
   - If `q` is missing or empty: respond `200 []`.
@@ -70,7 +70,7 @@
 
 ---
 
-- [ ] 3. Extract scroll JS to `src/web/ui-scroll.ts`
+- [x] 3. Extract scroll JS to `src/web/ui-scroll.ts`
 - [x] 3.1 Create `src/web/ui-scroll.ts` exporting `SCROLL_JS: string`
   - The string contains self-contained vanilla JS (no `import` syntax) implementing:
     - `scrollToBottom(container)` — schedules `container.scrollTop = container.scrollHeight` via `requestAnimationFrame`.
@@ -86,7 +86,7 @@
 
 ---
 
-- [ ] 4. Update `src/web/ui.ts` — thread scroll integration
+- [x] 4. Update `src/web/ui.ts` — thread scroll integration
 - [x] 4.1 (P) Wire scroll-to-bottom into thread open and thread re-select
   - Import `SCROLL_JS` from `./ui-scroll` and embed it in the `<script>` block of `HTML_PAGE`.
   - In the `openThread(chatId)` JS function: after rendering messages call `scrollToBottom(threadContainer)`.
@@ -109,7 +109,7 @@
 
 ---
 
-- [ ] 5. Update `src/web/ui.ts` — semantic search toggle
+- [x] 5. Update `src/web/ui.ts` — semantic search toggle
 - [x] 5.1 Add keyword/semantic pill toggle to search bar markup
   - Add two adjacent `<button>` elements (`data-mode="keyword"` and `data-mode="semantic"`) inside the search bar container.
   - Style as a pill: background highlight on `.active` class; default active mode is `keyword`.
@@ -141,7 +141,7 @@
 
 ---
 
-- [ ] 7. Create `src/web/ui-chats.ts` and trim `ui.ts` to under 200 lines (Gap 1)
+- [x] 7. Create `src/web/ui-chats.ts` and trim `ui.ts` to under 200 lines (Gap 1)
 - [x] 7.1 Create `src/web/ui-chats.ts` exporting `buildAccountFilterHtml` and `CHATS_JS`
   - Move `buildAccountFilterHtml(accounts, selectedAccount?): string` verbatim from `ui.ts` into `ui-chats.ts` as a named export.
   - Move the client-side chat rendering helpers (`renderPlatformFilter`, `renderChatList`, `platformLabel`, `isDirectChat`) from `ui.ts` into a `CHATS_JS: string` constant exported from `ui-chats.ts`, following the same JS-string-constant pattern as `SCROLL_JS`.
@@ -163,7 +163,7 @@
 
 ---
 
-- [ ] 8. (P) Fix `ui-scroll.ts`: reverse insertion relative to sentinel and scope observer to container (Gaps 2 & 3)
+- [x] 8. (P) Fix `ui-scroll.ts`: reverse insertion relative to sentinel and scope observer to container (Gaps 2 & 3)
 - [x] 8.1 Fix insertion logic and IntersectionObserver root in `attachScrollSentinel`
   - Change the fifth parameter of `attachScrollSentinel` from a DOM-prepend callback (`onOlderLoaded(msgs)`) to a message-builder callback (`buildEl(msg) => Element`).
   - Inside the fetch success handler, iterate the ascending-order batch in reverse and insert each built element before `sentinel.nextSibling`: `for (var i = msgs.length - 1; i >= 0; i--) { container.insertBefore(buildEl(msgs[i]), sentinel.nextSibling); }`. Never insert before `container.firstChild`.
@@ -177,7 +177,7 @@
 
 ---
 
-- [ ] 9. Update `ui.ts` to use builder callback with `attachScrollSentinel`
+- [x] 9. Update `ui.ts` to use builder callback with `attachScrollSentinel`
 - [x] 9.1 Replace `prependMessages` callback with a builder callback in `openThread`
   - Remove the `prependMessages(msgs)` inner function from `openThread` (which called `panel.insertBefore(buildMsgEl(m, isGroup), panel.firstChild)` in a loop).
   - Update the `attachScrollSentinel(container, chatId, oldestId, ...)` call to pass a builder callback: `m => buildMsgEl(m, currentChatType === 'group')`.
@@ -190,7 +190,7 @@
 
 ---
 
-- [ ] 10. Re-validate scroll behavior, line counts, and full test suite
+- [x] 10. Re-validate scroll behavior, line counts, and full test suite
 - [x] 10.1 Run tests and perform manual browser verification of corrected scroll behavior
   - `npm test` passes with all existing and new tests green (967+ tests).
   - `wc -l src/web/*.ts` confirms `ui.ts`, `ui-scroll.ts`, `ui-chats.ts`, and `routes.ts` are each under 200 lines.

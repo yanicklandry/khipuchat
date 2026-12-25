@@ -1,6 +1,6 @@
 # Implementation Plan
 
-- [ ] 1. Foundation: schema migrations and database layer
+- [x] 1. Foundation: schema migrations and database layer
 - [x] 1.1 Add ocr_text column migration and two-column FTS schema
   - Add `columnExists`-guarded migration adding `ocr_text TEXT` to `messages` table (leaves existing rows untouched)
   - Implement `applyFtsSchema(db)` in db-migrations.ts: creates `messages_fts` over `(text, ocr_text)` with `messages_fts_insert`, `messages_fts_delete`, and `messages_fts_update` triggers
@@ -26,7 +26,7 @@
   - _Requirements: 2.3, 2.4_
   - _Boundary: config.ts, package.json, .gitignore, docker-compose.yml_
 
-- [ ] 2. Core: platform-agnostic leaf services and embedding extension
+- [x] 2. Core: platform-agnostic leaf services and embedding extension
 - [x] 2.1 (P) Implement platform-agnostic media storage helper
   - Create `src/media-storage.ts` exporting `storeMedia(input: StoreMediaInput): string` and `mediaPathFor(input)`
   - Path convention: `<mediaDir>/<platform>/<chat_id>/<external_id>.<ext>` (no leading dot on ext)
@@ -52,7 +52,7 @@
   - _Requirements: 5.1, 5.2, 5.3, 5.4_
   - _Boundary: index-embeddings.ts_
 
-- [ ] 3. Integration: Telegram orchestrator, sync wiring, and MCP tool
+- [x] 3. Integration: Telegram orchestrator, sync wiring, and MCP tool
 - [x] 3.1 Implement Telegram image-sync orchestrator
   - Create `src/platforms/telegram/image-sync.ts` exporting `processImageMessages(client, chatId, imageMsgs, sleep?)`
   - For each image message: resolve DB id via `getMessageIdByExternalId`, skip if `media_file_path` already set, download buffer via `client.downloadMedia(msg)`
@@ -83,7 +83,7 @@
   - _Requirements: 6.1, 6.2, 6.3, 6.4, 6.5_
   - _Boundary: image-handlers.ts, mcp.ts_
 
-- [ ] 4. Validation: unit, integration, and E2E tests
+- [x] 4. Validation: unit, integration, and E2E tests
 - [x] 4.1 (P) Unit tests for leaf services and database layer
   - `storeMedia` writes to `<mediaDir>/telegram/<chat>/<external>.jpg`, creates missing parent dirs, and returns the absolute path
   - `extractText` returns `null` (not throw) on an unreadable/garbage input; a single worker is reused across consecutive calls
