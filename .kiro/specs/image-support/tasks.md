@@ -1,6 +1,6 @@
 # Implementation Plan
 
-- [ ] 1. Core type and model changes
+- [x] 1. Core type and model changes
 - [x] 1.1 (P) Add `type` field to keyword search read model
   - In `src/db.ts`, extend `SearchResult` interface with `type: MessageType`
   - Add `m.type` to the SELECT in `searchMessages` query
@@ -23,7 +23,7 @@
   - _Requirements: 3.2, 3.3_
   - _Boundary: image-handlers.ts GetImageResult type_
 
-- [ ] 2. Handler validation and CLI surface
+- [x] 2. Handler validation and CLI surface
 - [x] 2.1 Add type validation and file-unavailable degradation to handler
   - Check `row.type !== 'image'` before any path access; throw an error naming the actual type (e.g., "message 42 has type 'text', not supported by get_image")
   - When `media_file_path` is null, return `GetImageResultUnavailable` with `file_path: null`, `ocr_text`, and an informative `error` string identifying the message ID
@@ -44,7 +44,7 @@
   - _Depends: 2.1_
   - _Boundary: cli.ts dispatch, README.md_
 
-- [ ] 3. Test coverage
+- [x] 3. Test coverage
 - [x] 3.1 Unit tests for handler contract and search models
   - `handleGetImage` returns `GetImageResultAvailable` with `content_base64` and `ocr_text` when the file exists (Req 3.1 regression, 3.3)
   - `handleGetImage` returns `file_available: false` with `file_path`, `ocr_text`, and `error` when `media_file_path` is null and when file read returns ENOENT (Req 3.2, 3.3)

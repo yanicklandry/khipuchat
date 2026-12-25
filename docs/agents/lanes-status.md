@@ -1,6 +1,6 @@
 # Lanes status
 
-The control session keeps this page current (see `parallel-lanes.md` section 5). Updated 2026-12-16 (UTC+8). Waves 1, 2 and 3 are done.
+The control session keeps this page current (see `parallel-lanes.md` section 5). Updated 2026-12-25 (UTC+8). Waves 1 to 4 are done; PRs #34 to #47 are summarized below.
 
 ## The 7 queued items and their lanes
 
@@ -39,12 +39,29 @@ Outside the 7:
 Wave 4:
 
 - done: Q `facebook-direct`, PR #33 (1faf86c). `FACEBOOK_BACKEND=direct` (Beeper stays the default until the owner switches): `khipu import facebook-export` for the official export, plus `tools/fbbridge`, a read-only Go sidecar on mautrix-meta (messagix + whatsmeow for E2EE chats) that the TS adapter reads through a spool. Deployed to the main checkout 2026-12-17; fbbridge built there (Go 1.27.5); doctor Healthy.
-- Owner: the first live sign-in and the export import (README "Facebook Messenger without Beeper").
+- Owner: the first live sign-in and the export import (README "Facebook Messenger without Beeper"), both done 2026-12-23.
 - Known limits: export and live chats may not merge when their ids differ. Fixed by S `fbbridge-limits` (2026-12-18): the spool rotates (segments, pruned after ingest) and image downloads no longer block the event handler.
 - done: P `deps-security`, PR #32 (c6e1621). Dependabot alerts 33 => 2. `@huggingface/transformers` ^4.3.2 (onnxruntime-node 1.30, no tar; embeddings match within 2e-7, no re-index), scoped overrides for unzipper, basic-ftp, glob/minimatch and zod (+ `patches/chromium-bidi+14.0.0.patch`), `ONNXRUNTIME_NODE_INSTALL=skip` in CI and Docker.
 - done (2026-12-24): `domutils` alerts 164 to 168. Only path is telegram => htmlparser2 6.1.0, and no newer `telegram` fixes it, so a scoped override gives htmlparser2 `domutils` ^4.1.0 (ESM only, loaded through Node 24 `require()`). htmlparser2 stays at 6.1.0: telegram uses only its `Parser`, which never calls domutils. `tests/telegram-html-parser.test.ts` loads the real packages. Drop the override once telegram moves to a newer htmlparser2.
 - Left: extract-zip (2 alerts), no patched release; dropping it needs puppeteer 25+ under whatsapp-web.js, so a real WhatsApp QR pairing test (owner).
 - done (Lane T `exit-workaround`, 2026-12-18): on onnxruntime-node 1.30, `process.exit()` no longer aborts on macOS: 35 runs (after `embed()`, during an inference, after the OCR worker, OCR + embed, the `khipu index` work, and `khipu index` through runCli) all exited 0 with no `mutex lock failed`. Nothing in `src/daemon-exit.ts` or `src/cli-exit.ts` existed only for the abort: the natural end, OCR stop, archive close, refusal of late embeds and the logged forced exit each keep a reason of their own, so the code stays and its comments now say so. `tests/watch-exit.test.ts` forces a `process.exit()` after the model ran; it skips without the cached model (so in CI), hence run it on the Mac after any onnxruntime or transformers upgrade.
+
+PRs #34 to #47 (all merged; dates in UTC+8):
+
+- #34 (2026-12-18): onnxruntime 1.30 no longer aborts on `process.exit()`; the exit path stays and its comments say why.
+- #35 (2026-12-23): fbbridge rotates its spool and downloads images off the event handlers.
+- #36 (2026-12-18): a hand-run Discord, email or Facebook sync reads `.env`; test for remote-mcp task 7.
+- #37 (2026-12-23): triage `platform:` rules and notify `open_links` accept plugin platform ids.
+- #38 (2026-12-23): the Facebook export import keeps every photo, restores lost ones, uses one media folder.
+- #39 (2026-12-23): fbbridge signs in through facebook.com and keeps refreshed cookies.
+- #40 (2026-12-23): each Zalo sync asks for the messages sent since the last one.
+- #41 (2026-12-23): live Messenger messages continue the imported chats and are not stored twice.
+- #42 (2026-12-23): Zalo chats are named by nickname; lists show chat names.
+- #43 (2026-12-23): a one-shot plugin sync embeds what it stores.
+- #44 (2026-12-23): encrypted Messenger chats import from Facebook's real download format.
+- #45 (2026-12-23): hono and klauspost/compress updated for two security alerts.
+- #46 (2026-12-24): htmlparser2 gets a patched `domutils`.
+- #47 (2026-12-25): a Slack conversation that was empty at its first read syncs again.
 
 Wave 3 follow-ups:
 
@@ -60,8 +77,9 @@ Decisions lanes are waiting on:
 - [x] facebook-direct: fbbridge moved from messenger.com (closed by Meta) to facebook.com, refreshed cookies kept, doctor warns when khipu.config.json does not list facebook (PR #39, 2026-12-23).
 - [x] facebook-direct: first live sign-in done on 2026-12-23, fbbridge runs as a LaunchAgent with encrypted chats on. PR #41: live messages continue the imported one-to-one chats and are not stored twice; the archive was repaired.
 - [x] facebook-direct: encrypted chats download imported on 2026-12-23 (15,633 messages, PR #44, which adapts the importer to the real format).
-- [ ] facebook-direct: see a truly new live message arrive; optional: download the encrypted chats again with Media ticked for their photos (README).
-- [ ] Search: whether to offer raw FTS5 syntax as an explicit option (PR #12).
+- [x] facebook-direct: truly new live messages arrive (17 since 2026-12-24).
+- [ ] facebook-direct, optional: download the encrypted chats again with Media ticked for their photos (README).
+- [x] Search: whether to offer raw FTS5 syntax as an explicit option (PR #12): no, escaped search only (owner, 2026-12-18).
 - [x] PR #17 (D1): owner chose (a) on 2026-12-13; merged.
 
 Known gaps found by lanes:
@@ -90,7 +108,7 @@ Gates later lanes will raise (have them ready):
 Hands-on, no lane can do these:
 - [x] Zalo: QR relinked 2026-12-16; the daemon syncs Zalo again.
 - [x] iMessage: Full Disk Access granted to the Node 24 binary 2026-12-16; `khipu doctor` reports 0 errors. The newest iMessage on this Mac is 163 days old: turn on Messages in iCloud if newer ones should arrive.
-- [ ] zalo-history-probe-window task 4: run `node bin/khipu import zalo-history` on Zalo PC once logged in and once logged out.
+- [x] zalo-history-probe-window task 4: closed by owner decision 2026-12-25 without running it (**NOT performed**): Zalo PC 26.12.10 and later refuse the debugging port the import needs.
 - [ ] WhatsApp: wait for a whatsapp-web.js release with the pairing fixes (see `patches/README.md`), then link again.
 - [ ] Optional: publish the remote MCP endpoint (Tailscale Funnel), delete the old Zalo backup.
 

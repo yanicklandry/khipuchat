@@ -18,6 +18,8 @@ const TSX_LOADER = pathToFileURL(path.join(ROOT, 'node_modules', 'tsx', 'dist', 
 const SQLITE = path.join(ROOT, 'node_modules', 'better-sqlite3-multiple-ciphers')
 const KEY = 'throwaway-database-key'
 const TIMEOUT_MS = 30_000
+// Real archives and snapshots synced to disk: 2 to 11 s each on a busy CI disk (run 51242169426).
+const DISK_TIMEOUT_MS = 30_000
 const NOW = () => new Date('2026-03-04T05:06:07.890Z')
 const STAMPED = 'khipuchat-20260304-050607.db'
 const MESSAGES = 3
@@ -107,7 +109,7 @@ describe('runBackup on a plain archive', () => {
     expect(result).toEqual({ ok: true, path: expected, bytes: fs.statSync(expected).size, messageCount: MESSAGES })
     expect(mode(expected)).toBe(0o600)
     expect(fs.readdirSync(path.dirname(expected))).toEqual([STAMPED])
-  })
+  }, DISK_TIMEOUT_MS)
 
   it('keeps the full-text and vector tables usable in the copy (12.2)', () => {
     createArchive()
@@ -120,7 +122,7 @@ describe('runBackup on a plain archive', () => {
     expect(count(copy, "messages_fts WHERE messages_fts MATCH 'needle'")).toBe(MESSAGES)
     expect(count(copy, 'vec_messages')).toBe(1)
     copy.close()
-  })
+  }, DISK_TIMEOUT_MS)
 
   it('leaves the source byte for byte as it was (12.1)', () => {
     createArchive()
@@ -135,7 +137,7 @@ describe('runBackup on a plain archive', () => {
     const copy = open(out)
     expect(copy.prepare('SELECT name FROM chats').get()).toEqual({ name: 'Renamed' })
     copy.close()
-  })
+  }, DISK_TIMEOUT_MS)
 
   it('does not create schema or run migrations on the source (12.1)', () => {
     fs.mkdirSync(path.dirname(source))
@@ -169,7 +171,7 @@ describe('runBackup on an encrypted archive', () => {
     const unkeyed = new Database(out, { readonly: true })
     expect(() => unkeyed.prepare('SELECT * FROM sqlite_master').all()).toThrow(/not a database/)
     unkeyed.close()
-  })
+  }, DISK_TIMEOUT_MS)
 
   it('reads a key containing quotes the way the archive was opened (12.2)', () => {
     const quoted = 'pa"ss word'
@@ -177,7 +179,7 @@ describe('runBackup on an encrypted archive', () => {
 
     expect(runBackup({ sourcePath: source, outPath: out, dbKey: quoted }))
       .toMatchObject({ ok: true, messageCount: MESSAGES })
-  })
+  }, DISK_TIMEOUT_MS)
 
   it('fails and writes nothing when the key is missing (12.4)', () => {
     createArchive(KEY)
@@ -218,7 +220,7 @@ describe('runBackup failures', () => {
 
     expect(fs.readFileSync(out, 'utf8')).toBe('precious')
     expect(leftovers(tmp)).toEqual(['copy.db'])
-  })
+  }, DISK_TIMEOUT_MS)
 
   it('treats a dangling link at --out as existing (12.5)', () => {
     createArchive()
@@ -239,7 +241,7 @@ describe('runBackup failures', () => {
 
     expect(fs.readFileSync(out, 'utf8')).toBe('precious')
     expect(leftovers(tmp)).toEqual(['copy.db'])
-  })
+  }, DISK_TIMEOUT_MS)
 
   it('does not touch a partial file it did not create (12.4)', () => {
     createArchive()
@@ -268,7 +270,7 @@ describe('runBackup failures', () => {
     expect(failureOf(runBackup({ sourcePath: source, outPath: out })))
       .toEqual({ kind: 'snapshot-failed', message: 'database or disk is full' })
     expect(leftovers(tmp)).toEqual([])
-  })
+  }, DISK_TIMEOUT_MS)
 
   it('deletes a copy that cannot be opened (12.4)', () => {
     createArchive()
@@ -293,7 +295,7 @@ describe('runBackup failures', () => {
       kind: 'verify-failed', check: 'integrity', message: expect.stringContaining('bounded'),
     })
     expect(leftovers(tmp)).toEqual([])
-  })
+  }, DISK_TIMEOUT_MS)
 
   it('deletes a copy whose messages cannot be counted (12.2, 12.4)', () => {
     fs.mkdirSync(path.dirname(source))
@@ -336,7 +338,7 @@ describe('runBackup while another connection uses the archive', () => {
     expect(count(writer, 'messages')).toBe(MESSAGES - 1)
     writer.close()
     expect(result).toMatchObject({ ok: true, messageCount: MESSAGES })
-  })
+  }, DISK_TIMEOUT_MS)
 
   it('takes a consistent snapshot while a second process keeps writing (3.3, 12.1)', async () => {
     createArchive()

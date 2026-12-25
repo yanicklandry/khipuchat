@@ -2,7 +2,7 @@
 
 ## sync-watcher
 
-- [ ] 1. Add `watch` script to package.json and scaffold `src/watch.ts` entry point
+- [x] 1. Add `watch` script to package.json and scaffold `src/watch.ts` entry point
 - [x] 1.1 Add `"watch": "tsx src/watch.ts"` to package.json scripts
   - Append the `watch` entry to the `scripts` object in `package.json`.
   - Running `npm run watch` resolves to `tsx src/watch.ts` without errors.
@@ -18,7 +18,7 @@
   - _Requirements: 1.1, 5.2_
   - _Boundary: watch.ts_
 
-- [ ] 2. Implement core poll-cycle helpers
+- [x] 2. Implement core poll-cycle helpers
 - [x] 2.1 Implement `getIntervalMs(platform)` helper
   - Read `` process.env[`WATCH_INTERVAL_${platform.toUpperCase()}_MS`] ``.
   - Parse as integer; return the parsed value if it is a positive finite number, otherwise return `DEFAULT_INTERVAL_MS`.
@@ -53,7 +53,7 @@
   - _Boundary: watch.ts_
   - _Depends: 2.3_
 
-- [ ] 3. Implement daemon startup loop
+- [x] 3. Implement daemon startup loop
 - [x] 3.1 Build active adapter list from the account registry; skip and log unconfigured pairs
   - Call `loadRegistry()` then iterate `PLATFORMS` from `src/sync-all.ts`.
   - For each platform, call `isConfigured(platform)` and `listAccounts(platform)`; skip with `[platform] skipped: not configured (missing credentials)` if either check fails.
@@ -70,7 +70,7 @@
   - _Requirements: 1.3, 2.1_
   - _Boundary: watch.ts_
 
-- [ ] 4. Implement graceful shutdown handler
+- [x] 4. Implement graceful shutdown handler
 - [x] 4.1 Register SIGINT/SIGTERM handlers with in-flight drain and clean exit
   - Register `process.on('SIGINT', shutdown)` and `process.on('SIGTERM', shutdown)` handlers.
   - `shutdown()` guards against re-entry with a `shutdownRequested` flag, calls `clearInterval` for all stored timer handles, and logs `Watch daemon shutting down...`.
@@ -80,7 +80,7 @@
   - _Requirements: 4.1, 4.2_
   - _Boundary: watch.ts_
 
-- [ ] 5. Implement single-pass mode (`--once`)
+- [x] 5. Implement single-pass mode (`--once`)
 - [x] 5.1 Detect `--once` flag and run one sync+index pass then exit
   - Detect `process.argv.includes('--once')` at startup before any interval scheduling.
   - When `--once` is set, skip `setInterval` scheduling; instead run one `pollCycle` per configured adapter via `Promise.all`.
@@ -98,7 +98,7 @@
   - _Requirements: 1.4_
   - _Boundary: src/khipu.ts_
 
-- [ ] 7. Write unit and integration tests
+- [x] 7. Write unit and integration tests
 - [x] 7.1 (P) Unit test `getIntervalMs`
   - Test: returns 300000 when env var is absent.
   - Test: returns parsed integer when env var is a valid positive integer string.

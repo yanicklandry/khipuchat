@@ -166,8 +166,8 @@ A triage rule can suggest an action and fill its parameters from named regex gro
 }
 ```
 
-The triage example file names this parameter `transaction`; rename it to match your action.
-`khipu triage test --rules` warns about actions that are not enabled here.
+The triage and actions example files both name this parameter `transaction_id`; if you rename it,
+rename it in both. `khipu triage test --rules` warns about actions that are not enabled here.
 
 ## Commands
 

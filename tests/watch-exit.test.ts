@@ -245,8 +245,11 @@ describe('sync daemon exit on SIGTERM', () => {
   it.skipIf(!HAS_MODEL)('refuses a new embedding run once shutdown began, so a late cycle cannot load the model again', async () => {
     shareModelCache()
     // The cycle outlives the 15 s drain, then embeds: embed() must refuse, not load a session.
-    stubTelegram(`console.log('${CYCLE_DONE}'); await new Promise((r) => setTimeout(r, 15_500))
-    const { embed } = await import('../../embeddings')
+    // Its wait starts at SIGTERM, as the drain does, and the import comes before it, so the
+    // refusal lands after the drain and before the forced exit (1 s grace) on a busy machine too.
+    stubTelegram(`const { embed } = await import('../../embeddings')
+    const stopping = new Promise((r) => process.once('SIGTERM', r))
+    console.log('${CYCLE_DONE}'); await stopping; await new Promise((r) => setTimeout(r, 15_500))
     try { await embed(['late']); console.log('TEST: late embed ran') } catch (err) { console.log('TEST: late embed refused: ' + (err as Error).name) }`)
     const run = startDaemon()
     await waitForOutput(run, CYCLE_DONE)
