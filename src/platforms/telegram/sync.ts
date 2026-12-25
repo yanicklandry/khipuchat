@@ -11,7 +11,7 @@ import { parseAccountArg, runSyncEntrypoint } from '../../sync-runner'
 import { isIndexed } from '../../vec-db'
 import { runIngest } from '../../ingest-context'
 import { ChatSyncFailedError } from '../chat-sync-failures'
-import { beginChatRun } from '../chat-quarantine'
+import { beginBackfillRun, beginChatRun } from '../chat-quarantine'
 import { embedNewMessages, embedNewChats } from '../../index-embeddings'
 import type { PlatformAdapter } from '../types'
 import type { AccountCredentials } from '../../account-registry'
@@ -132,8 +132,8 @@ export async function runBackfill(
   // Load per-chat last_synced_at so we can skip dialogs with no new activity
   const syncedAt = new Map<string, number>()
   const rows = getDb().prepare(
-    "SELECT external_id, last_synced_at FROM chats WHERE platform = 'telegram' AND last_synced_at IS NOT NULL"
-  ).all() as { external_id: string; last_synced_at: number }[]
+    "SELECT external_id, last_synced_at FROM chats WHERE platform = 'telegram' AND account = ? AND last_synced_at IS NOT NULL"
+  ).all(account) as { external_id: string; last_synced_at: number }[]
   for (const row of rows) syncedAt.set(row.external_id, row.last_synced_at)
   const hasPriorSync = syncedAt.size > 0
 
@@ -141,6 +141,8 @@ export async function runBackfill(
   let totalSynced = 0
   let checked = 0
   let skipped = 0
+  // A failed chat keeps its missing window: see chat-quarantine.ts.
+  const run = beginBackfillRun('telegram', account)
 
   for (let i = 0; i < dialogs.length; i++) {
     const chat = entityToChat(dialogs[i].entity, account)
@@ -157,7 +159,9 @@ export async function runBackfill(
     process.stdout.write(`\r  [${checked} checked, ${skipped} skipped] ${chat.name.slice(0, 35).padEnd(35)}`)
     const chatId = upsertChat(chat)
     const lastId = getLastSyncedId(chatId)
+    const fetchStartedAt = run.now()
     let synced = 0
+    let fetched = false
 
     try {
       const imageMsgs: MsgLike[] = []
@@ -167,14 +171,17 @@ export async function runBackfill(
           client.getMessages(dialogs[i].entity as unknown as TgEntityArg, { limit: firstRunLimit }) as unknown as Promise<MsgLike[]>,
           15000,
         )
+        // All or nothing: later reads go forward from the newest stored message.
+        const rows: Message[] = []
         for (const msg of msgs) {
           const row = msgToRow(msg, chatId)
           if (row) {
-            insertMessage(row)
-            synced++
+            rows.push(row)
             if (row.type === 'image') imageMsgs.push(msg)
           }
         }
+        insertMessagesAtomically(rows)
+        synced += rows.length
       } else {
         // Incremental sync: paginate forward from the last stored message ID
         let offsetId = parseInt(lastId, 10)
@@ -195,19 +202,25 @@ export async function runBackfill(
           offsetId = msgs[msgs.length - 1].id
         }
       }
+      fetched = true
+      run.succeeded(chat.external_id, fetchStartedAt)
       await processImageMessages(client, chatId, imageMsgs as RawTelegramMessage[])
-      setLastSyncedAt(chatId, Math.floor(Date.now() / 1000))
+      // The fetch start, not now: a message that arrived during the image work is still to be read.
+      setLastSyncedAt(chatId, fetchStartedAt)
       if (isIndexed('messages')) await embedNewMessages([chatId])
       if (isIndexed('chats')) await embedNewChats([chatId])
       if (synced > 0) console.log(`\n  [${chat.name}] +${synced} messages`)
     } catch (err) {
       console.log(`\n  [${chat.name}] skipped: ${(err as Error).message}`)
+      // Messages not fetched or stored: retry from the chat's last good read (never read = the start).
+      if (!fetched) run.failed(chat.external_id, chat.name ?? chat.external_id, err, lastId === null ? 0 : chatLastSync ?? 0)
     }
 
     totalSynced += synced
     if (checked + skipped < dialogs.length) await sleep(300)
   }
   console.log(`\nBackfill complete. ${totalSynced} new messages stored. (${checked} checked, ${skipped} skipped)`)
+  run.finish()
 }
 
 export function startListener(client: TelegramClient): void {
@@ -312,7 +325,7 @@ export async function syncIncrementalImpl(
       fetched = true
       run.succeeded(chat.external_id, fetchStartedAt)
       await processImageMessages(client, chatId, imageMsgs as RawTelegramMessage[])
-      setLastSyncedAt(chatId, Math.floor(Date.now() / 1000))
+      setLastSyncedAt(chatId, fetchStartedAt)
       if (isIndexed('messages')) await embedNewMessages([chatId])
       if (isIndexed('chats')) await embedNewChats([chatId])
     } catch (err) {

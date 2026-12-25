@@ -22,7 +22,7 @@ import type { BeeperChat, BeeperMessage, BeeperSignalClient } from './client'
 import { createBeeperSignalClient } from './client'
 import { processSignalImageMessages, createSignalAttachmentFetcher } from './image-sync'
 import type { AttachmentFetcher } from './image-sync'
-import { beginChatRun } from '../chat-quarantine'
+import { beginBackfillRun, beginChatRun } from '../chat-quarantine'
 
 export function mapChat(c: BeeperChat, account: string): Chat {
   return {
@@ -62,21 +62,40 @@ export async function runBackfillImpl(client: BeeperSignalClient, account = 'def
   let totalMessages = 0
   let totalStored = 0
   let totalFailed = 0
+  // A failed chat keeps its missing window: see chat-quarantine.ts.
+  const run = beginBackfillRun('signal', account)
 
   for await (const chat of client.listChats()) {
     const chatId = upsertChat(mapChat(chat, account))
     totalChats++
     const imageMsgs: BeeperMessage[] = []
+    const neverRead = getLastSyncedId(chatId) === null
+    // History is read newest to oldest, and an account with a sync time stays incremental even
+    // when this run rejects: half a history would then pass for a chat already read, so a
+    // chat never read is stored whole. A first sync has no such risk and keeps what it read.
+    const whole: BeeperMessage[] | null = neverRead && !run.firstSync ? [] : null
+    const fetchStartedAt = run.now()
 
     try {
       for await (const msg of client.listChatMessages(chat.id)) {
         if (msg.isDeleted || msg.isHidden) continue
+        if (whole !== null) {
+          whole.push(msg)
+          continue
+        }
         insertMessage(mapMessage(msg, chatId))
         totalMessages++
         if (msg.type === 'IMAGE') imageMsgs.push(msg)
       }
+      if (whole !== null) {
+        insertMessagesAtomically(whole.map((msg) => mapMessage(msg, chatId)))
+        totalMessages += whole.length
+        imageMsgs.push(...whole.filter((msg) => msg.type === 'IMAGE'))
+      }
+      run.succeeded(chat.id, fetchStartedAt)
     } catch (err) {
       console.error(`[signal] Error fetching messages for chat ${chat.id}:`, err)
+      run.failed(chat.id, chat.title, err, neverRead ? 0 : undefined)
     }
 
     if (fetcher) {
@@ -90,6 +109,7 @@ export async function runBackfillImpl(client: BeeperSignalClient, account = 'def
   }
 
   console.log(`[signal] Sync complete: ${totalChats} chats, ${totalMessages} messages, images: ${totalStored} stored, ${totalFailed} failed`)
+  run.finish()
 }
 
 export async function runIncrementalImpl(client: BeeperSignalClient, since: Date, account = 'default', fetcher?: AttachmentFetcher): Promise<void> {
@@ -109,8 +129,11 @@ export async function runIncrementalImpl(client: BeeperSignalClient, since: Date
     const fetchStartedAt = run.now()
 
     try {
-      const lastId = getLastSyncedId(chatId)
-      if (lastId === null) {
+      // Position 0: a full sync failed on this chat. Its record marks the gap until a whole read
+      // succeeds, so its history is stored as it comes, newest first: new messages then arrive
+      // even when an old page keeps failing.
+      const fromStart = plan.since.getTime() === 0
+      if (getLastSyncedId(chatId) === null && !fromStart) {
         // First-time chat: fetch full history (same as backfill). Stored only once the
         // whole history is read, so a failure part way leaves it first-time for the retry.
         const firstFetch: BeeperMessage[] = []
@@ -122,8 +145,9 @@ export async function runIncrementalImpl(client: BeeperSignalClient, since: Date
         totalMessages += firstFetch.length
         imageMsgs.push(...firstFetch.filter((msg) => msg.type === 'IMAGE'))
       } else {
-        // Returning chat: fetch only messages since last sync (or since its own position)
-        for await (const msg of client.listNewChatMessages(chat.id, plan.since)) {
+        // Returning chat: fetch only messages since last sync (or since its own position).
+        const messages = fromStart ? client.listChatMessages(chat.id) : client.listNewChatMessages(chat.id, plan.since)
+        for await (const msg of messages) {
           if (msg.isDeleted || msg.isHidden) continue
           insertMessage(mapMessage(msg, chatId))
           totalMessages++
