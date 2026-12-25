@@ -1,5 +1,6 @@
 /**
- * Per-chat failures of an incremental sync. The run still syncs every other chat,
+ * Per-chat failures of an incremental sync (a full sync throws it only when its failures
+ * could not be recorded, see beginBackfillRun). The run still syncs every other chat,
  * then rejects, so the account sync time is not advanced (the daemon writes it only
  * when the adapter call resolves, decision D1, and `khipu sync` only on success).
  * The next run then re-reads from the old sync time and retries the failed chats;

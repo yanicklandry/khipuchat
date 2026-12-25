@@ -1,5 +1,6 @@
 /**
- * Quarantine of chats that fail every incremental sync (failing-chat-quarantine spec).
+ * Tracking of chats that fail in a sync, and quarantine of those that fail every time
+ * (failing-chat-quarantine spec).
  *
  * The no-gap rule (design.md): a chat that fails rejects the run, so the account sync
  * time stays put (PR #23). After N consecutive failed runs spanning at least H hours
@@ -8,6 +9,9 @@
  * the account sync time and its own position (`since_at`), which never moves forward
  * while the chat fails or is quarantined, so a recovered chat gets the window it missed.
  * A success ends the streak, so a chat that fails only now and then is never quarantined.
+ *
+ * A full sync (first sync, --force) records its failed chats here too, but resolves: the
+ * record alone keeps the window, because the next run reads the chat from its position.
  */
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type Database from 'better-sqlite3-multiple-ciphers'
@@ -76,7 +80,11 @@ export interface ChatRun {
   plan(chatExternalId: string): ChatPlan
   /** The chat's messages were fetched and stored; `fetchStartedAt` is unix seconds before the fetch. */
   succeeded(chatExternalId: string, fetchStartedAt: number): void
-  failed(chatExternalId: string, label: string, error: unknown): void
+  /**
+   * `position`: unix seconds the retry reads the chat from, when earlier than the run's
+   * own start point (0 = from the start, for a chat never read).
+   */
+  failed(chatExternalId: string, label: string, error: unknown, position?: number): void
   /** Throws ChatSyncFailedError naming the failures that still hold the account sync time. */
   finish(): void
   /** Unix seconds, from the run's clock. */
@@ -138,6 +146,26 @@ function listLabels(labels: readonly string[]): string {
   return labels.slice(0, MAX_LOGGED_CHATS).join(', ') + more
 }
 
+/** A full sync: it fetches every chat it lists, so there is no plan. */
+export interface BackfillRun extends Omit<ChatRun, 'plan'> {
+  /** The account has no sync time yet: if this run rejects, the next one is a full sync again. */
+  readonly firstSync: boolean
+}
+
+/**
+ * Starts tracking one full sync of one account. A failed chat is recorded with the
+ * previous sync time as its position (0 on a first sync), so the sync time may move and
+ * the next incremental run still reads what the chat missed. The run rejects only when
+ * the sync time must not move: every attempted chat failed (two or more; no position is
+ * recorded then), or a record could not be written.
+ */
+export function beginBackfillRun(platform: string, account: string, deps: ChatRunDeps = {}): BackfillRun {
+  const row = (deps.db ?? getDb()).prepare('SELECT last_synced_at FROM sync_state WHERE platform = ? AND account = ?')
+    .get(platform, account) as { last_synced_at: number } | undefined
+  const { now, succeeded, failed, finish } = startRun(platform, account, row?.last_synced_at ?? 0, deps, true)
+  return { firstSync: row === undefined, now, succeeded, failed, finish }
+}
+
 /**
  * Starts tracking one incremental run of one account. Reads the account's records
  * once (the snapshot): decisions use the snapshot, writes are single statements, so a
@@ -148,15 +176,19 @@ function listLabels(labels: readonly string[]): string {
  * chat problem: it rejects as usual but counts toward no quarantine.
  */
 export function beginChatRun(platform: string, account: string, since: Date, deps: ChatRunDeps = {}): ChatRun {
+  return startRun(platform, account, Math.floor(since.getTime() / 1000), deps, false)
+}
+
+function startRun(platform: string, account: string, sinceS: number, deps: ChatRunDeps, fullSync: boolean): ChatRun {
+  const since = new Date(sinceS * 1000)
   const db = deps.db ?? getDb()
   const now = deps.now ?? (() => Math.floor(Date.now() / 1000))
   const settings = deps.settings ?? quarantineSettings()
   const options = deps.options ?? currentOptions()
   const log = deps.log ?? ((line: string) => console.log(line))
   const enabled = settings.afterRuns > 0
-  const sinceS = Math.floor(since.getTime() / 1000)
   const snapshot = new Map(listChatFailures(platform, account, db).map((r) => [r.chatExternalId, r]))
-  const failures: Array<{ chat: string; label: string; error: string; at: number }> = []
+  const failures: Array<{ chat: string; label: string; error: string; at: number; position: number }> = []
   const skipped: string[] = []
   let successes = 0
 
@@ -215,8 +247,8 @@ export function beginChatRun(platform: string, account: string, since: Date, dep
         log(`[${platform}] could not record the success of chat ${chat}: ${firstLine(err)}`)
       }
     },
-    failed(chat, label, error) {
-      failures.push({ chat, label, error: firstLine(error), at: now() })
+    failed(chat, label, error, position = sinceS) {
+      failures.push({ chat, label, error: firstLine(error), at: now(), position: Math.min(position, sinceS) })
     },
     finish() {
       if (skipped.length > 0) {
@@ -229,6 +261,7 @@ export function beginChatRun(platform: string, account: string, since: Date, dep
       const counted: string[] = []
       const quarantinedNow: string[] = []
       const stillQuarantined: string[] = []
+      const retriedNext: string[] = []
       for (const failure of failures) {
         const wasQuarantined = snapshot.get(failure.chat)?.quarantinedAt != null
         const name = `${failure.label} (${failure.chat})`
@@ -238,6 +271,7 @@ export function beginChatRun(platform: string, account: string, since: Date, dep
           continue
         }
         let quarantinedAt: number | null = null
+        let recorded = false
         try {
           const row = upsert.get({
             platform,
@@ -246,21 +280,25 @@ export function beginChatRun(platform: string, account: string, since: Date, dep
             label: failure.label,
             now: failure.at,
             error: failure.error,
-            since: sinceS,
+            since: failure.position,
             afterRuns: accountWide ? 0 : settings.afterRuns,
             afterSeconds: settings.afterHours * HOUR_S,
             gapSeconds: (settings.afterHours * HOUR_S) / 2,
           }) as { quarantined_at: number | null }
           quarantinedAt = row.quarantined_at
+          recorded = true
         } catch (err) {
           log(`[${platform}] could not record the failure of chat ${name}: ${firstLine(err)}`)
         }
-        if (quarantinedAt === null || !enabled) counted.push(name)
+        if (quarantinedAt === null || !enabled) (fullSync && recorded ? retriedNext : counted).push(name)
         else if (wasQuarantined) stillQuarantined.push(failure.label)
         else quarantinedNow.push(failure.label)
       }
       if (stillQuarantined.length > 0) {
         log(`[${platform}] ${stillQuarantined.length} quarantined chat(s) still fail and stay quarantined, their missed windows kept: ${listLabels(stillQuarantined)}`)
+      }
+      if (retriedNext.length > 0) {
+        log(`[${platform}] ${retriedNext.length} chat(s) failed in this full sync; the next sync reads what they missed: ${listLabels(retriedNext)}`)
       }
       if (quarantinedNow.length > 0) {
         log(`[${platform}] quarantined ${listLabels(quarantinedNow)}: ${describeQuarantineRule(settings)}; later runs skip it and retry it every ${settings.retryHours} h, or now with: ${retryCommand}`)
