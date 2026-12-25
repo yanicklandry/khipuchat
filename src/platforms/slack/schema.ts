@@ -61,5 +61,17 @@ export function applySlackSchema(db: Database.Database): void {
       scanned_at  INTEGER, -- epoch ms of the last read of the window's newest page
       PRIMARY KEY (account, channel_id)
     );
+
+    -- Reads that keep failing (skips.ts): deleted when the same read works again.
+    CREATE TABLE IF NOT EXISTS slack_skips (
+      account         TEXT    NOT NULL,
+      channel_id      TEXT    NOT NULL,
+      stage           TEXT    NOT NULL, -- 'read' | 'history' | 'scan'
+      failures        INTEGER NOT NULL, -- in a row
+      first_failed_at INTEGER NOT NULL, -- unix seconds
+      last_failed_at  INTEGER NOT NULL, -- unix seconds
+      reason          TEXT    NOT NULL,
+      PRIMARY KEY (account, channel_id, stage)
+    );
   `)
 }

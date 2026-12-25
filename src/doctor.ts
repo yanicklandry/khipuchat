@@ -11,6 +11,7 @@ import { DeploymentConfigError, detectHostCapabilities } from './deployment'
 import { checkMcpAgent, checkSyncAgent, launchdNotApplicable, syncAgentLayout, type SyncAgentLayout } from './doctor/agent-checks'
 import { checkAgentNode, checkCredentials, checkLogSize, checkNodeVersion } from './doctor/environment-checks'
 import { checkFacebookDirect } from './doctor/facebook-checks'
+import { checkSlackSkips } from './doctor/slack-checks'
 import { loadRegistry } from './account-registry'
 import { selectedFacebookBackend } from './platforms/facebook/backend-select'
 import { agentLabel, bridgeBinary, readBridgeStatus, stateDirFor, stateFiles } from './platforms/facebook/direct/paths'
@@ -280,6 +281,7 @@ export async function runDoctor(argv: readonly string[], deps: DoctorDeps, outpu
           logStatus: (subject) => known?.get(subject),
         }),
         ...archive.checkQuarantine({ accounts, reader: opened.reader, now, settings: quarantineSettings(env) }),
+        ...checkSlackSkips({ accounts, reader: opened.reader, now }),
       ]
     } finally {
       opened.reader.close()

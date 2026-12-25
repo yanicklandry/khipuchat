@@ -22,7 +22,8 @@ export interface ChannelSyncDeps extends ThreadSyncDeps {
 
 export type PollOutcome =
   | { readonly kind: 'ok'; readonly stored: number; readonly threadsChecked: number }
-  | { readonly kind: 'partial'; readonly stored: number; readonly failure: SlackFailure | null }
+  /** unread: the history read itself did not happen, so it says nothing about the conversation */
+  | { readonly kind: 'partial'; readonly stored: number; readonly failure: SlackFailure | null; readonly unread?: boolean }
   | { readonly kind: 'skipped'; readonly failure: SlackFailure }
   | { readonly kind: 'stop'; readonly failure: SlackFailure }
 
@@ -42,7 +43,7 @@ export const EMPTY_CURSOR = '0.000000'
 
 function failed(deps: ChannelSyncDeps, view: ConversationView, failure: SlackFailure): PollOutcome {
   if (failure.kind === 'auth' || failure.kind === 'restricted') return { kind: 'stop', failure }
-  if (failure.kind === 'deadline' || failure.kind === 'rate_limited') return { kind: 'partial', stored: 0, failure }
+  if (failure.kind === 'deadline' || failure.kind === 'rate_limited') return { kind: 'partial', stored: 0, failure, unread: true }
   deps.store.markPolled(deps.account, view.id, deps.now())
   return { kind: 'skipped', failure }
 }
@@ -118,7 +119,7 @@ export async function pollConversation(deps: ChannelSyncDeps, view: Conversation
     deps.store.setPending(deps.account, view.id, null, null)
   }
   const res = await deps.client.fetchHistory(view.id, { oldest: cursor }, deadline)
-  if (!res.ok) return stored > 0 ? { kind: 'partial', stored, failure: res.failure } : failed(deps, view, res.failure)
+  if (!res.ok) return stored > 0 ? { kind: 'partial', stored, failure: res.failure, unread: true } : failed(deps, view, res.failure)
   const batch = res.value
   stored += await storeBatch(deps, view, batch)
   const threads = await syncThreads(deps, view, batch, deadline, true)
@@ -208,7 +209,7 @@ export async function scanConversation(
   if (scan.kind === 'failed') {
     const f = scan.failure
     if (f.kind === 'auth' || f.kind === 'restricted') return { kind: 'stop', failure: f }
-    if (f.kind === 'deadline' || f.kind === 'rate_limited') return { kind: 'partial', stored: 0, failure: f }
+    if (f.kind === 'deadline' || f.kind === 'rate_limited') return { kind: 'partial', stored: 0, failure: f, unread: true }
     return { kind: 'skipped', failure: f }
   }
   const threads = await fetchPendingThreads(deps, view.id, view.state.chatId, deadline)
