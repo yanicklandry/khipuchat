@@ -3,7 +3,7 @@
  * Imports nothing but the better-sqlite3 type; only idempotent CREATE statements.
  * Every time column is unix seconds (decision D8).
  *
- * One row per chat that failed an incremental sync and has not yet been fetched
+ * One row per chat that failed an incremental sync (or a Signal or Telegram full sync) and has not yet been fetched
  * successfully twice since. `since_at` is the chat's own sync position: a chat with a
  * row is always read from the earlier of the account sync time and `since_at`, so a
  * quarantined chat that recovers gets the window it missed.
