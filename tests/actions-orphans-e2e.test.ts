@@ -79,6 +79,8 @@ describe.runIf(posix)('commands left behind by a crashed daemon (real fixture pr
     const pidFile = path.join(dir, 'child.pid')
     const child = spawn(SLOW_SCRIPT, [pidFile], { detached: true, stdio: 'ignore' })
     const pid = child.pid as number
+    // Signal only once the fixture's child exists: a child forked during the signal can escape it.
+    expect(await until(() => fs.existsSync(pidFile) && fs.readFileSync(pidFile, 'utf8').trim() !== '', 10_000)).toBe(true)
     const table = systemProcessTable()
     const first = await table.identify(pid)
     groups.push({ pgid: pid, start: first?.start ?? 'unknown' })

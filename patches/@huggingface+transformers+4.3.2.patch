@@ -1,0 +1,60 @@
+diff --git a/node_modules/@huggingface/transformers/dist/transformers.node.cjs b/node_modules/@huggingface/transformers/dist/transformers.node.cjs
+index 4d58c96..8864495 100644
+--- a/node_modules/@huggingface/transformers/dist/transformers.node.cjs
++++ b/node_modules/@huggingface/transformers/dist/transformers.node.cjs
+@@ -7515,17 +7515,21 @@ var FileResponse = class _FileResponse {
+       let stats = import_node_fs2.default.statSync(filePath);
+       this.headers.set("content-length", stats.size.toString());
+       this.updateContentType();
+-      const stream = import_node_fs2.default.createReadStream(filePath);
++      // khipuchat patch: open the file on the first read, not here. A cache lookup that only
++      // needs the path (every model file loaded by onnxruntime) read the whole file for nothing.
++      let stream;
+       this.body = new ReadableStream({
+-        start(controller) {
++        pull(controller) {
++          if (stream) return;
++          stream = import_node_fs2.default.createReadStream(filePath);
+           stream.on("data", (chunk2) => controller.enqueue(chunk2));
+           stream.on("end", () => controller.close());
+           stream.on("error", (err) => controller.error(err));
+         },
+         cancel() {
+-          stream.destroy();
++          stream?.destroy();
+         }
+-      });
++      }, { highWaterMark: 0 });
+     } else {
+       this.status = 404;
+       this.statusText = "Not Found";
+diff --git a/node_modules/@huggingface/transformers/dist/transformers.node.mjs b/node_modules/@huggingface/transformers/dist/transformers.node.mjs
+index 34fa052..116e34d 100644
+--- a/node_modules/@huggingface/transformers/dist/transformers.node.mjs
++++ b/node_modules/@huggingface/transformers/dist/transformers.node.mjs
+@@ -6519,17 +6519,21 @@ var FileResponse = class _FileResponse {
+       let stats = fs2.statSync(filePath);
+       this.headers.set("content-length", stats.size.toString());
+       this.updateContentType();
+-      const stream = fs2.createReadStream(filePath);
++      // khipuchat patch: open the file on the first read, not here. A cache lookup that only
++      // needs the path (every model file loaded by onnxruntime) read the whole file for nothing.
++      let stream;
+       this.body = new ReadableStream({
+-        start(controller) {
++        pull(controller) {
++          if (stream) return;
++          stream = fs2.createReadStream(filePath);
+           stream.on("data", (chunk2) => controller.enqueue(chunk2));
+           stream.on("end", () => controller.close());
+           stream.on("error", (err) => controller.error(err));
+         },
+         cancel() {
+-          stream.destroy();
++          stream?.destroy();
+         }
+-      });
++      }, { highWaterMark: 0 });
+     } else {
+       this.status = 404;
+       this.statusText = "Not Found";
