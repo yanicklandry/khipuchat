@@ -163,11 +163,14 @@ describe('handleFindChatByName', () => {
 // ── list_messages ─────────────────────────────────────────────────────────────
 
 describe('handleListMessages', () => {
-  it('only returns type=text messages with non-null, non-empty text', () => {
+  it('returns messages of every type, in time order', () => {
     const { messages } = handleListMessages(seedIds.tony, { limit: 50 })
-    expect(messages).toHaveLength(3)
-    expect(messages.every(m => m.type === 'text')).toBe(true)
-    expect(messages.every(m => m.text !== null && m.text !== '')).toBe(true)
+    expect(messages.map(m => m.type)).toEqual(['text', 'voice', 'text', 'text', 'image', 'text'])
+  })
+
+  it('type limits the list to one type', () => {
+    const { messages } = handleListMessages(seedIds.tony, { type: 'image' })
+    expect(messages.map(m => m.timestamp)).toEqual([T + 5])
   })
 
   it('returns messages ordered by timestamp ASC', () => {
@@ -177,18 +180,23 @@ describe('handleListMessages', () => {
   })
 
   it('defaults to limit 50 when not specified', () => {
-    expect(handleListMessages(seedIds.tony).messages).toHaveLength(3)
+    expect(handleListMessages(seedIds.tony).messages).toHaveLength(6)
   })
 
   it('caps limit at 200', () => {
-    expect(() => handleListMessages(seedIds.tony, { limit: 999 })).not.toThrow()
-    expect(handleListMessages(seedIds.tony, { limit: 999 }).messages).toHaveLength(3)
+    for (let i = 0; i < 205; i++) insertMessage(msg(`cap${i}`, seedIds.work, `m${i}`, 'text', 100 + i))
+    const { messages, has_more } = handleListMessages(seedIds.work, { limit: 999 })
+    expect(messages).toHaveLength(200)
+    expect(has_more).toBe(true)
+  })
+
+  it('a negative limit does not return the whole chat', () => {
+    expect(handleListMessages(seedIds.tony, { limit: -5 }).messages).toHaveLength(0)
   })
 
   it('supports before_timestamp pagination', () => {
     const { messages } = handleListMessages(seedIds.tony, { limit: 50, before: T + 5 })
-    expect(messages).toHaveLength(2)
-    expect(messages.map(m => m.text)).toEqual(['hello there', 'how are you'])
+    expect(messages.map(m => m.timestamp)).toEqual([T + 1, T + 2, T + 3, T + 4])
   })
 
   it('returns the N most recent messages before timestamp when more than N exist', () => {
@@ -272,6 +280,44 @@ describe('handleListMessages', () => {
     const result = handleListMessages(smallChatId, { limit: 10 })
     expect(result.has_more).toBe(false)
     expect(result.messages).toHaveLength(3)
+  })
+})
+
+describe('handleListMessages date range (#53)', () => {
+  const times = (opts: Parameters<typeof handleListMessages>[1]) =>
+    handleListMessages(seedIds.tony, opts).messages.map(m => m.timestamp - T)
+
+  it('since only, inclusive', () => expect(times({ since: T + 4 })).toEqual([4, 5, 6]))
+  it('until only, inclusive', () => expect(times({ until: T + 2 })).toEqual([1, 2]))
+  it('since and until together', () => expect(times({ since: T + 2, until: T + 4 })).toEqual([2, 3, 4]))
+
+  it('returns the newest end of the range, and paging stays inside it', () => {
+    const range = { since: T + 2, until: T + 5, limit: 2 }
+    const first = handleListMessages(seedIds.tony, range)
+    expect(first.messages.map(m => m.timestamp - T)).toEqual([4, 5])
+    expect(first.has_more).toBe(true)
+    const next = handleListMessages(seedIds.tony, { ...range, before: first.messages[0].timestamp, beforeId: first.messages[0].id })
+    expect(next.messages.map(m => m.timestamp - T)).toEqual([2, 3])
+    expect(next.has_more).toBe(false)
+  })
+
+  it('beforeId keeps the messages that share the second at a page boundary', () => {
+    for (let i = 1; i <= 5; i++) insertMessage(msg(`album${i}`, seedIds.work, `photo ${i}`, 'image', 50))
+    const seen: (string | null)[] = []
+    let page = handleListMessages(seedIds.work, { limit: 2 })
+    for (;;) {
+      seen.unshift(...page.messages.map(m => m.text))
+      if (!page.has_more) break
+      const [oldest] = page.messages
+      page = handleListMessages(seedIds.work, { limit: 2, before: oldest.timestamp, beforeId: oldest.id })
+    }
+    expect(seen).toEqual(['meeting at 3', 'sounds good', 'photo 1', 'photo 2', 'photo 3', 'photo 4', 'photo 5'])
+  })
+
+  it('platform and account are applied, not ignored', () => {
+    expect(times({ platform: 'imessage' })).toEqual([])
+    expect(times({ account: 'someone-else' })).toEqual([])
+    expect(times({ platform: 'telegram', account: 'default' })).toHaveLength(6)
   })
 })
 
@@ -599,6 +645,62 @@ describe('list_messages via MCP without chat_id routes to archive handler', () =
     const result = await callTool('list_messages', { chat_id: seedIds.tony }) as { messages: { text: string }[] }
     expect(result).toHaveProperty('messages')
     expect(result.messages.some(m => m.text === 'hello there')).toBe(true)
+  })
+})
+
+describe('list_messages via MCP: every type and date range (#52, #53)', () => {
+  type Row = { id: number; text: string; type: string; timestamp: number; image_available?: boolean }
+  const list = async (args: Record<string, unknown>) =>
+    (await callTool('list_messages', args)) as { messages: Row[]; has_more: boolean }
+
+  it('shows a placeholder for a message without text, and keeps captions', async () => {
+    insertMessage(msg('cap', seedIds.tony, 'the view', 'image', 7))
+    insertMessage({ ...msg('oth', seedIds.tony, null, 'notice', 8), type: 'other' })
+    const { messages } = await list({ chat_id: seedIds.tony })
+    expect(messages.map(m => m.text)).toEqual([
+      'hello there', '[voice]', '[empty message]', 'how are you', '[image]', 'doing well', 'the view', '[other]',
+    ])
+  })
+
+  it('image_available says whether the file is there, and the path is not returned', async () => {
+    insertMessage({ ...msg('here', seedIds.work, null, 'image', 30), media_file_path: __filename })
+    insertMessage({ ...msg('gone', seedIds.work, null, 'image', 31), media_file_path: '/nonexistent/photo.jpg' })
+    for (const args of [{ chat_id: seedIds.work, type: 'image' }, { type: 'image', since: T + 30 }]) {
+      const { messages } = await list(args)
+      const byTime = new Map(messages.map(m => [m.timestamp - T, m.image_available]))
+      expect(byTime).toEqual(new Map([[30, true], [31, false]]))
+      expect(JSON.stringify(messages)).not.toContain('photo.jpg')
+    }
+    const { messages: texts } = await list({ chat_id: seedIds.work, type: 'text' })
+    expect(texts.every(m => !('image_available' in m))).toBe(true)
+  })
+
+  it('applies since, until and type together with chat_id', async () => {
+    const { messages } = await list({ chat_id: seedIds.tony, since: T + 2, until: T + 5, type: 'text' })
+    expect(messages.map(m => m.timestamp - T)).toEqual([3, 4])
+  })
+
+  it('pages the whole archive with before_timestamp and before_id', async () => {
+    const ids: number[] = []
+    let page = await list({ limit: 2 })
+    for (;;) {
+      ids.push(...page.messages.map(m => m.id))
+      if (!page.has_more) break
+      const oldest = page.messages[page.messages.length - 1]
+      page = await list({ limit: 2, before_timestamp: oldest.timestamp, before_id: oldest.id })
+    }
+    expect(ids).toHaveLength(9)
+    expect(new Set(ids).size).toBe(9)
+  })
+
+  it('refuses a date that is not a number, and before_id alone', async () => {
+    await expect(list({ chat_id: seedIds.tony, since: '2026-12-01' })).rejects.toThrow('since must be a number')
+    await expect(list({ chat_id: seedIds.tony, before_id: 3 })).rejects.toThrow('before_id needs before_timestamp')
+  })
+
+  it('treats null arguments as absent', async () => {
+    const { messages } = await list({ chat_id: seedIds.tony, since: null, until: null, before_timestamp: null, limit: null, platform: null, type: null })
+    expect(messages).toHaveLength(6)
   })
 })
 

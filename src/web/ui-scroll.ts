@@ -8,8 +8,8 @@ export const SCROLL_JS = `
     });
   }
 
-  function attachScrollSentinel(container, chatId, oldestId, buildEl, hasMore) {
-    var _oldestId = oldestId;
+  function attachScrollSentinel(container, chatId, oldest, buildEl, hasMore) {
+    var _oldest = oldest;
     // Disconnect any previous observer
     disconnectScroll();
     _isFetching = false;
@@ -56,7 +56,7 @@ export const SCROLL_JS = `
       var prevError = document.getElementById('scroll-error');
       if (prevError) prevError.remove();
 
-      fetch('/api/messages/' + chatId + '?before=' + _oldestId + '&limit=50')
+      fetch('/api/messages/' + chatId + '?before=' + _oldest.timestamp + '&before_id=' + _oldest.id + '&limit=50')
         .then(function(r) { return r.json(); })
         .then(function(data) {
           var msgs = data.messages || [];
@@ -68,7 +68,7 @@ export const SCROLL_JS = `
             for (var i = msgs.length - 1; i >= 0; i--) {
               container.insertBefore(buildEl(msgs[i]), sentinel.nextSibling);
             }
-            _oldestId = msgs[0].timestamp;
+            _oldest = msgs[0];
             // Restore scroll position
             if (firstVisible) {
               firstVisible.scrollIntoView({ block: 'start' });
@@ -100,7 +100,7 @@ export const SCROLL_JS = `
           retryBtn.textContent = 'Retry';
           retryBtn.onclick = function() {
             errDiv.remove();
-            attachScrollSentinel(container, chatId, _oldestId, buildEl, hasMore);
+            attachScrollSentinel(container, chatId, _oldest, buildEl, hasMore);
           };
           errDiv.appendChild(retryBtn);
           var s = document.getElementById('scroll-sentinel');

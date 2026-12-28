@@ -62,6 +62,18 @@ router.get('/api/messages/:chatId', (req: Request, res: Response) => {
       before = beforeVal
     }
 
+    // Parse optional `before_id` param (positive integer message id, only with `before`)
+    let beforeId: number | undefined
+    const beforeIdRaw = req.query['before_id']
+    if (beforeIdRaw !== undefined) {
+      const beforeIdVal = Number(beforeIdRaw)
+      if (before === undefined || !Number.isInteger(beforeIdVal) || beforeIdVal <= 0) {
+        res.status(400).json({ error: 'invalid before_id parameter' })
+        return
+      }
+      beforeId = beforeIdVal
+    }
+
     // Parse optional `limit` param (1–100, default 50)
     let limit = 50
     const limitRaw = req.query['limit']
@@ -74,7 +86,7 @@ router.get('/api/messages/:chatId', (req: Request, res: Response) => {
       limit = limitVal
     }
 
-    const result = handleListMessages(chatId, { before, limit })
+    const result = handleListMessages(chatId, { before, beforeId, limit })
     res.json(result)
   } catch (err) {
     res.status(500).json({ error: (err as Error).message })

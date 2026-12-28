@@ -8,6 +8,8 @@ import {
   handleGetChatSummary,
   handleSemanticFindContacts,
   handleSemanticSearchMessages,
+  messageText,
+  type MessageListFilters,
 } from './query-handlers'
 import { handleGetImage } from './image-handlers'
 import { handleGetPresence } from './presence/query'
@@ -25,7 +27,7 @@ export interface ToolDefinition {
 export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
   { name: 'list_chats', description: 'List all synced chats sorted by most recent activity. Use this to discover available chats before querying messages.', inputSchema: { type: 'object', properties: { platform: { type: 'string', description: 'Filter by platform: telegram, imessage, discord, slack, whatsapp' }, account: { type: 'string', description: 'Filter results to a specific account name. Omit to return results from all accounts.' }, since: { type: 'number', description: 'Unix timestamp — only chats with activity after this date' }, until: { type: 'number', description: 'Unix timestamp — only chats with activity before this date' }, type: { type: 'string', description: 'Filter by chat type: user, group' }, limit: { type: 'number', description: 'Max chats to return (default 200)' } } } },
   { name: 'find_chat_by_name', description: 'Find chats by name or username', inputSchema: { type: 'object', properties: { name: { type: 'string' }, platform: { type: 'string' }, account: { type: 'string', description: 'Filter results to a specific account name. Omit to return results from all accounts.' } }, required: ['name'] } },
-  { name: 'list_messages', description: 'List text messages in a chat, or archive-wide when chat_id is omitted', inputSchema: { type: 'object', properties: { chat_id: { type: 'number', description: 'Chat ID to scope results. When omitted, returns archive-wide messages.' }, limit: { type: 'number' }, before_timestamp: { type: 'number', description: 'Unix timestamp for per-chat pagination (only used with chat_id)' }, platform: { type: 'string', description: 'Filter by platform (archive-wide only)' }, account: { type: 'string', description: 'Filter results to a specific account name. Omit to return results from all accounts.' }, since: { type: 'number', description: 'Unix timestamp — only messages after this date (archive-wide only)' }, until: { type: 'number', description: 'Unix timestamp — only messages before this date (archive-wide only)' }, type: { type: 'string', description: 'Filter by message type (archive-wide only)' } } } },
+  { name: 'list_messages', description: 'List messages of every type in a chat (oldest first), or archive-wide when chat_id is omitted (newest first). Returns the newest messages that match. A message without text shows a placeholder such as [image], [voice] or [other]; image messages have image_available, true when get_image can return the file. When has_more is true, get older messages by passing the timestamp and id of the oldest message returned as before_timestamp and before_id.', inputSchema: { type: 'object', properties: { chat_id: { type: 'number', description: 'Chat ID to scope results. When omitted, returns archive-wide messages.' }, limit: { type: 'number', description: 'Max messages to return (default 50, max 200)' }, before_timestamp: { type: 'number', description: 'Unix timestamp (seconds) for paging: only messages older than this' }, before_id: { type: 'number', description: 'Message ID for paging, used with before_timestamp: also returns the messages of that same second with a lower ID, so none is skipped' }, platform: { type: 'string', description: 'Filter by platform' }, account: { type: 'string', description: 'Filter results to a specific account name. Omit to return results from all accounts.' }, since: { type: 'number', description: 'Unix timestamp (seconds): only messages at or after this time' }, until: { type: 'number', description: 'Unix timestamp (seconds): only messages at or before this time' }, type: { type: 'string', description: 'Filter by message type: text, image, voice, video, sticker, reaction, notice (documents, link previews and service messages) or other. Omit for all types.' } } } },
   { name: 'search_messages', description: 'Full-text search across messages', inputSchema: { type: 'object', properties: { query: { type: 'string', description: 'Keywords, all required in any order. Uppercase OR, AND or NOT between words combines them, "..." matches an exact phrase, and a trailing * matches a prefix. Other punctuation is plain text.' }, platform: { type: 'string' }, account: { type: 'string', description: 'Filter results to a specific account name. Omit to return results from all accounts.' }, since: { type: 'number', description: 'Unix timestamp — only messages after this date' }, until: { type: 'number', description: 'Unix timestamp — only messages before this date' }, type: { type: 'string', description: 'Filter by message type' }, limit: { type: 'number', description: 'Max results to return' } }, required: ['query'] } },
   { name: 'get_chat_summary', description: 'Get summary and recent texts for a chat', inputSchema: { type: 'object', properties: { chat_id: { type: 'number' } }, required: ['chat_id'] } },
   { name: 'semantic_find_contacts', description: 'Find contacts by meaning (e.g. "old friend from Shanghai around 2019"). Requires khipu index first.', inputSchema: { type: 'object', properties: { query: { type: 'string', description: 'Natural-language description of the contact or relationship' }, limit: { type: 'number', description: 'Max results (default 10, max 50)' }, before: { type: 'number', description: 'Unix timestamp — restrict to chats last active before this date' }, after: { type: 'number', description: 'Unix timestamp — restrict to chats last active after this date' }, platform: { type: 'string', description: 'Filter by platform' }, account: { type: 'string', description: 'Filter results to a specific account name. Omit to return results from all accounts.' } }, required: ['query'] } },
@@ -34,10 +36,19 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
   { name: 'get_presence', description: 'Where the user is: whether phone and laptop are together, named place, local time, and data freshness. Coarse by default; never includes coordinates unless the operator enabled precise mode.', inputSchema: { type: 'object', properties: { precision: { type: 'string', enum: ['coarse', 'precise'] } } } },
 ]
 
+/** A numeric argument; absent or null is undefined. NaN would match nothing without saying why. */
+function numberArg(args: Record<string, unknown>, name: string): number | undefined {
+  const value = args[name]
+  if (value === undefined || value === null) return undefined
+  const parsed = typeof value === 'string' && value.trim() === '' ? NaN : Number(value)
+  if (!Number.isFinite(parsed)) throw new Error(`${name} must be a number`)
+  return parsed
+}
+
 // ── Dispatch (moved verbatim from mcp.ts CallTool) ───────────────────────────────
 
 export async function dispatchTool(name: string, args: Record<string, unknown>): Promise<unknown> {
-  const platform = args['platform'] !== undefined ? String(args['platform']) as Platform : undefined
+  const platform = args['platform'] !== undefined && args['platform'] !== null ? String(args['platform']) as Platform : undefined
   const account = typeof args['account'] === 'string' ? args['account'] : undefined
   const since = args['since'] !== undefined ? Number(args['since']) : undefined
   const until = args['until'] !== undefined ? Number(args['until']) : undefined
@@ -49,11 +60,20 @@ export async function dispatchTool(name: string, args: Record<string, unknown>):
   else if (name === 'find_chat_by_name')
     result = handleFindChatByName(String(args['name']), platform, account)
   else if (name === 'list_messages') {
-    if (args['chat_id'] !== undefined) {
-      result = handleListMessages(Number(args['chat_id']), { limit, before: args['before_timestamp'] !== undefined ? Number(args['before_timestamp']) : undefined, account })
-    } else {
-      result = handleListArchiveMessages({ platform, account, since, until, type, limit })
+    const chatId = numberArg(args, 'chat_id')
+    const filters: MessageListFilters = {
+      platform,
+      account,
+      type,
+      since: numberArg(args, 'since'),
+      until: numberArg(args, 'until'),
+      before: numberArg(args, 'before_timestamp'),
+      beforeId: numberArg(args, 'before_id'),
+      limit: numberArg(args, 'limit'),
     }
+    if (filters.beforeId !== undefined && filters.before === undefined) throw new Error('before_id needs before_timestamp')
+    const { messages, has_more } = chatId !== undefined ? handleListMessages(chatId, filters) : handleListArchiveMessages(filters)
+    result = { messages: messages.map((message) => ({ ...message, text: messageText(message) })), has_more }
   } else if (name === 'search_messages')
     result = handleSearchMessages(String(args['query']), { platform, account, since, until, type, limit })
   else if (name === 'get_chat_summary')

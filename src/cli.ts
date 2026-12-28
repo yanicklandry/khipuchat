@@ -27,7 +27,7 @@ import {
   parseTemporalFilters,
   handleGetImage,
 } from './mcp'
-import { listArchiveAccounts } from './query-handlers'
+import { listArchiveAccounts, messageText } from './query-handlers'
 import { parseQueryFilters } from './cli-filters'
 import { knownCliPlatforms } from './cli-platforms'
 import { rebuildEmbeddings } from './index-embeddings'
@@ -230,7 +230,7 @@ async function main(): Promise<number> {
       const { messages } = handleListMessages(chatId, { limit: 20 })
       for (const m of messages) {
         const dir = m.is_sender ? '→' : '←'
-        console.log(`${dir} [${ts(m.timestamp)}] ${m.sender_name ?? 'you'}: ${m.text?.slice(0, 120)}`)
+        console.log(`${dir} [${ts(m.timestamp)}] ${m.sender_name ?? 'you'}: ${messageText(m).slice(0, 120)}`)
       }
       break
     }
