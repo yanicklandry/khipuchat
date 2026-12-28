@@ -212,9 +212,10 @@ describe('GET /api/messages/:chatId', () => {
         timestamp: 1000, is_sender: 0, reply_to_external_id: null, platform: 'imessage',
       })
     }
-    const first = await request(makeApp()).get(`/api/messages/${chat}?limit=1`)
+    const app = createApp()
+    const first = await request(app).get(`/api/messages/${chat}?limit=1`)
     const [oldest] = first.body.messages
-    const next = await request(makeApp()).get(`/api/messages/${chat}?before=${oldest.timestamp}&before_id=${oldest.id}`)
+    const next = await request(app).get(`/api/messages/${chat}?before=${oldest.timestamp}&before_id=${oldest.id}`)
     expect(next.body.messages.map((m: { id: number }) => m.id)).toEqual([oldest.id - 2, oldest.id - 1])
     // The page shows its own [image] label, so the route leaves the text empty.
     expect(next.body.messages[0].text).toBeNull()
