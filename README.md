@@ -233,11 +233,18 @@ On Linux (cloud deployment) the launchd checks are replaced by one info line.
 ### `list_messages` paging and media
 
 - The newest messages that match are returned: oldest first inside a chat, newest first across the archive.
-- `since` and `until` are Unix seconds and include that second. They work with or without `chat_id`.
+- `since` and `until` include the second they name (see [Dates](#dates)). They work with or without `chat_id`.
 - When `has_more` is true, call again with the same filters plus `before_timestamp` and `before_id`, set to the `timestamp` and `id` of the oldest message you got. Without `before_id`, other messages sent in that same second are skipped.
 - A message without text shows a placeholder such as `[image]`, `[voice]` or `[other]`. A photo with a caption shows the caption.
 - Image messages have `image_available`: `true` when `get_image` can return the file.
 - Use `type` to list one type only. Telegram documents, link previews and other attachments are stored as `notice`. WhatsApp, Discord, Slack, iMessage, email and live Zalo store photos and files as `other`, or as `text` when they have a caption, so `type: image` does not find them.
+
+### Dates
+
+- Every date that an MCP tool returns in Unix seconds is there twice: as that number (`timestamp`) and as ISO 8601 with its offset (`timestamp_iso`, for example `2026-12-26T09:15:00+08:00`). Page with the Unix value.
+- Every date filter (`since`, `until`, `before`, `after`, `before_timestamp`, `after_timestamp`) takes Unix seconds or an ISO 8601 date or date-time. Anything else is refused.
+- The time zone is the one of the computer that runs the server. It is used for the `_iso` dates in results, and for a filter without an offset. Set the `TZ` environment variable to change it, for example `TZ=Asia/Singapore`: in `.env` for `khipu mcp --http`, or in the `env` block of the MCP client over stdio, which does not read `.env`. A Docker container runs in UTC unless `TZ` is set.
+- A date without a time is the start of that day. Only in `until` is it the end of the day, so `since: 2026-12-01, until: 2026-12-01` is that whole day.
 
 ### `get_image` response shape
 
