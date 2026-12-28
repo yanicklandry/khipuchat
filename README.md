@@ -225,10 +225,19 @@ On Linux (cloud deployment) the launchd checks are replaced by one info line.
 | Tool | Description |
 |---|---|
 | `find_chat_by_name(name)` | Find chats by name or @username |
-| `list_messages(chat_id, limit?, before_timestamp?)` | List text messages (max 200) |
+| `list_messages(chat_id?, limit?, since?, until?, before_timestamp?, before_id?, type?, platform?, account?)` | List messages of every type, in one chat or across the archive (default 50, max 200). See below |
 | `search_messages(query, chat_id?)` | Full-text search across all messages |
 | `get_chat_summary(chat_id)` | Stats + last 5 texts for a chat |
 | `get_image(message_id)` | Retrieve a stored image as base64 content, with file path and OCR text if available |
+
+### `list_messages` paging and media
+
+- The newest messages that match are returned: oldest first inside a chat, newest first across the archive.
+- `since` and `until` are Unix seconds and include that second. They work with or without `chat_id`.
+- When `has_more` is true, call again with the same filters plus `before_timestamp` and `before_id`, set to the `timestamp` and `id` of the oldest message you got. Without `before_id`, other messages sent in that same second are skipped.
+- A message without text shows a placeholder such as `[image]`, `[voice]` or `[other]`. A photo with a caption shows the caption.
+- Image messages have `image_available`: `true` when `get_image` can return the file.
+- Use `type` to list one type only. Telegram documents, link previews and other attachments are stored as `notice`. WhatsApp, Discord, Slack, iMessage, email and live Zalo store photos and files as `other`, or as `text` when they have a caption, so `type: image` does not find them.
 
 ### `get_image` response shape
 

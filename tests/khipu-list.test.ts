@@ -166,6 +166,15 @@ describe('runList', () => {
     expect(exitCode).toBeUndefined()
   })
 
+  it('list messages shows a placeholder for a message without text', async () => {
+    const handleListArchiveMessages = vi.fn().mockReturnValue({
+      messages: [makeMessage({ text: null, type: 'image' })],
+      has_more: false,
+    })
+    await run(['messages'], { handleListArchiveMessages })
+    expect(logLines.join('\n')).toContain('Bob: [image]')
+  })
+
   it('list messages passes filters to handleListArchiveMessages', async () => {
     const handleListArchiveMessages = vi.fn().mockReturnValue({ messages: [], has_more: false })
     await run(['messages', '--type', 'text', '--limit', '10'], { handleListArchiveMessages })

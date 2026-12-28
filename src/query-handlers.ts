@@ -1,4 +1,13 @@
-import { getDb, searchMessages, listArchiveMessages, type Platform } from './db'
+import * as fs from 'fs'
+import {
+  getDb,
+  searchMessages,
+  listArchiveMessages,
+  type MessageListRow,
+  type MessageResult as ArchiveMessageResult,
+  type MessageType,
+  type Platform,
+} from './db'
 import {
   isIndexed,
   semanticFindContacts,
@@ -48,6 +57,12 @@ export interface QueryFilters {
   limit?: number
 }
 
+export interface MessageListFilters extends QueryFilters {
+  /** Only messages older than this second; with `beforeId`, also the ones in it with a lower id. */
+  before?: number
+  beforeId?: number
+}
+
 // ── Result types ──────────────────────────────────────────────────────────────
 
 export interface ChatResult {
@@ -63,12 +78,15 @@ export interface ChatResult {
 export interface MessageResult {
   id: number
   sender_name: string | null
-  text: string
+  /** null or empty for media sent without a caption: see `messageText`. */
+  text: string | null
   type: string
   timestamp: number
   is_sender: number
   platform: Platform
   account: string
+  /** Image messages only: whether `get_image` can return the file. */
+  image_available?: boolean
 }
 
 export interface SummaryResult {
@@ -128,48 +146,32 @@ export function handleFindChatByName(name: string, platform?: Platform, account?
   `).all(...args) as ChatResult[]
 }
 
+/** What to show for a message: its text or caption, else a placeholder such as `[image]`. */
+export function messageText(message: { text: string | null; type: string }): string {
+  // iMessage stores U+FFFC in place of an attachment, so a photo alone has only that as its text.
+  if (message.text?.includes('\uFFFC') && message.text.replace(/\uFFFC/g, '').trim() === '') return '[attachment]'
+  if (message.text) return message.text
+  return message.type === 'text' ? '[empty message]' : `[${message.type}]`
+}
+
+/** Replaces the stored media path, which clients must not see, with whether the image can be fetched. */
+function toListed({ media_file_path, ...message }: MessageListRow): ArchiveMessageResult & { image_available?: boolean } {
+  if (message.type !== 'image') return message
+  return { ...message, image_available: media_file_path !== null && fs.existsSync(media_file_path) }
+}
+
+/** One chat's messages of every type: the newest `limit` that match, in chronological order. */
 export function handleListMessages(
   chatId: number,
-  opts?: { before?: number; limit?: number; account?: string },
+  opts?: MessageListFilters,
 ): { messages: MessageResult[]; has_more: boolean } {
-  const limit = opts?.limit ?? 50
-  const beforeTimestamp = opts?.before
-  const cap = Math.min(limit, 200)
-  const fetchCount = cap + 1
-  if (beforeTimestamp !== undefined) {
-    // With before: fetch DESC LIMIT cap+1, reverse to ASC.
-    // After reversing, probe row (oldest) is at index 0 — drop it when has_more.
-    const rows = getDb().prepare(`
-      SELECT m.id, m.sender_name, m.text, m.type, m.timestamp, m.is_sender, m.platform, c.account FROM (
-        SELECT m.id, m.sender_name, m.text, m.type, m.timestamp, m.is_sender, m.platform
-        FROM messages m
-        WHERE m.chat_id = ? AND m.type = 'text' AND m.text IS NOT NULL AND m.text != ''
-          AND m.timestamp < ?
-        ORDER BY m.timestamp DESC LIMIT ?
-      ) m
-      JOIN chats c ON c.id = ?
-      ORDER BY m.timestamp ASC
-    `).all(chatId, beforeTimestamp, fetchCount, chatId) as MessageResult[]
-    const has_more = rows.length > cap
-    const messages = has_more ? rows.slice(1) : rows
-    return { messages, has_more }
-  } else {
-    // No beforeTimestamp: return the N most recent messages in chronological order.
-    // Fetch cap+1 DESC to detect if there are older messages (has_more).
-    // After reversing to ASC, the extra "probe" row is at index 0 (oldest) — drop it when has_more.
-    const rows = getDb().prepare(`
-      SELECT m.id, m.sender_name, m.text, m.type, m.timestamp, m.is_sender, m.platform, c.account FROM (
-        SELECT m.id, m.sender_name, m.text, m.type, m.timestamp, m.is_sender, m.platform
-        FROM messages m
-        WHERE m.chat_id = ? AND m.type = 'text' AND m.text IS NOT NULL AND m.text != ''
-        ORDER BY m.timestamp DESC LIMIT ?
-      ) m
-      JOIN chats c ON c.id = ?
-      ORDER BY m.timestamp ASC
-    `).all(chatId, fetchCount, chatId) as MessageResult[]
-    const has_more = rows.length > cap
-    const messages = has_more ? rows.slice(1) : rows
-    return { messages, has_more }
+  const { messages, has_more } = listArchiveMessages({ ...opts, type: opts?.type as MessageType | undefined, chatId })
+  return {
+    messages: messages.map((row) => {
+      const { chat_id: _chatId, chat_name: _chatName, ...message } = toListed(row)
+      return message
+    }).reverse(),
+    has_more,
   }
 }
 
@@ -184,15 +186,12 @@ export function handleSearchMessages(query: string, filters?: QueryFilters): Ret
   })
 }
 
-export function handleListArchiveMessages(filters?: QueryFilters): { messages: import('./db').MessageResult[]; has_more: boolean } {
-  return listArchiveMessages({
-    platform: filters?.platform,
-    account: filters?.account,
-    since: filters?.since,
-    until: filters?.until,
-    type: filters?.type as import('./db').MessageType | undefined,
-    limit: filters?.limit,
-  })
+/** Messages of every type across the archive, newest first. */
+export function handleListArchiveMessages(
+  filters?: MessageListFilters,
+): { messages: (ArchiveMessageResult & { image_available?: boolean })[]; has_more: boolean } {
+  const { messages, has_more } = listArchiveMessages({ ...filters, type: filters?.type as MessageType | undefined })
+  return { messages: messages.map(toListed), has_more }
 }
 
 export function handleGetChatSummary(chatId: number): SummaryResult {

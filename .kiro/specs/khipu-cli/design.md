@@ -269,7 +269,7 @@ function resolveCommand(
 - Define the canonical filter type and apply it in `handleSearchMessages`, `handleListChats`, and the new `handleListArchiveMessages`.
 - Own the semantics of each filter; surface adapters only translate their input into this type.
 - `--type` semantics: chat type (`user`/`group`) for `list chats`; `MessageType` for `search` and `list messages`.
-- Cross-chat `list messages` defaults to `type='text'` when `--type` is omitted (consistent with existing per-chat listing); an explicit `--type` overrides.
+- `list messages` lists every message type when `--type` is omitted, in a chat and cross-chat (changed 2026-12-28, issue #52; it used to default to `type='text'`).
 
 **Dependencies**
 - Inbound: `mcp.ts`, `cli.ts`, `khipu-list.ts` — build `QueryFilters` and call handlers (P0)
@@ -297,7 +297,7 @@ function handleListArchiveMessages(filters?: QueryFilters): {
 }
 ```
 - Preconditions: `since <= until` when both present; `limit`, when present, is a positive integer (validated by the caller/parser).
-- Postconditions: results reflect all provided filters; omitted filters impose no constraint (except the `type='text'` default noted above).
+- Postconditions: results reflect all provided filters; omitted filters impose no constraint.
 - Invariants: for equal `QueryFilters`, the CLI and MCP surfaces receive identical rows.
 
 **Implementation Notes**

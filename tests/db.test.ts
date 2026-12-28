@@ -547,15 +547,15 @@ describe('listArchiveMessages', () => {
     })
   })
 
-  it('returns only text messages by default (type defaults to text)', () => {
+  it('returns every type by default', () => {
     const { messages } = listArchiveMessages()
-    expect(messages.every(m => m.type === 'text')).toBe(true)
+    expect(new Set(messages.map(m => m.type))).toEqual(new Set(['text', 'image']))
   })
 
   it('returns messages across all chats when no filters', () => {
     const { messages } = listArchiveMessages()
-    // 3 text in chatId1 + 1 text in chatId2 = 4
-    expect(messages).toHaveLength(4)
+    // 3 text and 1 image in chatId1 + 1 text in chatId2 = 5
+    expect(messages).toHaveLength(5)
   })
 
   it('returns messages ordered by timestamp DESC', () => {
@@ -578,8 +578,7 @@ describe('listArchiveMessages', () => {
 
   it('since filter returns only messages at or after timestamp', () => {
     const { messages } = listArchiveMessages({ since: T + 3 })
-    // T+3, T+5 are text; image at T+10 is excluded by default type=text
-    expect(messages.every(m => m.timestamp >= T + 3)).toBe(true)
+    expect(messages.map(m => m.timestamp)).toEqual([T + 10, T + 5, T + 3])
   })
 
   it('until filter returns only messages at or before timestamp', () => {
@@ -601,12 +600,12 @@ describe('listArchiveMessages', () => {
 
   it('has_more is false when total results fit within limit', () => {
     const { messages, has_more } = listArchiveMessages({ limit: 10 })
-    expect(messages).toHaveLength(4)
+    expect(messages).toHaveLength(5)
     expect(has_more).toBe(false)
   })
 
   it('result rows include id, chat_id, sender_name, text, type, timestamp, is_sender, platform, account', () => {
-    const { messages } = listArchiveMessages({ account: 'default', limit: 1 })
+    const { messages } = listArchiveMessages({ account: 'default', type: 'text', limit: 1 })
     expect(messages[0]).toMatchObject({
       chat_id: chatId1,
       sender_name: 'Alice',

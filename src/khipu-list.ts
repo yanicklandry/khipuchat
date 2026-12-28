@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { initDb } from './db'
 import { resolveDbPathOrExit } from './db-path'
-import { handleListChats, handleListArchiveMessages, listArchiveAccounts } from './query-handlers'
+import { handleListChats, handleListArchiveMessages, listArchiveAccounts, messageText } from './query-handlers'
 import type { ChatResult, QueryFilters } from './query-handlers'
 import type { MessageResult } from './db'
 import { parseQueryFilters } from './cli-filters'
@@ -76,8 +76,8 @@ export async function runList(args: string[], deps: ListDeps): Promise<void> {
     for (const m of messages) {
       const label = formatPlatformLabel(m.platform, m.account, isMultiAccount)
       console.log(`[${ts(m.timestamp)}] ${m.chat_name} (${label}, Chat #${m.chat_id})`)
-      if (m.sender_name) console.log(`  ${m.sender_name}: ${m.text?.slice(0, 120) ?? ''}`)
-      else console.log(`  ${m.text?.slice(0, 120) ?? ''}`)
+      if (m.sender_name) console.log(`  ${m.sender_name}: ${messageText(m).slice(0, 120)}`)
+      else console.log(`  ${messageText(m).slice(0, 120)}`)
       console.log()
     }
     if (has_more) console.log('(more results available — use --limit to see more)')

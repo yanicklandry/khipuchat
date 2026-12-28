@@ -44,6 +44,11 @@ function seedChat() {
 // ── UI page static tests ──────────────────────────────────────────────────────
 
 describe('HTML_PAGE', () => {
+  it('pages back from the oldest message by timestamp and id', () => {
+    expect(HTML_PAGE).toContain("'?before=' + _oldest.timestamp + '&before_id=' + _oldest.id")
+    expect(HTML_PAGE).toContain('attachScrollSentinel(panel, chatId, msgs[0],')
+  })
+
   it('is a non-empty string', () => {
     expect(typeof HTML_PAGE).toBe('string')
     expect(HTML_PAGE.length).toBeGreaterThan(100)
@@ -201,6 +206,32 @@ describe('GET /api/messages/:chatId', () => {
     expect(res.status).toBe(200)
     expect(Array.isArray(res.body.messages)).toBe(true)
     expect(res.body.has_more).toBe(false)
+  })
+
+  it('before_id also returns older messages of the same second', async () => {
+    initDb(':memory:')
+    const chat = upsertChat({ external_id: 'album', account: 'default', name: 'Album', type: 'private', username: null, platform: 'imessage' })
+    for (const n of [1, 2, 3]) {
+      insertMessage({
+        external_id: `p${n}`, chat_id: chat, sender_id: null, sender_name: 'Bob', text: null, type: 'image',
+        timestamp: 1000, is_sender: 0, reply_to_external_id: null, platform: 'imessage',
+      })
+    }
+    const app = createApp()
+    const first = await request(app).get(`/api/messages/${chat}?limit=1`)
+    const [oldest] = first.body.messages
+    const next = await request(app).get(`/api/messages/${chat}?before=${oldest.timestamp}&before_id=${oldest.id}`)
+    expect(next.body.messages.map((m: { id: number }) => m.id)).toEqual([oldest.id - 2, oldest.id - 1])
+    // The page shows its own [image] label, so the route leaves the text empty.
+    expect(next.body.messages[0].text).toBeNull()
+  })
+
+  it('returns 400 for before_id without before, or not a positive integer', async () => {
+    for (const query of ['before_id=3', 'before=1000&before_id=abc', 'before=1000&before_id=0']) {
+      const res = await request(makeApp()).get(`/api/messages/1?${query}`)
+      expect(res.status).toBe(400)
+      expect(res.body).toEqual({ error: 'invalid before_id parameter' })
+    }
   })
 
   it('returns 400 for before=0', async () => {

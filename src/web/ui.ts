@@ -137,7 +137,7 @@ export function buildHtmlPage(
       const isGroup = currentChatType === 'group';
       msgs.forEach(m => panel.appendChild(buildMsgEl(m, isGroup)));
       scrollToBottom(panel);
-      attachScrollSentinel(panel, chatId, msgs[0].timestamp, function(m) { return buildMsgEl(m, currentChatType === 'group'); }, has_more);
+      attachScrollSentinel(panel, chatId, msgs[0], function(m) { return buildMsgEl(m, currentChatType === 'group'); }, has_more);
     }
 
     async function doSearch() {

@@ -74,6 +74,12 @@ export interface DbSearchFilters {
   limit?: number
 }
 
+export interface DbMessageListFilters extends DbSearchFilters {
+  /** Only messages older than this second; with `beforeId`, also the ones in it with a lower id. */
+  before?: number
+  beforeId?: number
+}
+
 export interface MessageResult {
   id: number
   chat_id: number
@@ -85,6 +91,11 @@ export interface MessageResult {
   is_sender: number
   platform: Platform
   account: string
+}
+
+/** A listed message as stored; the path stays inside the process (see query-handlers). */
+export interface MessageListRow extends MessageResult {
+  media_file_path: string | null
 }
 
 let _db: Database.Database | null = null
@@ -368,29 +379,33 @@ export function searchMessages(query: string, filters?: DbSearchFilters): Search
   `).all(...args) as SearchResult[]
 }
 
-export function listArchiveMessages(filters?: DbSearchFilters): { messages: MessageResult[], has_more: boolean } {
-  const { platform, account, since, until, type = 'text', limit = 50 } = filters ?? {}
-  const cap = Math.min(limit, 200)
-  const fetchCount = cap + 1
+/** Lists messages of every type, newest first, within one chat or across the archive. */
+export function listArchiveMessages(filters?: DbMessageListFilters): { messages: MessageListRow[], has_more: boolean } {
+  const { chatId, platform, account, since, until, before, beforeId, type, limit = 50 } = filters ?? {}
+  // SQLite reads a negative LIMIT as "no limit" and rejects a fractional one.
+  const cap = Math.max(0, Math.min(Math.trunc(limit), 200))
   const args: unknown[] = []
-  const conditions: string[] = ['m.type = ?']
-  args.push(type)
+  const conditions: string[] = []
+  if (chatId !== undefined) { conditions.push('m.chat_id = ?'); args.push(chatId) }
+  if (type !== undefined) { conditions.push('m.type = ?'); args.push(type) }
   if (platform !== undefined) { conditions.push('m.platform = ?'); args.push(platform) }
   if (account !== undefined) { conditions.push('c.account = ?'); args.push(account) }
   if (since !== undefined) { conditions.push('m.timestamp >= ?'); args.push(since) }
   if (until !== undefined) { conditions.push('m.timestamp <= ?'); args.push(until) }
-  args.push(fetchCount)
-  const where = conditions.join(' AND ')
+  if (before !== undefined && beforeId !== undefined) {
+    conditions.push('(m.timestamp, m.id) < (?, ?)'); args.push(before, beforeId)
+  } else if (before !== undefined) { conditions.push('m.timestamp < ?'); args.push(before) }
+  args.push(cap + 1)
+  const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''
   const rows = db().prepare(`
-    SELECT m.id, m.chat_id, c.name AS chat_name, m.sender_name, m.text, m.type, m.timestamp, m.is_sender, m.platform, c.account
+    SELECT m.id, m.chat_id, c.name AS chat_name, m.sender_name, m.text, m.type, m.timestamp, m.is_sender, m.platform, c.account,
+           m.media_file_path
     FROM messages m
     JOIN chats c ON c.id = m.chat_id
-    WHERE ${where}
-    ORDER BY m.timestamp DESC LIMIT ?
-  `).all(...args) as MessageResult[]
-  const has_more = rows.length > cap
-  const messages = has_more ? rows.slice(0, cap) : rows
-  return { messages, has_more }
+    ${where}
+    ORDER BY m.timestamp DESC, m.id DESC LIMIT ?
+  `).all(...args) as MessageListRow[]
+  return { messages: rows.slice(0, cap), has_more: rows.length > cap }
 }
 
 export function setLastSyncedAt(chatId: number, timestamp: number): void {
