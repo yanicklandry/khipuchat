@@ -44,6 +44,11 @@ function seedChat() {
 // ── UI page static tests ──────────────────────────────────────────────────────
 
 describe('HTML_PAGE', () => {
+  it('pages back from the oldest message by timestamp and id', () => {
+    expect(HTML_PAGE).toContain("'?before=' + _oldest.timestamp + '&before_id=' + _oldest.id")
+    expect(HTML_PAGE).toContain('attachScrollSentinel(panel, chatId, msgs[0],')
+  })
+
   it('is a non-empty string', () => {
     expect(typeof HTML_PAGE).toBe('string')
     expect(HTML_PAGE.length).toBeGreaterThan(100)

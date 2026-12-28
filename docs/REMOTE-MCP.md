@@ -60,6 +60,8 @@ MCP_TOKEN_AGENT=<another 64-hex-character token>
 | `semantic_search_messages` | Needs `khipu index` first |
 | `get_image` | Returns the stored image bytes (base64) as well as its OCR text |
 
+A remote client only sees `Tool failed` when an argument is refused, for example a date that is not in Unix seconds or an unknown `type`.
+
 Note that `get_image` sends the actual image files to the client. Leave it out of the allowlist unless the client really needs photos.
 
 Startup fails (exit status 1, with a message naming the setting) when:

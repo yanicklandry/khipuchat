@@ -698,6 +698,20 @@ describe('list_messages via MCP: every type and date range (#52, #53)', () => {
     await expect(list({ chat_id: seedIds.tony, before_id: 3 })).rejects.toThrow('before_id needs before_timestamp')
   })
 
+  it('shows an iMessage attachment without text as [attachment]', async () => {
+    insertMessage(msg('obj', seedIds.imsg, '\uFFFC', 'text', 21, 0, 'Friend', 'imessage'))
+    insertMessage(msg('objcap', seedIds.imsg, '\uFFFCour trip', 'text', 22, 0, 'Friend', 'imessage'))
+    const { messages } = await list({ chat_id: seedIds.imsg })
+    expect(messages.map(m => m.text)).toEqual(['hey from imessage', '[attachment]', '\uFFFCour trip'])
+  })
+
+  it('refuses arguments it would otherwise have to ignore', async () => {
+    await expect(list({ type: 'photo' })).rejects.toThrow('type must be one of: text')
+    await expect(list({ type: ['image'] })).rejects.toThrow('type must be a string')
+    await expect(list({ account: 123 })).rejects.toThrow('account must be a string')
+    await expect(list({ limit: 0 })).rejects.toThrow('limit must be at least 1')
+  })
+
   it('treats null arguments as absent', async () => {
     const { messages } = await list({ chat_id: seedIds.tony, since: null, until: null, before_timestamp: null, limit: null, platform: null, type: null })
     expect(messages).toHaveLength(6)

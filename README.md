@@ -237,7 +237,7 @@ On Linux (cloud deployment) the launchd checks are replaced by one info line.
 - When `has_more` is true, call again with the same filters plus `before_timestamp` and `before_id`, set to the `timestamp` and `id` of the oldest message you got. Without `before_id`, other messages sent in that same second are skipped.
 - A message without text shows a placeholder such as `[image]`, `[voice]` or `[other]`. A photo with a caption shows the caption.
 - Image messages have `image_available`: `true` when `get_image` can return the file.
-- Use `type` to list one type only, for example `text`. Telegram documents and messages with a link preview are stored as `notice`.
+- Use `type` to list one type only. Telegram documents, link previews and other attachments are stored as `notice`. WhatsApp, Discord, Slack, iMessage, email and live Zalo store photos and files as `other`, or as `text` when they have a caption, so `type: image` does not find them.
 
 ### `get_image` response shape
 

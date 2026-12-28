@@ -148,6 +148,8 @@ export function handleFindChatByName(name: string, platform?: Platform, account?
 
 /** What to show for a message: its text or caption, else a placeholder such as `[image]`. */
 export function messageText(message: { text: string | null; type: string }): string {
+  // iMessage stores U+FFFC in place of an attachment, so a photo alone has only that as its text.
+  if (message.text?.includes('\uFFFC') && message.text.replace(/\uFFFC/g, '').trim() === '') return '[attachment]'
   if (message.text) return message.text
   return message.type === 'text' ? '[empty message]' : `[${message.type}]`
 }
