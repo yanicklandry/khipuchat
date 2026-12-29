@@ -55,10 +55,10 @@ LinkedIn delivers the larger archive in two parts. The first, `Basic_LinkedInDat
 
 ### Defaults for the open points
 - **Columns**: found by name, ignoring case and order. Skip any lines above the header row. If a required column is missing (conversation id, sender, date, content), stop with a message that names it, and store nothing.
-- **Input**: exactly one folder or zip. Read every file named `messages.csv` in it, ignoring case and at any depth, each as its own export. Exports can hold similar files for AI coaching chats (such as `learning_coach_messages.csv`); those are not conversations with people. If there is no `messages.csv`, say so and store nothing.
+- **Input**: exactly one folder or zip. Read every file named `messages.csv` in it, ignoring case and at any depth. Read and check all of them before storing anything. Find the owner, and each chat's type and name, from all the files together. Use any `Profile.csv` found; if two of them give different names, use none. Exports can hold similar files for AI coaching chats (such as `learning_coach_messages.csv`); those are not conversations with people. If there is no `messages.csv`, say so and store nothing.
 - **Profile addresses**: compared without scheme, `www.`, query, trailing slash or letter case, and percent-decoded.
 - **Which profile is the owner**, first rule that applies:
-  1. `--me <profile-url>`. If it matches no profile in the file, stop and store nothing.
+  1. `--me <profile-url>`. If it matches no profile in the input, stop and store nothing.
   2. With `Profile.csv`: among the profiles whose name matches it (trimmed, same Unicode form, ignoring case), the one in the most conversations. A profile's name is the `FROM` of its own rows, or the whole `TO` of a row with exactly one recipient address.
   3. Without `Profile.csv`: the profile in at least twice as many conversations as the next one.
 
@@ -66,8 +66,8 @@ LinkedIn delivers the larger archive in two parts. The first, `Basic_LinkedInDat
 - **Which messages the owner sent**: those whose sender address is the owner's. The shared insert can add the "sent" mark to a stored message but never remove it, so a re-run repairs a missing mark, while a wrong one would stay.
 - **Sender**: `sender_id` is the profile address in its compared form, or null when there is none. `sender_name` is the `FROM` value. Create no other identity for a sender without an address.
 - **Chat**: one per conversation id.
-- **Chat type**: group when there is more than one other participant, otherwise private. Count each profile address once, each different name without an address once, and all `LinkedIn Member` together as one. A chat stored as a group stays a group.
-- **Chat name**: the conversation title, else the names of the other participants, each from their newest message, or from the whole `TO` value when the only other participant never wrote. Never split `TO`. If one of the others has no usable name (`LinkedIn Member` or empty), keep the stored name when there is one; for a new chat, join the names that are known, or use `LinkedIn Member` when there are none. Never use an id as a name.
+- **Chat type**: group when there is more than one other participant, otherwise private. Count each profile address once. Count a name without an address only when it differs from the owner's name and from the name of every profile address in the same conversation, each such name once. Count all `LinkedIn Member` together as one. A chat stored as a group stays a group.
+- **Chat name**: the conversation title; else, when no other participant wrote, the whole `TO` value of the owner's newest message, unless it is empty or only `LinkedIn Member`; else the names of the other participants, each from their newest message. Never split `TO`. If one of the others has no usable name (`LinkedIn Member` or empty), keep the stored name when there is one, unless it is `LinkedIn Member` or has the owner's name among its joined names. Otherwise join the names that are known, or use `LinkedIn Member` when there are none. Never use an id as a name.
 - **Chats while the owner is unknown**: the number of others is all participants minus one, and the name joins all known names. Never change the type or name of a chat that is already stored. A later run that knows the owner sets the right name.
 - **Message identity**: a hash of conversation id, time, and the `SUBJECT` and `CONTENT` values as they are in the file (only CRLF read as LF, before any HTML conversion), plus a counter for true repeats. The counter restarts for each `messages.csv`, so a message present in two files is stored once. The sender is left out on purpose: a contact who changes name or profile address must not make old messages import twice. If repeats of one message come from both the owner and someone else, mark none of them as sent.
 - **Text**: the subject, when there is one, goes on its own line above the text. Content is HTML only when it holds a `<br>` or a matching opening and closing pair of `p`, `a`, `ul`, `ol`, `li`, `strong`, `em`, `b`, `i`, `span` or `div`. Then remove only those tags, turn `br`, `p` and `li` into line breaks, write a link as its text followed by its address, and decode entities. Any other content is stored exactly as it is. A plain message that quotes such a pair is converted too: accepted.
@@ -87,7 +87,7 @@ LinkedIn delivers the larger archive in two parts. The first, `Basic_LinkedInDat
 - **Platform registration**: see the constraint on import-only platforms below.
 
 ## Out of Boundary
-- No change to the archive schema, the shared insert helpers or the daemon.
+- No change to the archive schema or the shared insert helpers. The daemon changes only as far as needed to leave out import-only platforms.
 - The Facebook importer keeps its behaviour. Its zip and folder reading (`source.ts`) may be shared if that is a small, tested move.
 
 ## Upstream / Downstream
