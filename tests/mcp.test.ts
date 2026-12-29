@@ -693,8 +693,8 @@ describe('list_messages via MCP: every type and date range (#52, #53)', () => {
     expect(new Set(ids).size).toBe(9)
   })
 
-  it('refuses a date that is not a number, and before_id alone', async () => {
-    await expect(list({ chat_id: seedIds.tony, since: '2026-12-01' })).rejects.toThrow('since must be a number')
+  it('refuses a date it cannot read, and before_id alone', async () => {
+    await expect(list({ chat_id: seedIds.tony, since: 'yesterday' })).rejects.toThrow('since must be Unix seconds or an ISO 8601 date')
     await expect(list({ chat_id: seedIds.tony, before_id: 3 })).rejects.toThrow('before_id needs before_timestamp')
   })
 
