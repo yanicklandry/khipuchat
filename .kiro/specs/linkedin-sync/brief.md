@@ -27,7 +27,7 @@ LinkedIn offers ordinary members no API that reads their messages (checked 2026-
 - Official routes only, read-only.
 - Export import only. No portability API: it is limited to the EU/EEA and Switzerland, and the owner does not want it.
 - One spec, built end to end by tukuy, after the export format below is confirmed.
-- Scraping and unofficial APIs are a separate, later analysis.
+- Scraping and unofficial APIs are ruled out (see "Later").
 
 ## Approach
 Follow the Facebook importer: read the files in place, parse them into neutral messages, store them through the shared helpers, print counts only. Register the command in `IMPORT_SCRIPTS` in `src/khipu.ts`, with `--account <name>`, `--me <profile-url>` and `--help`.
@@ -65,7 +65,7 @@ Expected, from several independent public parsers (LinkedIn does not document it
 
 ## Upstream / Downstream
 - **Upstream**: platform-abstraction, multi-account, khipu-cli, message-events.
-- **Downstream**: a later unofficial live path could reuse the platform name and the chat and message mapping.
+- **Downstream**: a later notification-email path could reuse the platform name and the chat and message mapping.
 
 ## Existing Spec Touchpoints
 - **Extends**: none. New platform.
@@ -83,12 +83,14 @@ Expected, from several independent public parsers (LinkedIn does not document it
 - The export is requested by hand on the desktop website: Settings & Privacy, Data Privacy, Download your data. LinkedIn says it takes from minutes up to 48 hours, and the file can be downloaded for 72 hours.
 - New messages reach the archive only when a new export is imported.
 
-## Later, not part of this spec: unofficial methods
-Wanted by the owner, not started. LinkedIn's User Agreement forbids software that scrapes or copies the service, browser add-ons included (8.2, item 2), and bots or other unauthorized automated access (8.2, item 13). Accounts can be restricted, suspended or closed (3.4). Lead found so far: `mautrix-linkedin` (Go, AGPL-3.0, sign-in with browser cookies, history and live messages), whose changelog warns that LinkedIn may flag, lock or ban the account. It could follow the `fbbridge` pattern. Open questions: can it run without sending read receipts, and would a browser-based read of the owner's own inbox be safer.
+## Later, not part of this spec: current messages
+Owner decision (2026-12-29): no unofficial access to LinkedIn. No reverse-engineered client (`mautrix-linkedin` included), no session cookies, no scraping, no browser automation. LinkedIn's User Agreement forbids them (8.2, items 2 and 13) and allows restricting or closing the account (3.4). Research found no reported restriction caused by `mautrix-linkedin`, but the risk cannot be ruled out and is not accepted.
+
+Only candidate left: read LinkedIn's own message notification emails from the owner's mailbox, which never contacts LinkedIn. Not started. To check first: whether the emails carry the full text, the sender and a conversation link. Known limit: sent messages would still come only from the export.
 
 ## Sources
 - LinkedIn: [data export](https://www.linkedin.com/help/linkedin/answer/a1339364), [portability eligibility](https://www.linkedin.com/help/linkedin/answer/a6214075), [User Agreement](https://www.linkedin.com/legal/user-agreement)
 - Microsoft Learn: [permissions](https://learn.microsoft.com/en-us/linkedin/shared/authentication/getting-access), [Messages API](https://learn.microsoft.com/en-us/linkedin/shared/integrations/communications/messages), [member portability](https://learn.microsoft.com/en-us/linkedin/dma/member-data-portability/member-data-portability-member/)
 - Not official: [guide that describes HTML messages](https://takeoutday.org/guides/how-to-export-linkedin-data)
 - Parsers read for the column names: `kenn-io/msgvault`, `thephm/linkedin_md`, `moritzWa/orbit`, `joy0349/panopticon`, `WireCatLabs/cli-core`
-- Unofficial lead: [mautrix-linkedin](https://github.com/mautrix/linkedin), [its changelog](https://github.com/mautrix/linkedin/blob/main/CHANGELOG.md)
+- Ruled out, kept for reference: [mautrix-linkedin](https://github.com/mautrix/linkedin), [its changelog](https://github.com/mautrix/linkedin/blob/main/CHANGELOG.md)
