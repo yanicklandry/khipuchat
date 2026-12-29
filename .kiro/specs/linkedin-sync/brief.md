@@ -38,7 +38,7 @@ Follow the Facebook importer: read the files in place, parse them into neutral m
 The archive is a zip of CSV files. Messages are in one `messages.csv` at the top level:
 - UTF-8 without a byte order mark. The header is the first line and rows end with LF, but text inside a quoted field can hold LF or CRLF line breaks.
 - Columns: `CONVERSATION ID`, `CONVERSATION TITLE`, `FROM`, `SENDER PROFILE URL`, `TO`, `RECIPIENT PROFILE URLS`, `DATE`, `SUBJECT`, `CONTENT`, `FOLDER`, `ATTACHMENTS`, `IS MESSAGE DRAFT`. Older exports, according to public parsers: `RECIPIENT PROFILE URL`, and no `ATTACHMENTS` or `IS MESSAGE DRAFT`.
-- `DATE` is always `2023-06-11 15:33:58 UTC`. Rows of one conversation are together, usually newest first: do not rely on the order.
+- `DATE` always has the form `YYYY-MM-DD HH:MM:SS UTC`. Rows of one conversation are together, usually newest first: do not rely on the order.
 - `FOLDER` is `INBOX`, `ARCHIVE` or empty. **There is no `SENT` folder**, although public parsers mention one.
 - `IS MESSAGE DRAFT` is `Yes` or `No`.
 - `CONVERSATION TITLE` and `SUBJECT` are usually empty.
@@ -55,12 +55,22 @@ LinkedIn delivers the larger archive in two parts. The first, `Basic_LinkedInDat
 
 ### Defaults for the open points
 - **Columns**: found by name, ignoring case and order. Skip any lines above the header row. If a required column is missing (conversation id, sender, date, content), stop with a message that names it, and store nothing.
-- **Which file**: only `messages.csv`, ignoring case. Exports can hold similar files for AI coaching chats (such as `learning_coach_messages.csv`); those are not conversations with people.
-- **Chat**: one per conversation id. Group when more than one other participant appears, counting each profile address once and all participants without an address together as one; otherwise private. Name: the conversation title, else the other participants' names. Take a name from the `FROM` of that participant's own messages; use the whole `TO` value only when the other side never wrote, and never split it. Never replace a stored name with an id, an empty value or `LinkedIn Member`.
-- **Message identity**: a hash of conversation id, time, subject and text, plus a counter for true repeats within one export. The sender is left out on purpose: a contact who changes name or profile address must not make old messages import twice.
-- **Sender without a profile address**: identified by name inside that conversation only. Never join two `LinkedIn Member` senders from different conversations into one contact.
-- **Which messages the owner sent**: `--me <profile-url>` when given. Otherwise the one profile that takes part in more conversations than any other, provided that its name matches `Profile.csv` when that file is there, or that it takes part in at least twice as many conversations as the next one when it is not. If there is a tie or a mismatch, mark none as sent and say how to re-run with `--me`. The shared insert can add the "sent" mark to a stored message but never remove it, so a re-run repairs a missing mark, while a wrong guess would stay.
-- **Text**: the subject, when there is one, goes on its own line above the text. If the content holds known HTML tags, store plain text and keep link addresses. Text in angle brackets that is not a known tag stays as it is.
+- **Input**: exactly one folder or zip. Read every file named `messages.csv` in it, ignoring case and at any depth, each as its own export. Exports can hold similar files for AI coaching chats (such as `learning_coach_messages.csv`); those are not conversations with people. If there is no `messages.csv`, say so and store nothing.
+- **Profile addresses**: compared without scheme, `www.`, query, trailing slash or letter case, and percent-decoded.
+- **Which profile is the owner**, first rule that applies:
+  1. `--me <profile-url>`. If it matches no profile in the file, stop and store nothing.
+  2. With `Profile.csv`: among the profiles whose name matches it (trimmed, same Unicode form, ignoring case), the one in the most conversations. A profile's name is the `FROM` of its own rows, or the whole `TO` of a row with exactly one recipient address.
+  3. Without `Profile.csv`: the profile in at least twice as many conversations as the next one.
+
+  If the rule gives no single profile, the owner is unknown: import anyway, mark nothing as sent, and say how to re-run with `--me`.
+- **Which messages the owner sent**: those whose sender address is the owner's. The shared insert can add the "sent" mark to a stored message but never remove it, so a re-run repairs a missing mark, while a wrong one would stay.
+- **Sender**: `sender_id` is the profile address in its compared form, or null when there is none. `sender_name` is the `FROM` value. Create no other identity for a sender without an address.
+- **Chat**: one per conversation id.
+- **Chat type**: group when there is more than one other participant, otherwise private. Count each profile address once, each different name without an address once, and all `LinkedIn Member` together as one. A chat stored as a group stays a group.
+- **Chat name**: the conversation title, else the names of the other participants, each from their newest message, or from the whole `TO` value when the only other participant never wrote. Never split `TO`. If one of the others has no usable name (`LinkedIn Member` or empty), keep the stored name when there is one; for a new chat, join the names that are known, or use `LinkedIn Member` when there are none. Never use an id as a name.
+- **Chats while the owner is unknown**: the number of others is all participants minus one, and the name joins all known names. Never change the type or name of a chat that is already stored. A later run that knows the owner sets the right name.
+- **Message identity**: a hash of conversation id, time, and the `SUBJECT` and `CONTENT` values as they are in the file (only CRLF read as LF, before any HTML conversion), plus a counter for true repeats. The counter restarts for each `messages.csv`, so a message present in two files is stored once. The sender is left out on purpose: a contact who changes name or profile address must not make old messages import twice. If repeats of one message come from both the owner and someone else, mark none of them as sent.
+- **Text**: the subject, when there is one, goes on its own line above the text. Content is HTML only when it holds a `<br>` or a matching opening and closing pair of `p`, `a`, `ul`, `ol`, `li`, `strong`, `em`, `b`, `i`, `span` or `div`. Then remove only those tags, turn `br`, `p` and `li` into line breaks, write a link as its text followed by its address, and decode entities. Any other content is stored exactly as it is. A plain message that quotes such a pair is converted too: accepted.
 - **Time**: read as UTC, never in the machine's time zone. A row with an unreadable date is skipped and counted.
 - **Drafts**: never sent, so left out and counted.
 - **Attachments**: not downloaded, because the links need a signed-in browser. A message with only an attachment is stored with type `other`. A row with no subject, text or attachment is skipped and counted.
@@ -89,7 +99,7 @@ LinkedIn delivers the larger archive in two parts. The first, `Basic_LinkedInDat
 - **Adjacent**: facebook-direct (importer pattern), plugin-system (once `linkedin` is built in, a plugin can no longer use the name), khipu-doctor.
 
 ## Constraints
-- **LinkedIn is the first platform that can be imported but not synced.** Today every name in `BUILTIN_PLATFORMS` must have a sync adapter (`ADAPTER_FACTORIES` in `src/watch.ts`) and appears in `khipu sync all`. LinkedIn must not start a sync, log a failure or a "not configured" line on each cycle, or be reported by `khipu doctor` as stale or missing credentials. `khipu sync linkedin` must point to the import command. Choose the smallest change that does this.
+- **LinkedIn is the first platform that can be imported but not synced.** Today every name in `BUILTIN_PLATFORMS` must have a sync adapter (`ADAPTER_FACTORIES` in `src/watch.ts`) and appears in `khipu sync all`. LinkedIn must not start a sync, log a failure or a "not configured" line on each cycle, or be reported by `khipu doctor` as stale or missing credentials. `khipu sync linkedin` and `khipu sync linkedin@<account>` print the import command and exit 1. `khipu sync all`, `npm run sync` (`src/sync-all.ts` starts a `sync.ts` for every built-in name) and the daemon skip LinkedIn without output. Choose the smallest change that does this.
 - Imported messages are recorded as `backfill`, so triage and notifications do not alert on old messages.
 - `simple-icons` has no LinkedIn icon: use the web UI's letter fallback.
 - TypeScript on Node 24, synchronous better-sqlite3, files under 200 lines.
