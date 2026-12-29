@@ -128,6 +128,10 @@ Found during a status review on 2026-12-04: the background sync agent had been c
 
 Not in tukuy: GitHub issue #9 (hyphen search crash) was fixed by PR #12 (merged 2026-12-12).
 
+## Phase 7 (2026-12-29 discovery): LinkedIn
+
+- [ ] linkedin-sync -- Read-only LinkedIn messages through official routes only: `khipu import linkedin-export` (LinkedIn's own data export, any member) first, then `khipu sync linkedin` on the Member Data Portability API (only members whose profile is in the EU/EEA or Switzerland). Unofficial methods are a separate later analysis. Dependencies: platform-abstraction, multi-account, incremental-sync, khipu-cli, khipu-doctor, message-events. Status: brief written; the real export format must be confirmed before design.
+
 ## Existing Spec Updates
 - [x] web-ui -- extended by web-ui-enhancements (chat layout + semantic search UI)
 - [x] platform-abstraction -- extended by incremental-sync (PlatformAdapter interface addition)
