@@ -26,27 +26,44 @@ LinkedIn offers ordinary members no API that reads their messages (checked 2026-
 ## Owner decisions (2026-12-29)
 - Official routes only, read-only.
 - Export import only. No portability API: it is limited to the EU/EEA and Switzerland, and the owner does not want it.
-- One spec, built end to end by tukuy, after the export format below is confirmed.
+- One spec, built end to end by tukuy.
 - Scraping and unofficial APIs are ruled out (see "Later").
 
 ## Approach
 Follow the Facebook importer: read the files in place, parse them into neutral messages, store them through the shared helpers, print counts only. Register the command in `IMPORT_SCRIPTS` in `src/khipu.ts`, with `--account <name>`, `--me <profile-url>` and `--help`.
 
 ### Export format
-**Status: PENDING.** To be confirmed on a real export before tukuy runs. Sources disagree: most parsers read one `messages.csv`, one guide describes one HTML page per conversation.
+**Status: CONFIRMED** on a real export, 2026-12-30. Only its structure was read.
 
-Expected, from several independent public parsers (LinkedIn does not document it): `messages.csv` with the columns `CONVERSATION ID`, `CONVERSATION TITLE`, `FROM`, `SENDER PROFILE URL`, `TO`, `RECIPIENT PROFILE URLS` (older: `RECIPIENT PROFILE URL`), `DATE` (`2023-06-11 15:33:58 UTC`), `SUBJECT`, `CONTENT`, `FOLDER`, and in newer exports `ATTACHMENTS` and `IS MESSAGE DRAFT`. No column holds a message id.
+The archive is a zip of CSV files. Messages are in one `messages.csv` at the top level:
+- UTF-8 without a byte order mark. The header is the first line and rows end with LF, but text inside a quoted field can hold LF or CRLF line breaks.
+- Columns: `CONVERSATION ID`, `CONVERSATION TITLE`, `FROM`, `SENDER PROFILE URL`, `TO`, `RECIPIENT PROFILE URLS`, `DATE`, `SUBJECT`, `CONTENT`, `FOLDER`, `ATTACHMENTS`, `IS MESSAGE DRAFT`. Older exports, according to public parsers: `RECIPIENT PROFILE URL`, and no `ATTACHMENTS` or `IS MESSAGE DRAFT`.
+- `DATE` is always `2023-06-11 15:33:58 UTC`. Rows of one conversation are together, usually newest first: do not rely on the order.
+- `FOLDER` is `INBOX`, `ARCHIVE` or empty. **There is no `SENT` folder**, although public parsers mention one.
+- `IS MESSAGE DRAFT` is `Yes` or `No`.
+- `CONVERSATION TITLE` and `SUBJECT` are usually empty.
+- No column holds a message id.
+- A closed or hidden account has the name `LinkedIn Member` and no profile address, as sender or as recipient. A few other senders have a name but no address.
+- `TO` joins several names with commas, and names can contain commas, so it cannot be split. `RECIPIENT PROFILE URLS` can be split on commas.
+- `ATTACHMENTS` holds linkedin.com addresses.
+- Some rows have no text and no attachment.
+- A few recent messages hold HTML (`p`, `br`, `a`, `ul`, `li`, `strong`). Other messages hold plain text in angle brackets, such as `<name@example.com>`.
+
+`Profile.csv`, in the same archive, holds the member's `First Name` and `Last Name`, but no profile address.
+
+LinkedIn delivers the larger archive in two parts. The first, `Basic_LinkedInDataExport_<date>.zip`, already holds `messages.csv`. The second has not been seen: treat it like any other export, and say so plainly when a file holds no `messages.csv`.
 
 ### Defaults for the open points
 - **Columns**: found by name, ignoring case and order. Skip any lines above the header row. If a required column is missing (conversation id, sender, date, content), stop with a message that names it, and store nothing.
 - **Which file**: only `messages.csv`, ignoring case. Exports can hold similar files for AI coaching chats (such as `learning_coach_messages.csv`); those are not conversations with people.
-- **Chat**: one per conversation id. Private when there is one other participant, otherwise group. Name: the conversation title, else the other participants' names. Never replace a stored name with an id or an empty value.
+- **Chat**: one per conversation id. Group when more than one other participant appears, counting each profile address once and all participants without an address together as one; otherwise private. Name: the conversation title, else the other participants' names. Take a name from the `FROM` of that participant's own messages; use the whole `TO` value only when the other side never wrote, and never split it. Never replace a stored name with an id, an empty value or `LinkedIn Member`.
 - **Message identity**: a hash of conversation id, time, subject and text, plus a counter for true repeats within one export. The sender is left out on purpose: a contact who changes name or profile address must not make old messages import twice.
-- **Which messages the owner sent**: `--me <profile-url>` when given; else the sender of the messages in the `SENT` folder; else the one profile that takes part in the most conversations. If these are missing, tied or disagree, mark none as sent and say how to re-run with `--me`. The shared insert can add the "sent" mark to a stored message but never remove it, so a re-run repairs a missing mark, while a wrong guess would stay.
-- **Text**: the subject, when there is one, goes on its own line above the text. If the content holds HTML, store plain text.
+- **Sender without a profile address**: identified by name inside that conversation only. Never join two `LinkedIn Member` senders from different conversations into one contact.
+- **Which messages the owner sent**: `--me <profile-url>` when given. Otherwise the one profile that takes part in more conversations than any other, provided that its name matches `Profile.csv` when that file is there, or that it takes part in at least twice as many conversations as the next one when it is not. If there is a tie or a mismatch, mark none as sent and say how to re-run with `--me`. The shared insert can add the "sent" mark to a stored message but never remove it, so a re-run repairs a missing mark, while a wrong guess would stay.
+- **Text**: the subject, when there is one, goes on its own line above the text. If the content holds known HTML tags, store plain text and keep link addresses. Text in angle brackets that is not a known tag stays as it is.
 - **Time**: read as UTC, never in the machine's time zone. A row with an unreadable date is skipped and counted.
 - **Drafts**: never sent, so left out and counted.
-- **Attachments**: not downloaded, because the links need a signed-in browser. A message with only an attachment is stored with type `other`.
+- **Attachments**: not downloaded, because the links need a signed-in browser. A message with only an attachment is stored with type `other`. A row with no subject, text or attachment is skipped and counted.
 - **InMail and sponsored messages**: imported like the others when they are in the file.
 - **CSV parsing**: text contains commas, quotes and line breaks, and no CSV library is installed. Prefer a small, maintained, permissively licensed package over writing a parser.
 
@@ -65,7 +82,7 @@ Expected, from several independent public parsers (LinkedIn does not document it
 
 ## Upstream / Downstream
 - **Upstream**: platform-abstraction, multi-account, khipu-cli, message-events.
-- **Downstream**: a later notification-email path could reuse the platform name and the chat and message mapping.
+- **Downstream**: none planned.
 
 ## Existing Spec Touchpoints
 - **Extends**: none. New platform.
@@ -80,13 +97,13 @@ Expected, from several independent public parsers (LinkedIn does not document it
 - This repo is public: no real export, and nothing copied from one, is ever committed.
 
 ## Limits to tell the user (README)
-- The export is requested by hand on the desktop website: Settings & Privacy, Data Privacy, Download your data. LinkedIn says it takes from minutes up to 48 hours, and the file can be downloaded for 72 hours.
+- The export is requested by hand at https://www.linkedin.com/mypreferences/d/download-my-data, with the option "Download larger data archive": the other option does not offer messages. The first part, which holds the messages, can be ready within minutes. LinkedIn says an export can take up to 48 hours, and that the file can be downloaded for 72 hours.
 - New messages reach the archive only when a new export is imported.
 
 ## Later, not part of this spec: current messages
 Owner decision (2026-12-29): no unofficial access to LinkedIn. No reverse-engineered client (`mautrix-linkedin` included), no session cookies, no scraping, no browser automation. LinkedIn's User Agreement forbids them (8.2, items 2 and 13) and allows restricting or closing the account (3.4). Research found no reported restriction caused by `mautrix-linkedin`, but the risk cannot be ruled out and is not accepted.
 
-Only candidate left: read LinkedIn's own message notification emails from the owner's mailbox, which never contacts LinkedIn. Not started. To check first: whether the emails carry the full text, the sender and a conversation link. Known limit: sent messages would still come only from the export.
+LinkedIn's own notification emails were checked on 2026-12-29 and are not a substitute: the email for an ordinary message names the sender but does not show the text. Only InMail emails show it.
 
 ## Sources
 - LinkedIn: [data export](https://www.linkedin.com/help/linkedin/answer/a1339364), [portability eligibility](https://www.linkedin.com/help/linkedin/answer/a6214075), [User Agreement](https://www.linkedin.com/legal/user-agreement)
