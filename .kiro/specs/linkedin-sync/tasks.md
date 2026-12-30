@@ -66,7 +66,7 @@
   - _Depends: 1.3_
   - _Requirements: 7.2, 8.1, 8.5_
 
-- [ ] 2.3 (P) Accept `linkedin` in the platform filters
+- [x] 2.3 (P) Accept `linkedin` in the platform filters
   - Accept and list every built-in platform in the CLI filters, and list them in the platform description of the MCP chat listing
   - Update the exact lists of valid platforms in the existing plugin CLI filter tests
   - Confirm with tests that triage rules and notification settings accept the name through the built-in list, without a change of their own
@@ -276,3 +276,4 @@
 - With `verify`, a damaged zip entry rejects with `damaged zip entry` or with an inflate error: treat any rejected read as damaged, never match on the text. A damaged entry name makes the file missing from `files()`.
 - Status and doctor list configured accounts, not archive contents. Once 2.1 drops the LinkedIn key from the configuration, a test through the real registry no longer shows whether they use `syncedPlatforms()`: keep a direct check (stubbed accounts) of that. Daemon tests belong in `tests/watch.test.ts`, which holds the opt-in and the mocks.
 - Test data: import everything from `tests/helpers/linkedin-export.ts` (`messagesCsv`, `profileCsv`, `writeFolder`, `writeZip`, `cutAfter`, `replaceText`). A cell left out gets a default, so set sender name AND address together, and use `''` for a blank cell. Invalid UTF-8 is passed as a Buffer. Never put two file names that differ only in case in one folder (macOS). One letter changed under the old checksum: `writeZip(..., { alter: { file: replaceText(a, b) } })`.
+- Task 5.4 must also add `linkedin` to the built-in names in `docs/PLUGINS.md` (about line 133); the design does not list that file.

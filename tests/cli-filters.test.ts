@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { parseQueryFilters, parseDateArg } from '../src/cli-filters'
+import { BUILTIN_PLATFORMS } from '../src/platforms/types'
 
 describe('parseDateArg', () => {
   it('converts YYYY-MM-DD to unix seconds', () => {
@@ -102,11 +103,24 @@ describe('parseQueryFilters', () => {
   })
 
   it('accepts all valid platform values', () => {
-    const platforms = ['telegram', 'imessage', 'discord', 'slack', 'whatsapp', 'email']
-    for (const platform of platforms) {
+    for (const platform of BUILTIN_PLATFORMS) {
       const result = parseQueryFilters(['--platform', platform])
       expect(result.ok).toBe(true)
     }
+  })
+
+  it('accepts the import-only linkedin without asking for the plugin and archive names', () => {
+    const knownPlatforms = (): never => { throw new Error('must not be called for a built-in name') }
+    expect(parseQueryFilters(['--platform', 'linkedin', 'myquery'], { knownPlatforms }))
+      .toEqual({ ok: true, filters: { platform: 'linkedin' }, rest: ['myquery'] })
+  })
+
+  it('lists every built-in platform once in the unknown name error', () => {
+    const knownPlatforms = () => ['linkedin', 'echo-test']
+    expect(parseQueryFilters(['--platform', 'myspace'], { knownPlatforms })).toEqual({
+      ok: false,
+      error: `Invalid platform "myspace". Valid platforms: ${[...BUILTIN_PLATFORMS, 'echo-test'].join(', ')}`,
+    })
   })
 
   it('does not mutate the input array', () => {

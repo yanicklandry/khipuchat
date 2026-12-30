@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import * as path from 'node:path'
 import { parseNotifyFile } from '../src/notify/config-parse'
 import { loadNotifyFile, notifyConfigPath, resolveNotifyConfig } from '../src/notify/config'
+import { openLinkWarnings } from '../src/notify/open-links'
 import { BASE_FILE, SIGNING_KEY } from './fixtures/notify-fixtures'
 
 const problemsOf = (raw: unknown): string[] => {
@@ -59,6 +60,16 @@ describe('notify config: file (Req 4.7, 14.1, 14.2)', () => {
     expect(problemsOf({ ...BASE_FILE, open_links: { slack: 'javascript:alert(1)' } })).toEqual(['open_links.slack: must start with https:, slack:, tg: or discord:'])
     expect(problemsOf({ ...BASE_FILE, collapse: { burst_max: 0 } })).toEqual(['collapse.burst_max: must be an integer from 1 to 50'])
     expect(problemsOf({ ...BASE_FILE, default_timezone: 'Nowhere/City' })).toEqual(['default_timezone: must be an IANA time zone'])
+  })
+
+  it('accepts linkedin as a built-in platform in open_links: no warning, and listed among the known names', () => {
+    const template = 'https://example.test/{chat_external_id}'
+    const r = parseNotifyFile({ ...BASE_FILE, open_links: { linkedin: template } })
+    if (!r.ok) throw new Error(JSON.stringify(r.problems))
+    expect({ ...r.config.open_links }).toEqual({ linkedin: template })
+    const unread = { prepare: () => { throw new Error('must not read the archive') } } as unknown as Parameters<typeof openLinkWarnings>[0]
+    expect(openLinkWarnings(unread, r.config.open_links)).toEqual([])
+    expect(problemsOf({ ...BASE_FILE, open_links: { my_space: template } })[0]).toMatch(/^open_links\.my_space: unknown platform; use telegram, .*\blinkedin\b/)
   })
 
   it('rejects a route naming a missing target, naming the route and target (4.7)', () => {

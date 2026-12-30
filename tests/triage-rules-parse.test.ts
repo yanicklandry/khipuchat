@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { parseRules, type ParseRulesResult } from '../src/triage/rules-parse'
+import { platformLintWarnings } from '../src/triage/rules-platforms'
 import { EXPEDITION_RULES } from './fixtures/triage-fixtures'
 
 const parse = (doc: unknown): ParseRulesResult => parseRules(JSON.stringify(doc), 'fp0123456789')
@@ -84,6 +85,15 @@ describe('parseRules (Req 2.1 to 2.4, 2.7, 8.3)', () => {
     [{ version: 1, identity: { names: 5 } }, 'identity.names'],
   ])('names the offending field %#', (doc, path) => {
     expect(problemsOf(doc).map((p) => p.path)).toContain(path)
+  })
+
+  it('accepts linkedin as a built-in platform: no warning, no archive read, and listed among the accepted names', () => {
+    const r = parse({ version: 1, rules: [{ id: 'r', policy: 'skip', match: { platform: 'LinkedIn' } }] })
+    if (!r.ok) throw new Error(JSON.stringify(r.problems))
+    expect(r.ruleSet.rules[0].match.platform).toEqual(['linkedin'])
+    expect(platformLintWarnings(r.ruleSet, () => { throw new Error('must not open the archive') })).toEqual([])
+    const [problem] = problemsOf({ version: 1, rules: [{ id: 'r', policy: 'skip', match: { platform: 'my_space' } }] })
+    expect(problem.message).toMatch(/accepted: telegram, .*\blinkedin\b/)
   })
 
   it('reports duplicate ids', () => {
