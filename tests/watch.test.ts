@@ -413,10 +413,11 @@ describe('daemon startup gating', () => {
     vi.mocked(discord.createDiscordAdapter).mockImplementation(factory('discord'))
 
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined)
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     await import('../src/watch')
     const lines = logSpy.mock.calls.map((call) => String(call[0]))
-    return { started, skips: lines.filter((line) => line.includes('skipped:')) }
+    const output = [...lines, ...warnSpy.mock.calls.map((call) => String(call[0]))]
+    return { started, output, skips: lines.filter((line) => line.includes('skipped:')) }
   }
 
   const ACCOUNTS = { imessage: ['default'], whatsapp: ['default'], discord: ['work'] }
@@ -433,6 +434,12 @@ describe('daemon startup gating', () => {
     expect(skips.filter((line) => line.startsWith('[imessage]'))).toHaveLength(1)
     expect(skips.filter((line) => line.startsWith('[whatsapp]'))).toHaveLength(1)
     expect(skips.find((line) => line.startsWith('[imessage]'))).toContain('requires macos')
+  })
+
+  it('starts and logs nothing for an import-only platform, even with a registry account (linkedin-sync 8.2)', async () => {
+    const { started, output } = await startDaemon(LOCAL_MAC, { ...ACCOUNTS, linkedin: ['me'] })
+    expect(started).toEqual(['imessage', 'discord', 'whatsapp'])
+    expect(output.filter((line) => /linkedin/i.test(line))).toEqual([])
   })
 
   it('logs one not-configured line for a runnable platform without any account', async () => {

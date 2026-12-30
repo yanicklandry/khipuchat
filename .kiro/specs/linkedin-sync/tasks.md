@@ -22,7 +22,7 @@
   - _Boundary: export-source_
   - _Requirements: 1.7, 2.8, 2.10_
 
-- [ ] 1.3 Separate synced platforms from import-only platforms in every sync path
+- [x] 1.3 Separate synced platforms from import-only platforms in every sync path
   - Integration task: the new name makes the compiler and existing status tests fail until all users of the platform list are changed, so these edits belong together
   - Add `linkedin` as the only import-only built-in platform, next to the list of synced ones; the list of all built-in platforms holds both, so a plugin cannot take the name
   - Make full sync, the daemon and the host and credential rules use the synced names only; asking for the rules of an import-only platform is a clear error
@@ -274,3 +274,4 @@
 ## Implementation Notes
 - Working imports (tsx, vitest, tsc): `import { parse, CsvError } from 'csv-parse/sync'` and `import { decodeHTML } from 'entities'`. `CsvError` from plain `csv-parse` is another class, so `instanceof` fails. `decodeHTML` turns `&nbsp;` into U+00A0.
 - With `verify`, a damaged zip entry rejects with `damaged zip entry` or with an inflate error: treat any rejected read as damaged, never match on the text. A damaged entry name makes the file missing from `files()`.
+- Status and doctor list configured accounts, not archive contents. Once 2.1 drops the LinkedIn key from the configuration, a test through the real registry no longer shows whether they use `syncedPlatforms()`: keep a direct check (stubbed accounts) of that. Daemon tests belong in `tests/watch.test.ts`, which holds the opt-in and the mocks.

@@ -7,7 +7,7 @@ import { runAdapterCycle } from './watch-events'
 import { runSinglePass, startDaemonServices, stopDaemonServices, type StartedService } from './daemon-services'
 import { rebuildEmbeddings } from './index-embeddings'
 import { endWhenIdle, releaseNativeResources } from './daemon-exit'
-import type { AdapterFactory, BuiltinPlatform, PlatformAdapter } from './platforms/types'
+import type { AdapterFactory, PlatformAdapter, SyncedPlatform } from './platforms/types'
 import { getIntervalMs } from './watch-interval'
 import { assertDaemonMayStart } from './watch-guard'
 import { pluginDaemonAdapters } from './plugins/daemon-adapters'
@@ -136,7 +136,7 @@ process.on('SIGTERM', () => { void shutdown() })
 
 // ---- Startup ----
 
-const ADAPTER_FACTORIES: Record<BuiltinPlatform, AdapterFactory> = {
+const ADAPTER_FACTORIES: Record<SyncedPlatform, AdapterFactory> = {
   telegram: createTelegramAdapter,
   discord: createDiscordAdapter,
   slack: (account, credentials) => createSlackAdapter(account, credentials, { deps: { reload: () => reloadSlackFields(account) } }),

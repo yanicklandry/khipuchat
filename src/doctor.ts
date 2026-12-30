@@ -270,7 +270,7 @@ export async function runDoctor(argv: readonly string[], deps: DoctorDeps, outpu
     if (opened.kind === 'failed') return [opened.finding]
     try {
       const known = statuses as ReadonlyMap<string, AccountStatus> | null
-      const accounts = withPluginDefaultAccounts(archive.listConfiguredAccounts(configPath, env, platforms.allPlatforms()), platforms, env)
+      const accounts = withPluginDefaultAccounts(archive.listConfiguredAccounts(configPath, env, platforms.syncedPlatforms()), platforms, env)
       return [
         ...archive.checkFreshness({
           accounts,

@@ -3,12 +3,12 @@ import * as path from 'path'
 import { DeploymentConfigError, detectHostCapabilities } from './deployment'
 import { describeSkip, gatePlatform, type GateDeps } from './platform-capabilities'
 import { parseAccountArg } from './sync-runner'
-import { BUILTIN_PLATFORMS, type BuiltinPlatform, type Platform } from './platforms/types'
+import { SYNCED_PLATFORMS, type Platform, type SyncedPlatform } from './platforms/types'
 import { logLoadReport } from './plugins/loader'
 import { getPlatformRegistry, type PlatformRegistry } from './plugins/platform-registry'
 
-/** The built-in platforms, in run order. Plugin platforms come from src/plugins/platform-registry.ts. */
-export const PLATFORMS: readonly BuiltinPlatform[] = BUILTIN_PLATFORMS
+/** The synced built-in platforms, in run order. Plugin platforms come from src/plugins/platform-registry.ts. */
+export const PLATFORMS: readonly SyncedPlatform[] = SYNCED_PLATFORMS
 
 const PROJECT_ROOT = path.join(__dirname, '..')
 const TSX_BIN = path.join(PROJECT_ROOT, 'node_modules', '.bin', 'tsx')
