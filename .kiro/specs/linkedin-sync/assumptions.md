@@ -307,3 +307,13 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## The zip writer of the test helper has its own file
+- Run: mya64936k6y6
+- Phase: impl
+- Question: The design names one test helper file, and it reached the 200-line limit. May it be split?
+- Decision: Yes. The zip writer is in tests/helpers/zip-writer.ts, and tests/helpers/linkedin-export.ts exports it again, so tests still import one file.
+- Alternatives: keep one file of about 200 lines; shorten the helper
+- Impact: low
+- Reversible: yes
+- Status: assumed

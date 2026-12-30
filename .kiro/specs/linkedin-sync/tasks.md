@@ -33,7 +33,7 @@
   - _Boundary: platform types, platform-registry, sync-all, watch, platform-capabilities, sync status, doctor_
   - _Requirements: 8.2, 8.3, 8.4, 8.6, 8.7_
 
-- [ ] 1.4 Build the synthetic LinkedIn export helper for tests
+- [x] 1.4 Build the synthetic LinkedIn export helper for tests
   - Build message and profile CSV files from plain row values, with a choice of columns, header names, column order, lines above the header and line endings, and correct quoting
   - Extend the helper file of 1.2: write them as a folder, or with its zip writer as a zip, at any folder depth and with several message files; offer a way to damage a file or zip
   - Use invented names and addresses only
@@ -275,3 +275,4 @@
 - Working imports (tsx, vitest, tsc): `import { parse, CsvError } from 'csv-parse/sync'` and `import { decodeHTML } from 'entities'`. `CsvError` from plain `csv-parse` is another class, so `instanceof` fails. `decodeHTML` turns `&nbsp;` into U+00A0.
 - With `verify`, a damaged zip entry rejects with `damaged zip entry` or with an inflate error: treat any rejected read as damaged, never match on the text. A damaged entry name makes the file missing from `files()`.
 - Status and doctor list configured accounts, not archive contents. Once 2.1 drops the LinkedIn key from the configuration, a test through the real registry no longer shows whether they use `syncedPlatforms()`: keep a direct check (stubbed accounts) of that. Daemon tests belong in `tests/watch.test.ts`, which holds the opt-in and the mocks.
+- Test data: import everything from `tests/helpers/linkedin-export.ts` (`messagesCsv`, `profileCsv`, `writeFolder`, `writeZip`, `cutAfter`, `replaceText`). A cell left out gets a default, so set sender name AND address together, and use `''` for a blank cell. Invalid UTF-8 is passed as a Buffer. Never put two file names that differ only in case in one folder (macOS). One letter changed under the old checksum: `writeZip(..., { alter: { file: replaceText(a, b) } })`.

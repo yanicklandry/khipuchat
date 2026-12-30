@@ -1,71 +1,121 @@
 // Synthetic LinkedIn exports for tests. Invented data only: never a real export.
 import fs from 'node:fs'
-import zlib from 'node:zlib'
+import path from 'node:path'
+import { damage } from './zip-writer'
 
-export interface ZipOptions {
-  /** Store the entries as they are instead of deflating them. */
-  readonly stored?: boolean
-  /**
-   * Damage entries, by path: the zip holds the returned bytes, while its headers keep
-   * the length and checksum of the intact ones. Such an entry still unpacks without an error.
-   */
-  readonly alter?: Readonly<Record<string, (intact: Buffer) => Buffer>>
+export { writeZip, type ZipOptions } from './zip-writer'
+
+/** Column keys with their headers, in the order of a current export. */
+const MESSAGE_HEADERS = {
+  conversationId: 'CONVERSATION ID',
+  title: 'CONVERSATION TITLE',
+  from: 'FROM',
+  senderProfile: 'SENDER PROFILE URL',
+  to: 'TO',
+  recipientProfiles: 'RECIPIENT PROFILE URLS',
+  date: 'DATE',
+  subject: 'SUBJECT',
+  content: 'CONTENT',
+  folder: 'FOLDER',
+  attachments: 'ATTACHMENTS',
+  draft: 'IS MESSAGE DRAFT',
+}
+export type MessageKey = keyof typeof MESSAGE_HEADERS
+export const MESSAGE_COLUMNS = Object.keys(MESSAGE_HEADERS) as readonly MessageKey[]
+
+const MESSAGE_DEFAULTS: Readonly<Record<MessageKey, string>> = {
+  conversationId: 'conversation-1',
+  title: '',
+  from: 'Jane Example',
+  senderProfile: 'https://www.linkedin.com/in/jane-example',
+  to: 'Sam Sample',
+  recipientProfiles: 'https://www.linkedin.com/in/sam-sample',
+  date: '2024-01-02 03:04:05 UTC',
+  subject: '',
+  content: 'Hello',
+  folder: 'INBOX',
+  attachments: '',
+  draft: 'No',
 }
 
-const LOCAL_HEADER = 0x04034b50
-const CENTRAL_HEADER = 0x02014b50
-const END_RECORD = 0x06054b50
-const VERSION = 20
-const UTF8_NAMES = 0x0800
-const DEFLATED = 8
+const PROFILE_HEADERS = { firstName: 'First Name', lastName: 'Last Name', headline: 'Headline' }
+export type ProfileKey = keyof typeof PROFILE_HEADERS
+const PROFILE_DEFAULTS: Readonly<Record<ProfileKey, string>> = {
+  firstName: 'Sam', lastName: 'Sample', headline: 'Tester of samples',
+}
 
-/** Write a small zip whose checksums are valid, except for the entries named in `alter`. */
-export function writeZip(file: string, files: Readonly<Record<string, Buffer | string>>, options: ZipOptions = {}): void {
-  const { stored = false, alter = {} } = options
-  const unknown = Object.keys(alter).filter((name) => !(name in files))
-  if (unknown.length > 0) throw new Error(`no such entry to alter: ${unknown.join(', ')}`)
+/** Rows as plain values by column key. */
+export type CsvRows<K extends string> = ReadonlyArray<Readonly<Partial<Record<K, string>>>>
 
-  const method = stored ? 0 : DEFLATED
-  const locals: Buffer[] = []
-  const centrals: Buffer[] = []
-  let offset = 0
+export interface CsvOptions<K extends string> {
+  /** The columns to write, in this order. Default: all, in the order of a current export. */
+  readonly columns?: readonly K[]
+  /** Other header names. */
+  readonly headers?: Readonly<Partial<Record<K, string>>>
+  /** Lines above the header, written as they are. */
+  readonly preamble?: readonly string[]
+  /** End of each line. Line breaks inside a cell stay as they are. */
+  readonly eol?: '\n' | '\r\n'
+}
+
+const quoted = (cell: string): string => (/[",\r\n]/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell)
+
+function csv<K extends string>(
+  headers: Readonly<Record<K, string>>,
+  defaults: Readonly<Record<K, string>>,
+  rows: CsvRows<K>,
+  options: CsvOptions<K>,
+): string {
+  const { columns = Object.keys(headers) as K[], preamble = [], eol = '\n' } = options
+  const line = (cell: (key: K) => string): string => columns.map((key) => quoted(cell(key))).join(',')
+  const lines = [
+    ...preamble,
+    line((key) => options.headers?.[key] ?? headers[key]),
+    ...rows.map((row) => line((key) => row[key] ?? defaults[key])),
+  ]
+  return lines.map((text) => text + eol).join('')
+}
+
+/** A `messages.csv`. A cell left out of a row gets a plain valid value: Jane Example writes to Sam Sample. */
+export function messagesCsv(rows: CsvRows<MessageKey>, options: CsvOptions<MessageKey> = {}): string {
+  return csv(MESSAGE_HEADERS, MESSAGE_DEFAULTS, rows, options)
+}
+
+/** A `Profile.csv`. By default the member is Sam Sample. */
+export function profileCsv(rows: CsvRows<ProfileKey>, options: CsvOptions<ProfileKey> = {}): string {
+  return csv(PROFILE_HEADERS, PROFILE_DEFAULTS, rows, options)
+}
+
+/** Contents by `/`-separated path: any depth, any number of message files. */
+export type ExportFiles = Readonly<Record<string, Buffer | string>>
+
+/** Write the files below `root`, which is created. */
+export function writeFolder(root: string, files: ExportFiles): void {
   for (const [rel, content] of Object.entries(files)) {
-    const name = Buffer.from(rel, 'utf8')
-    const intact = Buffer.from(content)
-    const held = alter[rel]?.(Buffer.from(intact)) ?? intact
-    const packed = stored ? held : zlib.deflateRawSync(held)
-
-    // The fields both headers share, from "version needed" to the length of the name.
-    const shared = Buffer.alloc(24)
-    shared.writeUInt16LE(VERSION, 0)
-    shared.writeUInt16LE(UTF8_NAMES, 2)
-    shared.writeUInt16LE(method, 4)
-    shared.writeUInt32LE(zlib.crc32(intact), 10)
-    shared.writeUInt32LE(packed.length, 14)
-    shared.writeUInt32LE(intact.length, 18)
-    shared.writeUInt16LE(name.length, 22)
-
-    const local = Buffer.alloc(30)
-    local.writeUInt32LE(LOCAL_HEADER, 0)
-    shared.copy(local, 4)
-    const central = Buffer.alloc(46)
-    central.writeUInt32LE(CENTRAL_HEADER, 0)
-    central.writeUInt16LE(VERSION, 4)
-    shared.copy(central, 6)
-    central.writeUInt32LE(offset, 42)
-
-    locals.push(local, name, packed)
-    centrals.push(central, name)
-    offset += local.length + name.length + packed.length
+    const full = path.join(root, rel)
+    fs.mkdirSync(path.dirname(full), { recursive: true })
+    fs.writeFileSync(full, content)
   }
+}
 
-  const directory = Buffer.concat(centrals)
-  const count = Object.keys(files).length
-  const end = Buffer.alloc(22)
-  end.writeUInt32LE(END_RECORD, 0)
-  end.writeUInt16LE(count, 8)
-  end.writeUInt16LE(count, 10)
-  end.writeUInt32LE(directory.length, 12)
-  end.writeUInt32LE(offset, 16)
-  fs.writeFileSync(file, Buffer.concat([...locals, directory, end]))
+function find(data: Buffer, text: string): number {
+  const at = data.indexOf(text)
+  if (at < 0) throw new Error('no such text to damage')
+  return at
+}
+
+/**
+ * Damage: the content up to and including the first `text`, without the rest.
+ * Use the result as a file's content, or the function in `ZipOptions.alter`.
+ */
+export function cutAfter(text: string): (intact: Buffer | string) => Buffer {
+  return (intact) => damage(intact, (data) => data.subarray(0, find(data, text) + Buffer.byteLength(text)))
+}
+
+/** Damage: the first `from` becomes `to`. Used like `cutAfter`. */
+export function replaceText(from: string, to: string): (intact: Buffer | string) => Buffer {
+  return (intact) => damage(intact, (data) => {
+    const at = find(data, from)
+    return Buffer.concat([data.subarray(0, at), Buffer.from(to), data.subarray(at + Buffer.byteLength(from))])
+  })
 }

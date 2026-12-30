@@ -4,8 +4,11 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import zlib from 'zlib'
+import { parse } from 'csv-parse/sync'
 import { openExport } from '../src/export-source'
-import { writeZip } from './helpers/linkedin-export'
+import {
+  MESSAGE_COLUMNS, cutAfter, messagesCsv, profileCsv, replaceText, writeFolder, writeZip,
+} from './helpers/linkedin-export'
 
 const TABLE = 'part/messages.csv'
 const FILES: Record<string, Buffer> = {
@@ -32,21 +35,13 @@ const DAMAGES = [
 
 let dir: string
 let zip: string
+let folder: string
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'export-source-'))
   zip = path.join(dir, 'export.zip')
+  folder = path.join(dir, 'export')
 })
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
-
-function writeFolder(): string {
-  const root = path.join(dir, 'export')
-  for (const [rel, data] of Object.entries(FILES)) {
-    const full = path.join(root, rel)
-    fs.mkdirSync(path.dirname(full), { recursive: true })
-    fs.writeFileSync(full, data)
-  }
-  return root
-}
 
 /** Name, change time and bytes of everything under the test folder. */
 function snapshot(): unknown[] {
@@ -68,9 +63,9 @@ describe.each(MODES)('openExport $mode', ({ options }) => {
   })
 
   it('reads every file of a folder', async () => {
-    const root = writeFolder()
+    writeFolder(folder, FILES)
     const before = snapshot()
-    const source = await openExport([root], options)
+    const source = await openExport([folder], options)
     expect(source.files()).toEqual(NAMES)
     for (const name of NAMES) expect(await source.read(name)).toEqual(FILES[name])
     expect(snapshot()).toEqual(before)
@@ -118,4 +113,108 @@ it('accepts checksums on both sides of the sign bit', async () => {
   writeZip(zip, Object.fromEntries(contents.map((c, i) => [`${i}.txt`, c])))
   const source = await openExport([zip], { verify: true })
   for (const [i, c] of contents.entries()) expect((await source.read(`${i}.txt`)).toString()).toBe(c)
+})
+
+it('refuses a wrong length in the zip directory with the check, over intact bytes', async () => {
+  const stated = FILES[TABLE].length + 1
+  writeZip(zip, FILES, { statedLength: { [TABLE]: stated } })
+  await expect((await openExport([zip], { verify: true })).read(TABLE)).rejects.toThrow('damaged zip entry')
+  expect(await (await openExport([zip])).read(TABLE)).toEqual(FILES[TABLE])
+})
+
+it.each(PACKINGS)('refuses a changed byte in the packed data with the check ($packing)', async ({ stored }) => {
+  writeZip(zip, FILES, { stored, alterPacked: { [TABLE]: (b) => { b[b.length >> 1] ^= 1; return b } } })
+  const source = await openExport([zip], { verify: true })
+  await expect(source.read(TABLE)).rejects.toThrow()
+  expect(await source.read('note.txt')).toEqual(FILES['note.txt'])
+})
+
+describe('the synthetic LinkedIn export', () => {
+  const HEADER = 'CONVERSATION ID,CONVERSATION TITLE,FROM,SENDER PROFILE URL,TO,RECIPIENT PROFILE URLS,'
+    + 'DATE,SUBJECT,CONTENT,FOLDER,ATTACHMENTS,IS MESSAGE DRAFT'
+  const TRICKY = 'one, "two"\r\nthree\nfour 👋'
+
+  it('gives the same bytes from a folder and a zip, with the check', async () => {
+    const files = {
+      'messages.csv': messagesCsv([{ content: TRICKY }, { from: 'Zoë Sample, PhD' }]),
+      'deuxième partie/deep/Messages.csv': messagesCsv([{ conversationId: 'conversation-2' }], { eol: '\r\n' }),
+      'Profile.csv': profileCsv([{}]),
+      'learning_coach_messages.csv': 'unrelated\n',
+    }
+    writeFolder(folder, files)
+    writeZip(zip, files)
+    const sources = [await openExport([folder], { verify: true }), await openExport([zip], { verify: true })]
+    for (const source of sources) {
+      expect(source.files()).toEqual(Object.keys(files).sort())
+      for (const [name, text] of Object.entries(files)) expect(await source.read(name)).toEqual(Buffer.from(text))
+    }
+  })
+
+  // `unzipper` reads every name as UTF-8 and ignores the flag, so its bytes are checked here.
+  it('marks entry names as UTF-8 in both headers of a zip', () => {
+    writeZip(zip, { 'deuxième partie/messages.csv': messagesCsv([{}]) })
+    const bytes = fs.readFileSync(zip)
+    const directory = bytes.indexOf(Buffer.from([0x50, 0x4b, 1, 2]))
+    expect(bytes.readUInt16LE(6)).toBe(0x0800)
+    expect(bytes.readUInt16LE(directory + 8)).toBe(0x0800)
+  })
+
+  it('writes the confirmed columns in order, with defaults for the cells left out', () => {
+    const [header, row, end] = messagesCsv([{ subject: 'Lunch' }]).split('\n')
+    expect(header).toBe(HEADER)
+    expect(row).toBe('conversation-1,,Jane Example,https://www.linkedin.com/in/jane-example,Sam Sample,'
+      + 'https://www.linkedin.com/in/sam-sample,2024-01-02 03:04:05 UTC,Lunch,Hello,INBOX,,No')
+    expect(end).toBe('')
+    expect(profileCsv([{ lastName: 'Other' }])).toBe('First Name,Last Name,Headline\nSam,Other,Tester of samples\n')
+  })
+
+  it('quotes cells so that a strict parser gives them back', () => {
+    const contents = [TRICKY, '"', ',', '\r', '', ' spaced ', '<p>x</p>']
+    const rows: string[][] = parse(messagesCsv(contents.map((content) => ({ content }))), { record_delimiter: '\n' })
+    expect(rows.slice(1).map((cells) => cells[MESSAGE_COLUMNS.indexOf('content')])).toEqual(contents)
+  })
+
+  it('quotes a cell that ends in a lone CR, also at the end of a line', () => {
+    const text = messagesCsv([{ content: 'one\r' }, { content: 'two' }], { columns: ['from', 'content'] })
+    const rows: string[][] = parse(text, { record_delimiter: ['\r\n', '\n'] })
+    expect(rows.slice(1)).toEqual([['Jane Example', 'one\r'], ['Jane Example', 'two']])
+  })
+
+  it('leaves out, renames and reorders columns, below other lines', () => {
+    const text = messagesCsv([{ content: 'a\nb' }], {
+      columns: ['content', 'recipientProfiles', 'conversationId'],
+      headers: { recipientProfiles: 'RECIPIENT PROFILE URL' },
+      preamble: ['Notes: a stray " here', ''],
+      eol: '\r\n',
+    })
+    expect(text).toBe('Notes: a stray " here\r\n\r\nCONTENT,RECIPIENT PROFILE URL,CONVERSATION ID\r\n'
+      + '"a\nb",https://www.linkedin.com/in/sam-sample,conversation-1\r\n')
+  })
+
+  it('changes one letter under the old checksum and keeps the table valid', async () => {
+    const files = { 'messages.csv': messagesCsv([{ content: 'Good morning' }]) }
+    writeZip(zip, files, { alter: { 'messages.csv': replaceText('morning', 'moaning') } })
+    await expect((await openExport([zip], { verify: true })).read('messages.csv')).rejects.toThrow('damaged zip entry')
+    const read = await (await openExport([zip])).read('messages.csv')
+    expect(read.toString()).toBe(messagesCsv([{ content: 'Good moaning' }]))
+  })
+
+  it('cuts a file after a text', () => {
+    const csv = messagesCsv([{ content: 'first, second' }])
+    expect(cutAfter('first')(csv).toString()).toBe(csv.slice(0, csv.indexOf('first') + 5))
+  })
+
+  it('refuses a damage that finds nothing or changes nothing', () => {
+    const files = { 'a.csv': 'first, second' }
+    const same = (b: Buffer): Buffer => b
+    expect(() => cutAfter('absent')(files['a.csv'])).toThrow('no such text')
+    expect(() => replaceText('absent', 'x')(files['a.csv'])).toThrow('no such text')
+    expect(() => cutAfter('second')(files['a.csv'])).toThrow('nothing changed')
+    expect(() => replaceText('first', 'first')(files['a.csv'])).toThrow('nothing changed')
+    expect(() => writeZip(zip, files, { statedLength: { 'b.csv': 1 } })).toThrow('no such entry')
+    expect(() => writeZip(zip, files, { alter: { 'a.csv': same } })).toThrow('nothing changed')
+    expect(() => writeZip(zip, files, { alterPacked: { 'a.csv': same } })).toThrow('nothing changed')
+    expect(() => writeZip(zip, files, { statedLength: { 'a.csv': 13 } })).toThrow('nothing changed')
+    expect(fs.existsSync(zip)).toBe(false)
+  })
 })
