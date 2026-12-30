@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import { messageId, planMessages, type UnmarkedMessage } from '../src/platforms/linkedin/export/plan-messages'
+import { buildPlan, type ImportPlan, type PlannedConversation } from '../src/platforms/linkedin/export/plan'
+import { messageId, planMessages, type PlannedMessage, type UnmarkedMessage } from '../src/platforms/linkedin/export/plan-messages'
 import { readMessages, type ExportRow } from '../src/platforms/linkedin/export/rows'
-import { messagesCsv } from './helpers/linkedin-export'
+import { messagesCsv, type CsvRows, type MessageKey } from './helpers/linkedin-export'
 
 const SAM = 'linkedin.com/in/sam-sample'
 const JANE = 'linkedin.com/in/jane-example'
@@ -130,6 +131,7 @@ describe('text', () => {
     ['a subject above the content', { subject: 'Offer', content: 'Hello' }, 'Offer\nHello'],
     ['a subject alone', { subject: 'Offer', content: '' }, 'Offer'],
     ['a subject above converted HTML', { subject: 'Offer', content: '<p>One</p><p>Two</p>' }, 'Offer\nOne\nTwo'],
+    ['a subject above HTML without any text', { subject: 'Offer', content: '<br>' }, 'Offer'],
     ['a subject without the white space around it', { subject: ' Offer \r\n', content: 'Hello' }, 'Offer\nHello'],
     ['a subject above blank content', { subject: 'Offer', content: ' \n ' }, 'Offer'],
     ['content below a blank subject', { subject: ' \t', content: 'Hello' }, 'Hello'],
@@ -256,6 +258,248 @@ describe('order', () => {
     const start = performance.now()
     expect(planned(rows, rows)).toHaveLength(100_000)
     // About a second on a slow machine; comparing every pair of rows would take minutes.
+    expect(performance.now() - start).toBeLessThan(10_000)
+  }, 30_000)
+})
+
+describe('buildPlan', () => {
+  const ME = 'https://www.linkedin.com/in/Sam-Sample/'
+  const fromSam = (values: Partial<ExportRow> = {}): ExportRow =>
+    row({ senderName: 'Sam Sample', senderProfile: SAM, recipientText: 'Jane Example', recipientProfiles: [JANE], ...values })
+  const fromJane = (values: Partial<ExportRow> = {}): ExportRow =>
+    row({ recipientText: 'Sam Sample', recipientProfiles: [SAM], ...values })
+
+  /** The rows of one message file, read as the importer reads them. */
+  function fileRows(rows: CsvRows<MessageKey>): readonly ExportRow[] {
+    const file = readMessages(Buffer.from(messagesCsv(rows)))
+    if (file.kind !== 'ok') throw new Error(file.kind)
+    return file.rows
+  }
+
+  function planOf(files: readonly (readonly ExportRow[])[], me: string | null = ME, name: string | null = null): ImportPlan {
+    const result = buildPlan(files, name, me)
+    if (!result.ok) throw new Error(result.reason)
+    return result.plan
+  }
+
+  /** The only conversation of the plan. */
+  function only(files: readonly (readonly ExportRow[])[], me: string | null = ME): PlannedConversation {
+    const { conversations } = planOf(files, me)
+    expect(conversations).toHaveLength(1)
+    return conversations[0]
+  }
+
+  const sentMarks = ({ conversations }: ImportPlan): Array<[string | null, boolean]> =>
+    conversations.flatMap(({ messages }) => messages.map(({ text, sent }): [string | null, boolean] => [text, sent]))
+
+  describe('from file rows to the complete plan', () => {
+    const SAM_SENDS = {
+      from: 'Sam Sample', senderProfile: 'https://www.linkedin.com/in/sam-sample',
+      to: 'Jane Example', recipientProfiles: 'https://www.linkedin.com/in/jane-example',
+    }
+    const files = [
+      fileRows([
+        { title: 'New title', date: '2024-01-03 00:00:00 UTC', content: 'Third' },
+        { ...SAM_SENDS, date: '2024-01-01 00:00:00 UTC', content: 'First' },
+        { conversationId: 'conversation-2', content: 'Not finished', draft: 'Yes' },
+      ]),
+      fileRows([
+        { ...SAM_SENDS, title: 'Old title', date: '2024-01-02 00:00:00 UTC', content: 'Second' },
+        { ...SAM_SENDS, date: '2024-01-01 00:00:00 UTC', content: 'First' },
+      ]),
+    ]
+    const at = (day: number): number => Date.UTC(2024, 0, day) / 1000
+    const message = (day: number, text: string, sent: boolean): PlannedMessage => ({
+      externalId: messageId('conversation-1', at(day), '', text, 0), text, type: 'text', timestamp: at(day), sent,
+      ...(sent ? { senderId: SAM, senderName: 'Sam Sample' } : { senderId: JANE, senderName: 'Jane Example' }),
+    })
+    const expected: ImportPlan = {
+      owner: { profile: SAM, names: new Set(['sam sample']) },
+      conversations: [{
+        externalId: 'conversation-1',
+        title: 'New title',
+        participants: [
+          { profile: SAM, name: 'Sam Sample', wrote: true }, { profile: JANE, name: 'Jane Example', wrote: true },
+        ],
+        ownerRecipientText: 'Jane Example',
+        messages: [message(1, 'First', true), message(2, 'Second', true), message(3, 'Third', false)],
+      }],
+      counts: { ...NO_COUNTS, conversations: 2, drafts: 1 },
+    }
+
+    it('makes one conversation of two files with the given address', () => {
+      expect(buildPlan(files, null, ME)).toEqual({ ok: true, plan: expected })
+    })
+
+    it('makes the same plan with the member name', () => {
+      expect(buildPlan(files, 'Sam Sample', null)).toEqual({ ok: true, plan: expected })
+    })
+
+    it('marks nothing as sent when the owner is unknown', () => {
+      const plan = planOf(files, null)
+      expect(plan.owner).toBeNull()
+      expect(sentMarks(plan)).toEqual([['First', false], ['Second', false], ['Third', false]])
+      expect(plan.conversations[0]).toMatchObject({
+        title: 'New title', ownerRecipientText: null, participants: expected.conversations[0].participants,
+      })
+    })
+  })
+
+  describe('sent marks', () => {
+    it('marks no copy of identical messages from the owner and a contact', () => {
+      expect(sentMarks(planOf([[fromSam(), fromJane(), fromSam({ content: 'Mine' })]])))
+        .toEqual([['Mine', true], ['Hello', false], ['Hello', false]])
+      expect(sentMarks(planOf([[fromSam()], [fromJane()]]))).toEqual([['Hello', false]])
+    })
+
+    it('marks no copy when one has no sender address', () => {
+      expect(sentMarks(planOf([[fromSam(), fromSam({ senderProfile: null })]])))
+        .toEqual([['Hello', false], ['Hello', false]])
+    })
+
+    it('marks every repeat that the owner sent', () => {
+      expect(sentMarks(planOf([[fromSam(), fromSam()]]))).toEqual([['Hello', true], ['Hello', true]])
+    })
+
+    it('goes by the address, never by the name', () => {
+      const namesake = fromSam({ senderProfile: 'linkedin.com/in/other-sam', content: 'Other' })
+      expect(sentMarks(planOf([[namesake, fromSam({ senderName: 'S. Sample' })]])))
+        .toEqual([['Hello', true], ['Other', false]])
+    })
+  })
+
+  describe('an address that matches nobody', () => {
+    const NOBODY = 'https://www.linkedin.com/in/nobody'
+
+    it('fails when there is a message to import', () => {
+      expect(buildPlan([[fromSam()]], null, NOBODY)).toEqual({ ok: false, reason: 'me-not-found' })
+      expect(buildPlan([[fromSam()]], 'Sam Sample', ' ')).toEqual({ ok: false, reason: 'me-not-found' })
+    })
+
+    it.each<[string, ExportRow[][], object]>([
+      ['only drafts', [[fromSam({ draft: true })], [fromJane({ draft: true })]], { conversations: 1, drafts: 2 }],
+      ['only skipped rows', [[fromSam({ timestamp: null }), fromJane({ content: '' })]],
+        { conversations: 1, badDates: 1, empty: 1 }],
+      ['no rows', [[]], { conversations: 0 }],
+      ['no files', [], { conversations: 0 }],
+    ])('gives the counts for %s', (_, files, counts) => {
+      expect(buildPlan(files, null, NOBODY)).toEqual({
+        ok: true, plan: { owner: null, conversations: [], counts: { ...NO_COUNTS, ...counts } },
+      })
+    })
+  })
+
+  it('keeps the owner that is known when there is nothing to import', () => {
+    expect(planOf([[fromSam({ content: '' })]]))
+      .toMatchObject({ owner: { profile: SAM }, conversations: [], counts: { conversations: 1, empty: 1 } })
+  })
+
+  describe('conversations', () => {
+    it('counts every id once over all files, and none for a blank id', () => {
+      const plan = planOf([
+        [fromSam(), fromSam({ conversationId: 'draft', draft: true }), fromSam({ conversationId: '' })],
+        [fromJane(), fromSam({ conversationId: 'undated', timestamp: null }), fromSam({ conversationId: 'draft', draft: true })],
+      ])
+      expect(plan.counts).toEqual({ conversations: 3, drafts: 2, badDates: 1, empty: 0, noConversation: 1 })
+      expect(plan.conversations.map(({ externalId }) => externalId)).toEqual(['c1'])
+    })
+
+    it('keeps ids apart that differ only in letter case', () => {
+      const plan = planOf([[fromSam({ conversationId: 'AbC' }), fromSam({ conversationId: 'abc' })]])
+      expect(plan.counts.conversations).toBe(2)
+      expect(plan.conversations.map(({ messages }) => messages.length)).toEqual([1, 1])
+    })
+
+    it('puts the conversation with the oldest message first, each with its own messages, oldest first', () => {
+      const plan = planOf([
+        [fromSam({ timestamp: 400, content: 'd' }), fromSam({ conversationId: 'c2', timestamp: 300, content: 'c' })],
+        [fromSam({ timestamp: 200, content: 'b' }), fromSam({ conversationId: 'c2', timestamp: 100, content: 'a' })],
+      ])
+      expect(plan.conversations.map(({ externalId, messages }) => [externalId, messages.map(({ text }) => text)]))
+        .toEqual([['c2', ['a', 'c']], ['c1', ['b', 'd']]])
+    })
+
+    it('takes the participants from the skipped rows of every file too, but not from drafts', () => {
+      const other = (name: string, values: Partial<ExportRow>): ExportRow =>
+        row({ senderName: name, senderProfile: `linkedin.com/in/${name.toLowerCase()}`, ...values })
+      const files = [[fromSam()], [other('Ada', { timestamp: null }), other('Bo', { content: '' }), other('Cy', { draft: true })]]
+      expect(only(files).participants.map(({ name }) => name).sort()).toEqual(['Ada', 'Bo', 'Jane Example', 'Sam Sample'])
+    })
+
+    it('takes a name from another conversation', () => {
+      const files = [[fromSam({ recipientText: null })], [fromJane({ conversationId: 'c2', senderName: 'Jane E.' })]]
+      const c1 = planOf(files).conversations.find(({ externalId }) => externalId === 'c1')
+      expect(c1?.participants).toContainEqual({ profile: JANE, name: 'Jane E.', wrote: false })
+    })
+
+    it('does not take the name of the owner without an address for another participant', () => {
+      const plan = planOf([[fromSam({ senderProfile: null }), fromSam({ conversationId: 'c2' })]])
+      const c1 = plan.conversations.find(({ externalId }) => externalId === 'c1')
+      expect(c1?.participants.map(({ profile }) => profile)).toEqual([JANE])
+    })
+  })
+
+  describe('title', () => {
+    const title = (...files: ExportRow[][]): string | null => only(files).title
+
+    it('is the newest one that is not blank, without the white space around it', () => {
+      expect(title([fromSam({ title: 'Old', timestamp: 100 })], [fromSam({ title: ' New \n', timestamp: 200 })])).toBe('New')
+      expect(title([fromSam({ title: 'Old', timestamp: 100 }), fromSam({ timestamp: 200 })])).toBe('Old')
+      expect(title([fromSam({ title: 'Old', timestamp: 100 }), fromSam({ title: ' ', timestamp: 200 })])).toBe('Old')
+    })
+
+    it('is the first of the input when times are equal', () => {
+      expect(title([fromSam({ title: 'One' }), fromSam({ title: 'Two' })], [fromSam({ title: 'Three' })])).toBe('One')
+    })
+
+    it('is null without any, and never that of a draft', () => {
+      expect(title([fromSam()])).toBeNull()
+      expect(title([fromSam(), fromSam({ title: 'Draft', timestamp: 200, draft: true })])).toBeNull()
+    })
+
+    it('can be that of a skipped row, where an unreadable date is the oldest', () => {
+      expect(title([fromSam(), fromSam({ title: 'Undated', timestamp: null })])).toBe('Undated')
+      expect(title([fromSam({ title: 'Undated', timestamp: null }), fromSam({ title: 'Dated' })])).toBe('Dated')
+      expect(title([fromSam({ title: 'Dated' }), fromSam({ title: 'Empty', timestamp: 200, content: '' })])).toBe('Empty')
+    })
+  })
+
+  describe('recipient text of the owner', () => {
+    const recipientText = (...files: ExportRow[][]): string | null => only(files).ownerRecipientText
+
+    it('is that of the newest row from the address of the owner, without the white space around it', () => {
+      expect(recipientText(
+        [fromSam({ recipientText: ' Jane New ', timestamp: 200 }), fromJane({ timestamp: 300 })],
+        [fromSam({ recipientText: 'Jane Old', timestamp: 100 })],
+      )).toBe('Jane New')
+    })
+
+    it('is the first of the input when times are equal', () => {
+      expect(recipientText([fromSam({ recipientText: 'One' })], [fromSam({ recipientText: 'Two' })])).toBe('One')
+    })
+
+    it('is null when the newest row has none, whatever older rows have', () => {
+      expect(recipientText([fromSam(), fromSam({ recipientText: null, timestamp: 200 })])).toBeNull()
+      expect(recipientText([fromSam(), fromSam({ recipientText: ' ', timestamp: 200 })])).toBeNull()
+    })
+
+    it('can be that of a skipped row, but not of a draft', () => {
+      expect(recipientText([fromSam(), fromSam({ recipientText: 'Empty', content: '', timestamp: 200 })])).toBe('Empty')
+      expect(recipientText([fromSam(), fromSam({ recipientText: 'Undated', timestamp: null })])).toBe('Jane Example')
+      expect(recipientText([fromSam(), fromSam({ recipientText: 'Draft', timestamp: 200, draft: true })])).toBe('Jane Example')
+    })
+
+    it('is null in a conversation where the owner sent nothing', () => {
+      expect(recipientText([fromJane()])).toBeNull()
+    })
+  })
+
+  it('plans 100,000 rows in 10,000 conversations in linear time', () => {
+    const rows = Array.from({ length: 100_000 }, (_, i) =>
+      (i % 2 ? fromSam : fromJane)({ conversationId: `c${i % 10_000}`, timestamp: i, content: `Message ${i}` }))
+    const start = performance.now()
+    expect(planOf([rows]).conversations).toHaveLength(10_000)
+    // About a second on a slow machine; filtering all rows for each conversation would take far longer.
     expect(performance.now() - start).toBeLessThan(10_000)
   }, 30_000)
 })

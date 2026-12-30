@@ -397,3 +397,13 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Correction: HTML without text under a subject line
+- Run: mya64936k6y6
+- Phase: impl
+- Question: The entry "Message planning cases that the design leaves open" says that HTML without text is stored as type other when there is a subject line. Is that right?
+- Decision: No, only for an attachment without a subject. With a subject line, the subject is the text and the type is text, as the design says. The code always did this.
+- Alternatives: none
+- Impact: low
+- Reversible: yes
+- Status: assumed

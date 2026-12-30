@@ -166,7 +166,7 @@
   - _Depends: 3.3, 3.4_
   - _Requirements: 1.4, 4.4, 4.8, 4.10, 4.11, 4.12, 6.3, 6.4, 6.5, 6.7_
 
-- [ ] 3.9 Plan conversations and sent marks
+- [x] 3.9 Plan conversations and sent marks
   - Group the messages into one planned conversation per id over all files, oldest first, with the newest title, the participants and the recipient text of the owner's newest row
   - Count every conversation id that was read, and plan no chat for one without a message
   - Mark a message as sent only when the owner is known and every row with the same conversation, time, subject and content comes from the owner's address
@@ -283,3 +283,4 @@
 - People (3.6): pass rows in input order, all files in path order; `participantsOf` filters drafts and rows without a conversation id itself and never sees rows of other conversations. A blank recipient text adds nobody, a blank sender counts as a closed account.
 - Owner (3.7): `findOwner` takes `me` as typed, null only when not given. A country address such as `ca.linkedin.com` does not match `www.linkedin.com`: the command's text (4.3, 4.4) should ask for the address as `https://www.linkedin.com/in/...`.
 - Messages (3.8): `planMessages` gives the messages of all conversations, oldest first, without `sent`. `senders` holds the addresses of every message row with the same content over all files: a message is the owner's only when the owner's address is the only one in it.
+- Plan (3.9): `buildPlan(files, memberName, me)`. With nothing to import, an address that matches nobody gives ok with `owner: null`: the command must not print the "run again with --me" note then. `plan.ts` and `people.ts` each hold the equal-times rule: change both together.
