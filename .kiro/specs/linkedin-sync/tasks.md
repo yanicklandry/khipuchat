@@ -109,7 +109,7 @@
   - _Depends: 1.1, 1.4_
   - _Requirements: 2.2, 2.4, 2.7, 2.8, 9.4_
 
-- [ ] 3.3 (P) Turn HTML content into plain text
+- [x] 3.3 (P) Turn HTML content into plain text
   - Detect HTML by the design's tag rule and convert it in one pass: line breaks, block and list items on their own lines, links as text followed by address, entities decoded after the tags are recognised
   - Return any other content unchanged, including addresses in angle brackets
   - Test lists, paragraphs, links and entities; `<name@example.com>`, `<b@example.com>` and a lone opening tag; and 1 MB of unclosed tags

@@ -357,3 +357,13 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## A less-than sign inside a quoted HTML attribute
+- Run: mya64936k6y6
+- Phase: impl
+- Question: Is a tag such as a link with a raw less-than sign in its address recognised?
+- Decision: No. The tag stays in the text as it is, so nothing is lost. This keeps the conversion time in line with the length, and addresses normally encode this sign.
+- Alternatives: a second pass that reads quoted values; an HTML parser
+- Impact: low
+- Reversible: yes
+- Status: assumed
