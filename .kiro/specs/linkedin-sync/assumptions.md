@@ -407,3 +407,13 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Chat titles and recipient texts from skipped rows
+- Run: mya64936k6y6
+- Phase: impl
+- Question: The newest title and the recipient text of the owner's newest row: do rows that are skipped for their date or for being empty count?
+- Decision: Yes, as for the participants. Only drafts do not count. When the newest row of the owner has no recipient text, no older one is used and the chat gets its name from the participants.
+- Alternatives: only rows that become messages; the newest row with a recipient text
+- Impact: low
+- Reversible: yes
+- Status: assumed

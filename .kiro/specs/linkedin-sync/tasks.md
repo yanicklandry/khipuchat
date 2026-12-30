@@ -92,7 +92,7 @@
   - _Depends: 2.4_
   - _Requirements: 7.5_
 
-- [ ] 3. LinkedIn rules: from file bytes to an import plan
+- [x] 3. LinkedIn rules: from file bytes to an import plan
 - [x] 3.1 (P) Compare names and profile addresses
   - Produce the compared form of a name and of a profile address in the exact order of steps the design gives, and tell a usable name from a blank one or `LinkedIn Member`
   - Test addresses that differ in scheme, `www.`, query, fragment, trailing slash, case and percent-encoding, one with invalid encoding, and names that differ in case, spacing and Unicode form
@@ -177,7 +177,7 @@
   - _Depends: 3.7_
   - _Requirements: 2.9, 3.2, 3.6, 3.7, 3.8, 5.1_
 
-- [ ] 3.10 Decide the type and name of a chat
+- [x] 3.10 Decide the type and name of a chat
   - Decide the type from the number of other participants, keeping a stored group a group
   - Decide the name by the first matching line of the design's name table, for a known and an unknown owner and for a new and a stored chat
   - Find the owner's name in a stored name without splitting it, because names can hold commas, and never use an identifier as a name
