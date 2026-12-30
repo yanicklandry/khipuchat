@@ -75,7 +75,7 @@
   - _Depends: 1.3_
   - _Requirements: 7.2_
 
-- [ ] 2.4 (P) Give every built-in platform one display name
+- [x] 2.4 (P) Give every built-in platform one display name
   - Create the shared table of display names, which the compiler requires to be complete, with the id itself as the name of a plugin platform
   - Make notifications take their names from it, keeping their own text for a missing platform
   - Done when the existing notification tests pass unchanged and a test shows `LinkedIn` for `linkedin` and the id for a plugin platform
