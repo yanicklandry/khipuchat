@@ -6,7 +6,7 @@
 >
 > Every task ends with `npm run typecheck` clean and the tests it names passing. No test may open the real archive or import the daemon entry without its opt-in.
 
-- [ ] 1. Foundation: packages, shared reading, platform lists, test data
+- [x] 1. Foundation: packages, shared reading, platform lists, test data
 - [x] 1.1 Add the CSV and HTML entity packages
   - Declare both packages in the versions the design names, so that the entity package no longer depends on the old copy brought in by another package
   - Check that neither package brings its own dependencies or an install script
@@ -40,7 +40,7 @@
   - Done when a test reads a generated folder and a generated zip through the shared reader with verification on and gets the same bytes from both
   - _Requirements: 9.5_
 
-- [ ] 1.5 Add the two archive helpers the importer needs
+- [x] 1.5 Add the two archive helpers the importer needs
   - Add a read-only lookup of a stored chat's row number, name and type by platform, account and external id
   - Add the removal of one chat's search vector, using the same delete that replacing a vector does today
   - Leave the schema, the insert helpers and all other helpers as they are

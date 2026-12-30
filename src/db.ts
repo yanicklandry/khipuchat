@@ -243,6 +243,18 @@ export function getChatName(platform: Platform, account: string, externalId: str
   return row?.name ?? null
 }
 
+/** Row number, name and type of a stored chat, or null when this account has no such chat. */
+export function getStoredChat(
+  platform: Platform,
+  account: string,
+  externalId: string,
+): { id: number; name: string; type: ChatType } | null {
+  const row = db().prepare(
+    'SELECT id, name, type FROM chats WHERE platform = ? AND account = ? AND external_id = ?'
+  ).get(platform, account, externalId) as { id: number; name: string; type: ChatType } | undefined
+  return row ?? null
+}
+
 export function listChatsNamedByExternalId(
   platform: Platform,
   account: string,

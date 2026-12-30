@@ -154,6 +154,12 @@ export function upsertChatVector(id: number, vector: Float32Array): void {
 
 // ── Vector clear ──────────────────────────────────────────────────────────────
 
+/** Delete the vector of one chat, so that it counts as not indexed again.
+ *  Does nothing for a chat without a vector, also when no index was ever built. */
+export function deleteChatVector(id: number): void {
+  getDb().prepare('DELETE FROM vec_chats WHERE rowid = ?').run(BigInt(id))
+}
+
 /** Delete message vectors: all rows when no platform is given, or only rows
  *  whose source message belongs to the specified platform.
  *  Platform-scoped variant collects matching rowids from `messages` first,

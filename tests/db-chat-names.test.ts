@@ -7,6 +7,7 @@ import {
   getChats,
   getMessages,
   getChatName,
+  getStoredChat,
   listChatsNamedByExternalId,
   renameChat,
   type Chat,
@@ -53,6 +54,31 @@ describe('getChatName', () => {
     expect(getChatName('zalo', 'work', '1001')).toBe('Zalo work')
     expect(getChatName('telegram', 'default', '1001')).toBe('Telegram default')
     expect(getChatName('signal', 'default', '1001')).toBeNull()
+  })
+})
+
+describe('getStoredChat', () => {
+  it('returns the row number, name and type of the stored chat', () => {
+    seedChat({ external_id: '1000', name: 'Bob' })
+    const id = seedChat({ external_id: '1001', name: 'Reading group', type: 'group' })
+
+    expect(getStoredChat('zalo', 'default', '1001')).toEqual({ id, name: 'Reading group', type: 'group' })
+  })
+
+  it('returns null for another account, another platform or an unknown external id', () => {
+    seedChat({ external_id: '1001', name: 'Alice' })
+
+    expect(getStoredChat('zalo', 'work', '1001')).toBeNull()
+    expect(getStoredChat('telegram', 'default', '1001')).toBeNull()
+    expect(getStoredChat('zalo', 'default', '9999')).toBeNull()
+  })
+
+  it('tells chats with the same external id apart by account', () => {
+    const personal = seedChat({ name: 'Alice' })
+    const work = seedChat({ name: 'Alice at work', account: 'work' })
+
+    expect(getStoredChat('zalo', 'default', '1001')).toEqual({ id: personal, name: 'Alice', type: 'private' })
+    expect(getStoredChat('zalo', 'work', '1001')).toEqual({ id: work, name: 'Alice at work', type: 'private' })
   })
 })
 
