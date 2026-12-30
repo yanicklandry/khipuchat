@@ -127,3 +127,113 @@
 - Impact: medium
 - Reversible: yes
 - Status: assumed
+
+## Requirements approved by the -y flag
+- Run: mya64936k6y6
+- Phase: design
+- Question: The requirements were generated but not approved. May the design start?
+- Decision: Yes. The command was run with -y, which approves the requirements. The design itself stays unapproved.
+- Alternatives: stop until a person approves the requirements
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Message identity is fixed
+- Run: mya64936k6y6
+- Phase: design
+- Question: Which exact bytes make up the id of a LinkedIn message?
+- Decision: SHA-256 of the JSON array [conversation id, time in seconds, subject, content, repeat counter], first 32 hex digits after `export:`. A test pins one value. It cannot change after the first real import without storing every message twice.
+- Alternatives: SHA-1 over fields joined with NUL, as the Facebook importer does; include the sender
+- Impact: high
+- Reversible: no
+- Status: assumed
+
+## Strict reading of messages.csv
+- Run: mya64936k6y6
+- Phase: design
+- Question: Real exports were not checked for quotes inside unquoted fields. Should the reader accept them?
+- Decision: No. Any irregularity, invalid UTF-8 included, stops the import before anything is stored. Accepting such files later would not change the ids of stored messages.
+- Alternatives: accept stray quotes with relax_quotes; import the readable rows only
+- Impact: medium
+- Reversible: yes
+- Status: assumed
+
+## Two new packages
+- Run: mya64936k6y6
+- Phase: design
+- Question: May the feature add dependencies for CSV and HTML entities?
+- Decision: Yes: csv-parse (MIT) and entities (BSD-2-Clause). Both are free and have no dependencies or install scripts.
+- Alternatives: papaparse; a hand-written parser and entity table
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Shared export reader moved
+- Run: mya64936k6y6
+- Phase: design
+- Question: Where should the zip and folder reading live, and does its new checksum check apply to Facebook?
+- Decision: It moves to src/export-source.ts. Only LinkedIn turns the checksum check on, so the Facebook import behaves as before.
+- Alternatives: import it from the Facebook folder; copy it; check checksums for both
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## LinkedIn entries in khipu.config.json are ignored
+- Run: mya64936k6y6
+- Phase: design
+- Question: What do the account registry and the doctor do with a LinkedIn entry?
+- Decision: They drop it before reading anything else, so it resolves no variable, is not reported, and does not switch off the .env setup of other platforms when it is the only entry.
+- Alternatives: resolve it like other entries; report it as unknown
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Rows without a conversation id
+- Run: mya64936k6y6
+- Phase: design
+- Question: The requirements do not say what happens to a row with an empty conversation id.
+- Decision: Skip and count it, and print that count only when it is above zero.
+- Alternatives: treat the file as damaged; put all such rows in one chat
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Conversations without a message to store
+- Run: mya64936k6y6
+- Phase: design
+- Question: Does a conversation with only drafts or skipped rows create a chat, and does a wrong --me stop an import that has nothing to store?
+- Decision: No chat is created, but the conversation counts as read. With nothing to store, the counts are printed with status 0, also when --me matches no profile.
+- Alternatives: create empty chats; stop with status 1
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Names and participants in unclear cases
+- Run: mya64936k6y6
+- Phase: design
+- Question: How is a group member named who never wrote there, and when does a recipient text without any address count as a participant?
+- Decision: The name comes from the person's newest message anywhere in the export. The recipient text counts only when the conversation would otherwise have a single participant.
+- Alternatives: leave silent members unnamed; always count the recipient text
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Form of converted HTML
+- Run: mya64936k6y6
+- Phase: design
+- Question: How are links and div tags shown after HTML conversion?
+- Decision: A link becomes its text followed by its address in parentheses. A div starts a new line, like a paragraph, so that words do not run together; the brief names only br, p and li.
+- Alternatives: address without parentheses; remove div tags without a line break
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Platform names shown in the web UI
+- Run: mya64936k6y6
+- Phase: design
+- Question: How does the web UI show the label LinkedIn when it has no icon?
+- Decision: Badges of platforms without an icon show the letter and the name, and tooltips show the name instead of the id. This also changes Slack, Signal and plugin platforms.
+- Alternatives: tooltip only; special case for LinkedIn
+- Impact: low
+- Reversible: yes
+- Status: assumed

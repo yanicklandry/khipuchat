@@ -170,3 +170,80 @@ A self-contained `src/platforms/linkedin/export/` with its own zip and folder re
 - Unchanged under option C, and useful as proof: `sync-all`, `watch`, `watch-gating`, `platform-capabilities`.
 - `platform-registry` needs an update if `allPlatforms()` changes meaning.
 - New: `khipu sync linkedin` with and without an account, status and doctor with and without a LinkedIn entry, `--platform linkedin` on an archive without LinkedIn chats, a corrupt zip, and output that holds no names, addresses or text.
+
+---
+
+# Design Discovery and Decisions
+
+## Summary
+- **Date**: 2026-12-30, on top of the gap analysis above.
+- **Discovery Scope**: Extension (light discovery): a new importer that follows an existing pattern, and a split of the built-in platform list.
+- **Key Findings**:
+  - Starting the CSV parse at the header line lets `csv-parse` run fully strict, so no row length check of our own is needed.
+  - Splitting the platform list makes the compiler point at exactly one more file, `src/platform-capabilities.ts`, where an import-only name must be refused.
+  - Three places read `khipu.config.json` and each tests whether the file lists anything. All three must ignore LinkedIn before that test.
+- **Skills consulted**: only `kiro-spec-design` and its rules. No domain skill in the list covers a local file importer; the web UI change is a label and a tooltip.
+
+## Research Log
+
+### Strict CSV parsing from the header line (tested)
+- **Context**: section 5.1 noted that lines above the header force a row length check of our own.
+- **Method**: `csv-parse` 7.0.3 on Node 24.15 with `record_delimiter: ['\r\n', '\n']` and `skip_empty_lines`, synthetic data.
+- **Findings**: with the header as first record, a short or long row, an unclosed quote, a quote inside an unquoted field and text after a closing quote are all refused. Mixed row ends, quoted headers and an empty body work.
+- **Implications**: find the header in the text first, then parse from there. Lines above the header are never parsed, so a stray quote in them does no harm.
+
+### Text decoding (tested)
+- `TextDecoder('utf-8', { fatal: true })` refuses a cut character and removes a byte order mark. `Buffer.toString` would put replacement characters into the text and so into the message id.
+
+### Entities (tested)
+- `entities` 9.0.0: `decodeHTML` decodes named and numeric entities and leaves unknown ones and a plain `AT&T` as they are.
+
+### Platform type split (tested in a scratch copy)
+- With `SYNCED_PLATFORMS`, `IMPORT_ONLY_PLATFORMS` and the synced tables in place, `tsc` reports two errors, both in `src/platform-capabilities.ts` where a name that is not synced goes to the plugin lookup. A guard for import-only names is needed there.
+
+### Code read for the design
+- `allPlatforms()` has two callers in `src/`: the sync status and the doctor.
+- `listConfiguredAccounts` and `checkCredentials` parse the configuration themselves and do not go through `loadRegistry`.
+- Slack and Signal have no icon either: the web UI shows `S` for both.
+- `upsertChat` with the stored name and type changes nothing visible, so "leave a stored chat unchanged" needs no second code path.
+
+## Design Synthesis
+- **Generalization**: requirements 8.1 to 8.5 are one rule, "an import-only platform is not a synced platform", expressed once in `types.ts`. Requirements 6.3, 6.4 and 3.8 are one grouping of rows by conversation, time, subject and content. `messages.csv` and `Profile.csv` use the same table reader.
+- **Build or adopt**: adopt `csv-parse` and `entities`; reuse `openExport`, `runCli` and the embedding helpers. Build the HTML conversion, because the brief fixes a rule (listed tags only) that general converters do not follow.
+- **Simplification**: no separate registry for import-only platforms, no new table, no dry-run option, no progress output, no sync-state row. The plan is one plain object between the pure part and the storing part.
+
+## Design Decisions
+
+### Decision: option C, with the file reader moved to `src/export-source.ts`
+- **Alternatives**: import it from the Facebook folder; copy it.
+- **Rationale**: the structure rules forbid importing from another platform's folder, and a copy would duplicate security-relevant code.
+- **Trade-off**: three import paths change. The checksum check is an option that only LinkedIn turns on, so Facebook imports behave as before.
+
+### Decision: strict CSV, stop on any irregularity
+- **Alternatives**: `relax_quotes`; importing the readable rows.
+- **Rationale**: a wrongly read row would get a permanent wrong id. Refusing stores nothing, and the rule can be relaxed later without changing ids.
+
+### Decision: message id is SHA-256 over a JSON array, 32 digits
+- **Alternatives**: fields joined with a NUL character and SHA-1, as the Facebook importer does.
+- **Rationale**: JSON leaves no ambiguity between fields. The value is permanent after the first real import.
+
+### Decision: names of silent participants come from the whole export
+- **Context**: requirement 5.7 takes a name from the participant's newest message, and a group member may have written only in another conversation.
+- **Rationale**: a profile address identifies the person, so the name is right, and fewer groups lack a name.
+
+### Decision: recipient text counts as a participant only as a last resort
+- **Context**: a row can have a recipient text and no recipient address, and the text can hold several names.
+- **Rationale**: counting it always could turn a private chat into a group. It is used only when a conversation would otherwise have a single participant.
+
+### Decision: visible platform name beside the letter in the web UI
+- **Context**: requirement 7.5 asks for the label `LinkedIn`; the UI has only icons, letters and an id as tooltip.
+- **Trade-off**: Slack, Signal and plugin platforms also show their name. This separates Slack from Signal, which look the same today.
+
+## Risks & Mitigations
+- Message ids and sent marks are permanent: pinned id test, no fallback between owner rules, usage and README warnings, backup advice before the first real import.
+- The real format may hold quotes in unquoted fields: the import stops and stores nothing.
+- A future platform added to the wrong list: tables keyed by `SyncedPlatform` or `ImportOnlyPlatform` make the compiler ask for the missing entry.
+
+## References
+- [csv-parse](https://csv.js.org/parse/), 7.0.3, MIT
+- [entities](https://github.com/fb55/entities), 9.0.0, BSD-2-Clause
