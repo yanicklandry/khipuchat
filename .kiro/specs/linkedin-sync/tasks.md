@@ -93,14 +93,14 @@
   - _Requirements: 7.5_
 
 - [ ] 3. LinkedIn rules: from file bytes to an import plan
-- [ ] 3.1 (P) Compare names and profile addresses
+- [x] 3.1 (P) Compare names and profile addresses
   - Produce the compared form of a name and of a profile address in the exact order of steps the design gives, and tell a usable name from a blank one or `LinkedIn Member`
   - Test addresses that differ in scheme, `www.`, query, fragment, trailing slash, case and percent-encoding, one with invalid encoding, and names that differ in case, spacing and Unicode form
   - Done when all variants of one address give the same stored form and the tests pin that form, because it becomes the sender identity in the archive
   - _Boundary: names_
   - _Requirements: 3.1, 3.3, 4.1, 5.3_
 
-- [ ] 3.2 (P) Read one CSV file strictly
+- [x] 3.2 (P) Read one CSV file strictly
   - Decode as strict UTF-8, find the header line by known column names, ignoring case, order and any lines above it, and parse the rest in strict mode
   - Report either the rows, every missing required column, or a damaged file, and never pass on the parser's error, which holds row text
   - Test quoted commas, quotes and line breaks; lines above the header, one with a stray quote; each missing column; a file cut inside a quote and inside a row; invalid UTF-8
@@ -277,3 +277,4 @@
 - Status and doctor list configured accounts, not archive contents. Once 2.1 drops the LinkedIn key from the configuration, a test through the real registry no longer shows whether they use `syncedPlatforms()`: keep a direct check (stubbed accounts) of that. Daemon tests belong in `tests/watch.test.ts`, which holds the opt-in and the mocks.
 - Test data: import everything from `tests/helpers/linkedin-export.ts` (`messagesCsv`, `profileCsv`, `writeFolder`, `writeZip`, `cutAfter`, `replaceText`). A cell left out gets a default, so set sender name AND address together, and use `''` for a blank cell. Invalid UTF-8 is passed as a Buffer. Never put two file names that differ only in case in one folder (macOS). One letter changed under the old checksum: `writeZip(..., { alter: { file: replaceText(a, b) } })`.
 - Task 5.4 must also add `linkedin` to the built-in names in `docs/PLUGINS.md` (about line 133); the design does not list that file.
+- `readTable`: a column found twice in the header makes the file damaged. Column names are compared in lower case; the module knows no LinkedIn names.

@@ -318,7 +318,7 @@ export function openExport(inputs: readonly string[], options?: OpenOptions): Pr
 #### names
 
 ```typescript
-/** NFC, trimmed, inner white space collapsed, lower case. For comparison only, never stored. */
+/** Trimmed, inner white space collapsed, lower case, NFC. For comparison only, never stored. */
 export function nameKey(name: string): string
 /** Compared form of a profile address, for example "linkedin.com/in/jane-doe"; null when blank. */
 export function profileKey(address: string): string | null
@@ -326,7 +326,7 @@ export function profileKey(address: string): string | null
 export function usableName(name: string | null): string | null
 export const CLOSED_ACCOUNT = 'LinkedIn Member'
 ```
-- `profileKey` steps, in this order: trim; remove `http://` or `https://`; remove `www.`; cut at the first `?` or `#`; percent-decode (kept as it is when the encoding is invalid); NFC; lower case; remove trailing slashes.
+- `profileKey` steps, in this order: trim; remove `http://` or `https://`; remove `www.`; cut at the first `?` or `#`; percent-decode (kept as it is when the encoding is invalid); lower case; NFC; remove trailing slashes. NFC comes after lower case, because some letters only have a composed form in lower case.
 
 #### table
 

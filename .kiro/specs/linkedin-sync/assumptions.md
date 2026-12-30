@@ -317,3 +317,43 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Order of lower case and NFC in the compared forms
+- Run: mya64936k6y6
+- Phase: impl
+- Question: The design applies NFC before lower case. For 23 rare letters this gives two forms for addresses that differ only in letter case, which requirements.md calls the same address. Keep the order?
+- Decision: No. Lower case now comes first, then NFC, for addresses and names. The design text is updated. The form is permanent after the first import, so it was changed before release.
+- Alternatives: keep the design's order and accept the rare cases; apply NFC twice
+- Impact: low
+- Reversible: no
+- Status: assumed
+
+## Table and HTML cases that the design leaves open
+- Run: mya64936k6y6
+- Phase: impl
+- Question: What happens with a header that names one column twice, rows that end in a lone CR, and an HTML link that is never closed?
+- Decision: The first two make the file damaged, because a guess could store wrong values. A link that is never closed ends at the next link or at the end of the content, with its address there.
+- Alternatives: take the first of two equal columns; accept a lone CR as a line end; leave an unclosed link as text
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Letters whose capital does not map back
+- Run: mya64936k6y6
+- Phase: impl
+- Question: About a hundred characters, such as the sharp s and the dotless i, give another letter when a capital is lowered again. Names or addresses in capitals and in lower case then count as different. Add case folding?
+- Decision: No. The design asks for lower case, and the case only matters when one name or address appears in both forms in the export.
+- Alternatives: full Unicode case folding; a table of special letters
+- Impact: low
+- Reversible: no
+- Status: assumed
+
+## A messages file with a missing column and a broken row
+- Run: mya64936k6y6
+- Phase: impl
+- Question: Is such a file reported as damaged or as lacking a column?
+- Decision: Damaged. The whole table is parsed before the columns are checked. Nothing is stored in both cases.
+- Alternatives: name the missing column first
+- Impact: low
+- Reversible: yes
+- Status: assumed
