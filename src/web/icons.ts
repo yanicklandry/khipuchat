@@ -7,6 +7,7 @@ import {
   siMessenger,
   siZalo,
 } from 'simple-icons'
+import { platformLabel } from '../platform-labels'
 
 const KNOWN: Record<string, { svg: string }> = {
   telegram: siTelegram,
@@ -33,7 +34,9 @@ function resizeSvg(svg: string, size: number): string {
 export function buildPlatformIconMap(): Record<string, string> {
   const result: Record<string, string> = {}
   for (const [platform, icon] of Object.entries(KNOWN)) {
+    // Browsers show the SVG title as the tooltip over the icon, so it must be our name, not the brand's (Gmail).
     result[platform] = resizeSvg(icon.svg, 16)
+      .replace(/<title>.*?<\/title>/, `<title>${platformLabel(platform)}</title>`)
   }
   return result
 }

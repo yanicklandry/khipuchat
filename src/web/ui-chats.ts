@@ -33,9 +33,18 @@ export function buildAccountFilterHtml(
 
 export const CHATS_JS = `
     function isDirectChat(c) { return c.type === 'private' || c.type === 'user'; }
-    function platformLabel(p) {
-      var icon = PLATFORM_ICONS[p];
-      return icon || '<span style="font-weight:700;font-size:12px">' + esc(p.charAt(0).toUpperCase()) + '</span>';
+    // Own keys only: a plugin may be called 'constructor'.
+    function ownValue(map, key) { return Object.prototype.hasOwnProperty.call(map, key) ? map[key] : undefined; }
+    // Plain text: the id itself for a plugin platform. Escape it before use in markup.
+    function platformName(p) { return ownValue(PLATFORM_NAMES, p) || p; }
+    // Markup: the icon, or the first letter. The letter is decorative, the name is always given beside it.
+    function platformMark(p) {
+      return ownValue(PLATFORM_ICONS, p) ||
+        '<span aria-hidden="true" style="font-weight:700;font-size:12px">' + esc(p.charAt(0).toUpperCase()) + '</span>';
+    }
+    // Markup for a badge: a letter alone is ambiguous, so the name follows it.
+    function platformBadge(p) {
+      return platformMark(p) + (ownValue(PLATFORM_ICONS, p) ? '' : ' ' + esc(platformName(p)));
     }
 
     function renderPlatformFilter() {
@@ -48,7 +57,8 @@ export const CHATS_JS = `
       platformFilter.appendChild(allBtn);
       platforms.forEach(function(p) {
         var btn = document.createElement('button');
-        btn.dataset.platform = p; btn.innerHTML = platformLabel(p); btn.title = p;
+        btn.dataset.platform = p; btn.innerHTML = platformMark(p);
+        btn.title = platformName(p); btn.setAttribute('aria-label', platformName(p));
         if (activePlatform === p) btn.classList.add('active');
         platformFilter.appendChild(btn);
       });
@@ -68,7 +78,7 @@ export const CHATS_JS = `
         var showAccount = MULTI_ACCOUNT_PLATFORMS.has(c.platform) && c.account;
         var accountLabel = showAccount ? ' (' + esc(c.account) + ')' : '';
         el.innerHTML = '<div class="chat-name">' + esc(c.name) + '</div>' +
-          '<div class="chat-meta"><span class="badge ' + typeClass + '">' + platformLabel(c.platform) + (isGroup ? ' Group' : '') + accountLabel + '</span>' +
+          '<div class="chat-meta"><span class="badge ' + typeClass + '" title="' + esc(platformName(c.platform)) + '">' + platformBadge(c.platform) + (isGroup ? ' Group' : '') + accountLabel + '</span>' +
           '<span>' + c.message_count + ' msgs</span></div>';
         el.addEventListener('click', function() {
           document.querySelectorAll('.chat-item').forEach(function(x) { x.classList.remove('active'); });

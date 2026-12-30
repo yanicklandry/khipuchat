@@ -48,7 +48,7 @@
   - _Boundary: db, vec-db_
   - _Requirements: 5.4, 5.12, 5.13, 7.3_
 
-- [ ] 2. Import-only platform in configuration, commands and display
+- [x] 2. Import-only platform in configuration, commands and display
 - [x] 2.1 (P) Ignore LinkedIn entries in the account configuration
   - Drop import-only keys right after the configuration file is parsed, in the account registry and in both doctor checks that read the file, before any other test of its content
   - Test an entry that names an unset variable, and a file whose only entry is LinkedIn: no error, no report about it, and the `.env` setup of the other platforms still works
@@ -83,7 +83,7 @@
   - _Depends: 1.3_
   - _Requirements: 7.5_
 
-- [ ] 2.5 Show platform names in the web UI
+- [x] 2.5 Show platform names in the web UI
   - Embed the display names beside the icons and use them for the tooltips of the platform filter, chat list and search results
   - Show the letter followed by the name for a platform without an icon in chat list and search badges; keep the letter alone on filter buttons, with the name as tooltip and accessible name
   - Escape names, because a plugin id can appear in the same place
