@@ -433,13 +433,14 @@ export function findOwner(profiles: ProfileIndex, memberName: string | null, me:
 
 **Profile index**
 - A profile's names are the `FROM` of its own rows and the whole `TO` of rows with exactly one recipient address.
+- A row with one recipient address whose `TO` also lists `LinkedIn Member` between commas is not used for names: a closed account has no address, so that `TO` holds more than one name. `TO` is only refused, never split.
 - `displayName` is the usable `FROM` of its newest own row, else the usable `TO` of its newest single-recipient row.
 
 **Participants of a conversation**, in order of first appearance (oldest row first, sender before recipients). `participantsOf` returns all of them, the owner included when present:
 1. Each profile address once. Its name is the usable `FROM` of its newest row in this conversation, else `displayName`.
 2. All senders without an address that are blank or `LinkedIn Member`, together as one participant without a name.
 3. Each other sender name without an address once, unless its key is one of the owner's names or one of the names of a profile in this conversation.
-4. Only when steps 1 to 3 give fewer than two participants: the whole `TO` of the newest row without any recipient address, as one participant, under the rules of steps 2 and 3. This covers one-to-one conversations with a closed account that never wrote.
+4. Only when steps 1 to 3 give fewer than two participants: the whole `TO` of the newest row without any recipient address, as one participant, under the rules of steps 2 and 3. This covers one-to-one conversations with a closed account that never wrote. A blank or missing `TO` adds nobody: unlike a blank sender, it does not show that anybody is there.
 
 When two rows have the same time, the one that comes first in the input counts as newer, with files in path order.
 

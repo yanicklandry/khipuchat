@@ -138,7 +138,7 @@
   - _Depends: 1.2, 3.4_
   - _Requirements: 2.1, 2.5, 2.6, 2.7, 2.8, 3.5_
 
-- [ ] 3.6 (P) Collect profiles and the participants of a conversation
+- [x] 3.6 (P) Collect profiles and the participants of a conversation
   - Index every profile in the input with its names, display name and conversations, using skipped rows as evidence but not drafts
   - List the participants of one conversation by the design's four steps: each address once, closed accounts as one, names without an address only when new, and the whole recipient text as a last resort
   - Settle equal times by input order, and never split a recipient text
@@ -280,3 +280,4 @@
 - `readTable`: a column found twice in the header makes the file damaged. Column names are compared in lower case; the module knows no LinkedIn names.
 - Rows (3.4): the message column keys are LinkedIn's own header names, so a missing column can be printed as is. `recipientProfiles` drops blank addresses and keeps repeats; `title`, `senderName` and `recipientText` are as in the file, or null when blank.
 - `readExport` (3.5): `files` holds the rows of each message file in path order (character codes), `[]` for a file without rows. A failure holds the position and total of message files only.
+- People (3.6): pass rows in input order, all files in path order; `participantsOf` filters drafts and rows without a conversation id itself and never sees rows of other conversations. A blank recipient text adds nobody, a blank sender counts as a closed account.

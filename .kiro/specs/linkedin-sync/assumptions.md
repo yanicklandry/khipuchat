@@ -367,3 +367,23 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## A closed account next to one recipient with an address
+- Run: mya64936k6y6
+- Phase: impl
+- Question: A message to one person with an address and one closed account has a single recipient address but two names in its recipient text. Is that text still the name of the profile?
+- Decision: No. A recipient text that lists LinkedIn Member next to other names is not used as a profile's name. The text is refused as a whole, never split.
+- Alternatives: use the whole text, which would show the name with LinkedIn Member behind it in other conversations too; cut the closed account out of the text
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## A conversation without any recipient text
+- Run: mya64936k6y6
+- Phase: impl
+- Question: When only one person wrote and the export gives no recipient text, is there a second, unknown participant?
+- Decision: No. Counting one would turn a private chat into a group, and a stored group stays a group. Only a recipient text that says something, such as LinkedIn Member, adds a participant.
+- Alternatives: count a closed account, as for a sender without a name
+- Impact: medium
+- Reversible: no
+- Status: assumed
