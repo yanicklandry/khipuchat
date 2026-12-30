@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { nameKey } from '../src/platforms/linkedin/export/names'
+import { findOwner, type OwnerResult } from '../src/platforms/linkedin/export/owner'
 import {
-  indexProfiles, participantsOf, type Owner, type Participant,
+  indexProfiles, participantsOf, type Owner, type Participant, type ProfileIndex,
 } from '../src/platforms/linkedin/export/people'
 import { readMessages, type ExportRow } from '../src/platforms/linkedin/export/rows'
 import { MESSAGE_COLUMNS, messagesCsv } from './helpers/linkedin-export'
@@ -412,5 +413,173 @@ describe('participantsOf', () => {
     ]
     expect(people(ignored)).toEqual([])
     expect(people([...ignored, fromSam({ recipientText: 'LinkedIn Member' })])).toEqual([SAM_WROTE, CLOSED_SILENT])
+  })
+})
+
+describe('findOwner', () => {
+  const UNKNOWN: OwnerResult = { kind: 'unknown' }
+  const NOT_FOUND: OwnerResult = { kind: 'me-not-found' }
+  const known = (profile: string, ...ownerNames: string[]): OwnerResult =>
+    ({ kind: 'known', owner: { profile, names: new Set(ownerNames) } })
+
+  /** Each profile writes under its name in that many conversations of its own. */
+  const active = (...profiles: Array<[profile: string, name: string, conversations: number]>): ProfileIndex =>
+    indexProfiles(profiles.flatMap(([senderProfile, senderName, conversations]) =>
+      Array.from({ length: conversations }, (_, i) =>
+        row({ senderProfile, senderName, conversationId: `${senderProfile} ${i}` }))))
+
+  /** Sam with Jane in one conversation and with Alex in another, as read from a file. Alex never wrote. */
+  const exported = (): ProfileIndex => {
+    const result = readMessages(Buffer.from(messagesCsv([
+      { conversationId: 'c1' },
+      {
+        conversationId: 'c2', from: 'Sam Sample', senderProfile: 'https://www.linkedin.com/in/sam-sample',
+        to: 'Alex Invented', recipientProfiles: 'https://www.linkedin.com/in/alex-invented',
+      },
+    ])))
+    if (result.kind !== 'ok') throw new Error(result.kind)
+    return indexProfiles(result.rows)
+  }
+
+  it.each([
+    ['no name and no address', null, null],
+    ['the member name', 'Sam Sample', null],
+    ['the address', null, 'https://www.linkedin.com/in/sam-sample'],
+  ])('recognises the member of a file with %s', (_given, memberName, me) => {
+    expect(findOwner(exported(), memberName, me)).toEqual(known(SAM, 'sam sample'))
+  })
+
+  describe('rule 1: the given address', () => {
+    it.each([
+      ['https://www.linkedin.com/in/jane-example'],
+      ['http://linkedin.com/in/jane-example/'],
+      ['linkedin.com/in/jane-example'],
+      ['  HTTPS://WWW.LinkedIn.com/in/Jane-Example/?trk=nav#about  '],
+      ['https://www.linkedin.com/in/jane%2Dexample'],
+    ])('finds the profile whatever the form: %s', (me) => {
+      expect(findOwner(exported(), null, me)).toEqual(known(JANE, 'jane example'))
+    })
+
+    it('finds an address with an accent, encoded or not', () => {
+      const profiles = active(['linkedin.com/in/ren\u00e9e-invented', 'Ren\u00e9e Invented', 1])
+      const owner = known('linkedin.com/in/ren\u00e9e-invented', 'ren\u00e9e invented')
+      for (const slug of ['ren%C3%A9e-invented', 'ren\u00e9e-invented', 'rene\u0301e-invented']) {
+        expect(findOwner(profiles, null, `https://www.linkedin.com/in/${slug}`)).toEqual(owner)
+      }
+    })
+
+    it('finds a profile that is only a recipient', () => {
+      expect(findOwner(exported(), null, ALEX)).toEqual(known(ALEX, 'alex invented'))
+    })
+
+    it('finds the only profile of the input', () => {
+      expect(findOwner(active([SAM, 'Sam Sample', 1]), null, SAM)).toEqual(known(SAM, 'sam sample'))
+    })
+
+    it('wins over the member name and the counts, and leaves the member name out of the names', () => {
+      const profiles = active([SAM, 'Sam Sample', 9], [JANE, 'Jane Example', 1])
+      expect(findOwner(profiles, 'Sam Sample', JANE)).toEqual(known(JANE, 'jane example'))
+    })
+
+    it.each([
+      ['an address of nobody', 'https://www.linkedin.com/in/pat-nobody'],
+      ['only the start of an address', 'https://www.linkedin.com/in/sam'],
+      ['a name', 'Sam Sample'],
+      ['nothing', ''],
+      ['white space', '  '],
+      ['no path', 'https://'],
+    ])('gives a separate result for %s, whatever the other rules would find', (_case, me) => {
+      expect(findOwner(exported(), 'Sam Sample', me)).toEqual(NOT_FOUND)
+      expect(findOwner(exported(), null, me)).toEqual(NOT_FOUND)
+    })
+  })
+
+  describe('rule 2: the member name', () => {
+    it('takes the profile with that name, even when another one is in more conversations', () => {
+      const profiles = active([JANE, 'Jane Example', 9], [SAM, 'Sam Sample', 1])
+      expect(findOwner(profiles, 'Sam Sample', null)).toEqual(known(SAM, 'sam sample'))
+    })
+
+    it('ignores letter case and surrounding spaces', () => {
+      expect(findOwner(exported(), '  SAM  sample ', null)).toEqual(known(SAM, 'sam sample'))
+    })
+
+    it('needs only one of the names of a profile, and keeps them all', () => {
+      const profiles = active([SAM, 'Sam Sample', 2], [SAM, 'Sam Sample-Earlier', 1], [JANE, 'Jane Example', 3])
+      expect(findOwner(profiles, 'Sam Sample-Earlier', null)).toEqual(known(SAM, 'sam sample', 'sam sample-earlier'))
+    })
+
+    it.each([[3, 2], [2, 3]])('takes the most active of two profiles with that name: %i and %i', (sam, alex) => {
+      const profiles = active([SAM, 'Sam Sample', sam], [ALEX, 'Sam Sample', alex])
+      expect(findOwner(profiles, 'Sam Sample', null)).toEqual(known(sam > alex ? SAM : ALEX, 'sam sample'))
+    })
+
+    it('counts conversations, not messages', () => {
+      const profiles = indexProfiles([
+        ...Array.from({ length: 5 }, () => row({ senderProfile: ALEX, senderName: 'Sam Sample' })),
+        fromSam({ conversationId: 'c2' }), fromSam({ conversationId: 'c3' }),
+      ])
+      expect(findOwner(profiles, 'Sam Sample', null)).toEqual(known(SAM, 'sam sample'))
+    })
+
+    it('is unknown when the two most active with that name are equal, and does not fall back to the counts', () => {
+      const profiles = active(
+        [JANE, 'Jane Example', 9],
+        [SAM, 'Sam Sample', 2], ['linkedin.com/in/sam-sample-2', 'Sam Sample', 1], [ALEX, 'Sam Sample', 2],
+      )
+      expect(findOwner(profiles, null, null)).toEqual(known(JANE, 'jane example'))
+      expect(findOwner(profiles, 'Sam Sample', null)).toEqual(UNKNOWN)
+    })
+
+    it.each([['Pat Nobody'], ['Sam'], ['Sam Sample, PhD']])(
+      'is unknown without a match, and does not fall back to the counts: %s', (memberName) => {
+        const profiles = active([SAM, 'Sam Sample', 9], [JANE, 'Jane Example', 1])
+        expect(findOwner(profiles, null, null)).toEqual(known(SAM, 'sam sample'))
+        expect(findOwner(profiles, memberName, null)).toEqual(UNKNOWN)
+      })
+
+    it('recognises the only profile of the input by its name, and by nothing else', () => {
+      const profiles = active([SAM, 'Sam Sample', 1])
+      expect(findOwner(profiles, 'Sam Sample', null)).toEqual(known(SAM, 'sam sample'))
+      expect(findOwner(profiles, 'Pat Nobody', null)).toEqual(UNKNOWN)
+    })
+  })
+
+  describe('rule 3: the conversation counts', () => {
+    it.each([
+      ['exactly twice as many', 4, 2, true],
+      ['one fewer than twice as many', 3, 2, false],
+      ['as many', 2, 2, false],
+      ['one each', 1, 1, false],
+    ])('compares with the next most active: %s', (_case, sam, jane, recognised) => {
+      const profiles = active([ALEX, 'Alex Invented', 1], [JANE, 'Jane Example', jane], [SAM, 'Sam Sample', sam])
+      expect(findOwner(profiles, null, null)).toEqual(recognised ? known(SAM, 'sam sample') : UNKNOWN)
+    })
+
+    it('is unknown when the input holds a single profile, however active', () => {
+      expect(findOwner(active([SAM, 'Sam Sample', 9]), null, null)).toEqual(UNKNOWN)
+    })
+
+    it('gives an owner without names when none was seen', () => {
+      const profiles = indexProfiles([
+        row({ senderProfile: SAM, recipientProfiles: [JANE], conversationId: 'c1' }),
+        row({ senderProfile: SAM, recipientProfiles: [ALEX], conversationId: 'c2' }),
+      ])
+      expect(findOwner(profiles, null, null)).toEqual(known(SAM))
+    })
+  })
+
+  it('finds nobody in an input without profiles', () => {
+    expect(findOwner(new Map(), null, null)).toEqual(UNKNOWN)
+    expect(findOwner(new Map(), 'Sam Sample', null)).toEqual(UNKNOWN)
+    expect(findOwner(new Map(), 'Sam Sample', SAM)).toEqual(NOT_FOUND)
+  })
+
+  it('leaves the index as it was', () => {
+    const profiles = exported()
+    findOwner(profiles, null, null)
+    findOwner(profiles, ' SAM Sample', null)
+    findOwner(profiles, 'Other Name', JANE)
+    expect(profiles).toEqual(exported())
   })
 })

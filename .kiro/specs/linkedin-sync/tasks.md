@@ -148,7 +148,7 @@
   - _Depends: 3.4_
   - _Requirements: 5.3, 5.10_
 
-- [ ] 3.7 Recognise the owner
+- [x] 3.7 Recognise the owner
   - Apply the first rule that fits: the given address, the member name, then conversation counts, without falling back from the second to the third
   - Give an unknown owner on a tie, on no match, and when the input holds a single profile and no member name; give a separate result when the given address matches nobody
   - Done when tests cover all three rules, both kinds of tie, the missing fallback and the single profile
@@ -281,3 +281,4 @@
 - Rows (3.4): the message column keys are LinkedIn's own header names, so a missing column can be printed as is. `recipientProfiles` drops blank addresses and keeps repeats; `title`, `senderName` and `recipientText` are as in the file, or null when blank.
 - `readExport` (3.5): `files` holds the rows of each message file in path order (character codes), `[]` for a file without rows. A failure holds the position and total of message files only.
 - People (3.6): pass rows in input order, all files in path order; `participantsOf` filters drafts and rows without a conversation id itself and never sees rows of other conversations. A blank recipient text adds nobody, a blank sender counts as a closed account.
+- Owner (3.7): `findOwner` takes `me` as typed, null only when not given. A country address such as `ca.linkedin.com` does not match `www.linkedin.com`: the command's text (4.3, 4.4) should ask for the address as `https://www.linkedin.com/in/...`.
