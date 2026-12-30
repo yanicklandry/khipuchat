@@ -1,0 +1,24 @@
+{
+  "feature_name": "linkedin-sync",
+  "created_at": "2026-12-30T13:28:36Z",
+  "updated_at": "2026-12-30T13:28:36Z",
+  "language": "en",
+  "phase": "initialized",
+  "approvals": {
+    "requirements": {
+      "generated": false,
+      "approved": false
+    },
+    "design": {
+      "generated": false,
+      "approved": false
+    },
+    "tasks": {
+      "generated": false,
+      "approved": false
+    }
+  },
+  "ready_for_implementation": false
+}
+
+
