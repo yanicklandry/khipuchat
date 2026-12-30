@@ -2,7 +2,7 @@
 
 ## Organization Philosophy
 
-Flat top-level `src/` with platform adapters isolated under `src/platforms/<name>/`. Shared infrastructure (DB, embeddings, MCP, web) lives directly in `src/`. A feature large enough to need several modules gets its own directory (`src/web/`, `src/remote-mcp/`, `src/sync-agent/`, `src/platforms/zalo/history/`).
+Flat top-level `src/` with platform adapters isolated under `src/platforms/<name>/`. Shared infrastructure (DB, embeddings, MCP, web) lives directly in `src/`. A feature large enough to need several modules gets its own directory (`src/web/`, `src/remote-mcp/`, `src/sync-agent/`, `src/triage/`, `src/notify/`, `src/platforms/zalo/history/`).
 
 ## Directory Patterns
 
@@ -17,9 +17,12 @@ Flat top-level `src/` with platform adapters isolated under `src/platforms/<name
 - `runBackfill(db)` — full re-read of all history; always required
 - `startListener(db)` — begin continuous watching (called by the watch daemon)
 - `syncIncremental?(db, since)` — optional; if present, called instead of `runBackfill` when incremental mode is active and `since` is known
-**Implemented**: telegram, imessage, discord, slack, email, whatsapp, signal, facebook, zalo (`PLATFORMS` in `src/sync-all.ts`)
+**Implemented**: telegram, imessage, discord, slack, email, whatsapp, signal, facebook, zalo (`BUILTIN_PLATFORMS` in `src/platforms/types.ts`, the single source of built-in names)
+**Adding a built-in name**: the compiler asks for an entry in each table keyed by `BuiltinPlatform` (`ADAPTER_FACTORIES` in `src/watch.ts`, `PLATFORM_REQUIREMENTS` in `src/platform-capabilities.ts`). Today every built-in name is also synced: `khipu sync all`, `src/sync-all.ts`, the sync status and the doctor all list it. An import-only platform (linkedin-sync, planned) must be left out of those
 **Alternate backends**: one platform may offer several factories behind a selector (`signal/backend.ts`, `SIGNAL_BACKEND`, whose cli backend adds `khipu import signal-daemon-log`; `facebook/backend.ts`, `FACEBOOK_BACKEND`, whose direct backend ingests the `fbbridge` spool and adds `khipu import facebook-export`); both emit the same `platform` value so query surfaces do not change
-**One-shot importers**: history recovery that is not continuous sync lives in a subdirectory (`zalo/history/`), runs via `khipu import <target>`, and is not a `PlatformAdapter`
+**One-shot importers**: history recovery that is not continuous sync lives in a subdirectory (`zalo/history/`), runs via `khipu import <target>` (`IMPORT_SCRIPTS` in `src/khipu.ts`), and is not a `PlatformAdapter`
+**Importer layers** (see `facebook/export/`, `signal/log-import/`): reading the files (read-only, zips in place, no symlinks followed), pure parsing into neutral messages (no I/O, no database), storing through the shared `db.ts` helpers, and a thin `cli.ts` whose `run()` takes injected ports. Importers contact no platform server
+**Importer identity**: re-running an import adds nothing. A source without message ids gets a stable content hash as `external_id`. The shared insert can add the "sent by me" mark to a stored message but never removes it, so mark a message as sent only when sure. After storing, embed only the touched chats, and only when an index exists
 **Client port and pure modules** (see `zalo/`): an unofficial library sits behind a narrow, mockable interface in `client.ts`; response parsing and row mapping are pure modules (`user-info.ts`, `mapping.ts`) so tests never load the library
 **Waiting on an external app** (see `zalo/history/`): the generic bounded wait (time, pacing, progress, abort) is separate from the pure readiness check and its classification (`ready-wait.ts`, `store-probe.ts`). A readiness check only observes and must not change the other app's state. "Not ready in time" and "unrecognised version" are different errors with different messages
 **Best-effort enrichment**: extra work on synced data (e.g. Zalo name lookup, `name-step.ts`) runs inside the sync, never fails it, paces its requests, and logs counts and local ids only (no uids or names)
@@ -49,17 +52,37 @@ Flat top-level `src/` with platform adapters isolated under `src/platforms/<name
 - `src/query-handlers.ts` — shared query/search logic (temporal filter parsing, semantic search orchestration) shared by MCP and CLI surfaces
 - `src/mcp.ts` — stdio MCP server and entry point (`--http` selects remote mode)
 - `src/tool-registry.ts` — MCP tool definitions, dispatch, and result formatting shared by stdio MCP, remote MCP, and `ask.ts`
-- `src/ask.ts` — `khipu ask`: Ollama tool-call loop over the tool registry
+- `src/ask.ts`: `khipu ask`, an LLM tool-call loop over the tool registry
+- `src/llm-factory.ts`: the only way to build a configured LLM client; `src/llm-client.ts` holds the cloud opt-in and the call log, transports hold neither
+- `src/platform-capabilities.ts`: which platforms this host can run and which are configured
 - `src/cli.ts` — CLI entry point
 - `src/embeddings.ts` — embedding generation helpers
 - `src/index-embeddings.ts` — runnable script to build/rebuild the embeddings index; exports `rebuildEmbeddings(platform?)` for programmatic use
 - `src/vec-db.ts` — sqlite-vec schema and vector search queries
 - `src/config.ts` — environment and configuration loading
 - `src/setup-claude.ts` — writes the MCP entry into Claude Desktop's config JSON; entry point for `npm run setup-claude`
-- `src/khipu.ts` — command router for the `khipu` global binary; maps subcommands (`sync`, `mcp`, `web`, `index`, `setup-claude`, `setup-sync`, `list`) to the appropriate `tsx` script, and forwards query subcommands to `src/cli.ts`; exports `resolveCommand` and `ResolveDeps` interface for unit testing (dependency injection allows tests to supply a fake account registry without touching the filesystem)
+- `src/khipu.ts`: command router for the `khipu` global binary; maps subcommands to the appropriate `tsx` script (`OPERATIONAL_SCRIPTS`, `IMPORT_SCRIPTS`), holds their help text, and forwards query subcommands to `src/cli.ts`; exports `resolveCommand` and `ResolveDeps` interface for unit testing (dependency injection allows tests to supply a fake account registry without touching the filesystem)
 - `src/cli-filters.ts` — shared CLI filter parsing (platform, date range, account, type) producing `QueryFilters`; used by `cli.ts` and `khipu-list.ts`
 - `src/khipu-list.ts` — runnable entry point for `khipu list`; delegates to `query-handlers.ts` to list chats, messages, or accounts
 - `src/khipu-sync-status.ts` — runnable entry point for `khipu sync` (status view); loads the run directory's `.env` and account registry, then prints per-platform/account freshness through `db-readonly.ts`: the recorded sync time, else the newest message (labelled as such), else "never"
+
+### Events and Daemon Services
+**Location**: `src/event-*.ts`, `src/daemon-services.ts`, `src/daemon-wiring.ts`, `src/schema-registry.ts`
+**Purpose**: Let features react to new messages inside the sync daemon without editing the daemon
+**Pattern**: Each seam is one ordered list that a feature joins with one import and one entry:
+- `src/schema-registry.ts`: tables of a feature, in a DDL-only module (`CREATE ... IF NOT EXISTS`). Column changes on existing tables stay in `db-migrations.ts`
+- `src/daemon-services.ts`: long-running work inside the daemon; `start` never blocks and returns null when not configured
+- `src/daemon-wiring.ts`: collaborators one feature hands to another, so features do not import each other's runtime
+- `src/ingress/modules.ts`: routes on the authenticated ingress (`khipu ingress`), the only internet-facing HTTP besides remote MCP
+
+### Alerting Features
+**Location**: `src/triage/`, `src/notify/`, `src/actions/`, `src/presence/`
+**Purpose**: Decide which new messages matter, tell the user, run allowlisted actions, and know where the user's devices are
+**Pattern**: Each has a `cli.ts`, a `usage.ts` or usage text in `khipu.ts`, a `schema.ts`, its own config parser and, for the first three, a `service.ts` daemon entry. Triage, notify and actions read a JSON file beside the archive (`khipu.<feature>.json`, path override `KHIPU_<FEATURE>_CONFIG`). Operator guides are in `docs/`
+
+### Doctor
+**Location**: `src/doctor/`, entry point `src/doctor.ts`
+**Pattern**: Checks are pure: they receive facts and return findings (`ok`, `info`, `warn`, `error`, with a fix); the report and exit status are decided in one place. A new platform or agent that can break silently gets a check here
 
 ### Media Infrastructure
 **Location**: `src/` (shared) + platform-specific helpers under `src/platforms/<name>/`
@@ -137,4 +160,4 @@ Flat top-level `src/` with platform adapters isolated under `src/platforms/<name
 - MCP is the query reference implementation: new filter/search capabilities land first as a handler in `src/query-handlers.ts` plus its definition in `src/tool-registry.ts` (`mcp.ts` re-exports handlers for the web routes)
 - 200-line file limit: if a file grows past this, extract a helper module
 
-_updated_at: 2026-12-04 (sync: tool registry, ask, remote-mcp, zalo history, sync entry pattern, Facebook/Zalo; sync-agent; read-only status; adapter client port, enrichment and chat name patterns; external app wait pattern)_
+_updated_at: 2026-12-30 (sync: importer layers and identity, adding a platform name, events and daemon services, alerting features, doctor, LLM layer). Before that: 2026-12-04 (sync: tool registry, ask, remote-mcp, zalo history, sync entry pattern, Facebook/Zalo; sync-agent; read-only status; adapter client port, enrichment and chat name patterns; external app wait pattern)_

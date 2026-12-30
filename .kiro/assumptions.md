@@ -88,3 +88,13 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Steering sync scope before linkedin-sync
+- Run: mya64936k6y6
+- Phase: steering
+- Question: Should this pass cover only linkedin-sync, or also the drift left by the features shipped since the last sync?
+- Decision: Both, kept to patterns. Document the shipped alerting features, events, daemon services, LLM layer, doctor and exit handling; correct the statements that are no longer true; add the importer pattern linkedin-sync will follow. LinkedIn is described as planned only. Edits left uncommitted for tukuy.
+- Alternatives: only a linkedin-sync note; new custom steering files per feature
+- Impact: low
+- Reversible: yes
+- Status: assumed
