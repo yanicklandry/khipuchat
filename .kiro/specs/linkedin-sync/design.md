@@ -697,7 +697,7 @@ All data is built in the tests by `tests/helpers/linkedin-export.ts`; names and 
 - Same export twice adds nothing; a newer export adds only new messages and keeps missing ones (6.1, 6.2, 6.6, 6.7).
 - Import with an unknown owner, then with `--me`: marks added, names corrected, no message added (3.9, 5.12, 5.13).
 - All events are `backfill` (7.6). With an index, new messages are embedded and a renamed chat gets a new vector; without one, none is created (7.3, 7.4). A run that stops after a rename and before indexing is completed by the next run: the chat has a vector under its new name. The embedder is replaced by a stub.
-- Imported chats are returned by the MCP handlers, CLI filters and web routes with `platform=linkedin` (7.1, 7.2).
+- Imported chats are returned by the MCP handlers and CLI filters with `platform=linkedin`, and by the web routes, whose platform filter works in the page (7.1, 7.2).
 - Import-only behaviour: `sync linkedin` and `sync linkedin@x` answered without loading accounts or plugins (8.1); `sync all`, daemon, status and doctor silent about LinkedIn, also with a LinkedIn entry that names an unset variable and when it is the only entry (8.2 to 8.5); a plugin named `linkedin` refused (8.6); existing sync, watch, status and doctor tests unchanged (8.7).
 - `export-source`: a zip with altered bytes is refused with `verify` and read as before without it; the Facebook import tests pass unchanged.
 

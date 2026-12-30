@@ -267,3 +267,33 @@
 - Impact: medium
 - Reversible: yes
 - Status: assumed
+
+## Design and tasks approved by the -y flag
+- Run: mya64936k6y6
+- Phase: tasks
+- Question: The design was generated but not approved. May the tasks be generated and approved?
+- Decision: Yes. The command was run with -y, which approves requirements, design and tasks. Both review gates still ran, and the second independent review gave PASS.
+- Alternatives: stop until a person approves the design
+- Impact: medium
+- Reversible: yes
+- Status: assumed
+
+## Documentation tasks in the plan
+- Run: mya64936k6y6
+- Phase: tasks
+- Question: The task rules leave out documentation work, but requirement 10 asks for README content. Does it get a task?
+- Decision: Yes, one task (5.4), because every requirement must be covered.
+- Alternatives: leave requirement 10 without a task
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Web platform filter in the design's test list
+- Run: mya64936k6y6
+- Phase: tasks
+- Question: The design's test section named web routes with `platform=linkedin`, but those routes only take an account; the web page filters by platform itself. Add a route filter, or correct the text?
+- Decision: Corrected that one line in design.md. Task 5.1 tests the existing options and adds no new filter.
+- Alternatives: add a platform filter to the web routes
+- Impact: low
+- Reversible: yes
+- Status: assumed
