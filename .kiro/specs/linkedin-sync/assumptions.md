@@ -387,3 +387,13 @@
 - Impact: medium
 - Reversible: no
 - Status: assumed
+
+## Message planning cases that the design leaves open
+- Run: mya64936k6y6
+- Phase: impl
+- Question: What happens with HTML content that holds no text, with the sender when one message is in several files, and with equal times?
+- Decision: HTML without text counts as no text: stored as type other when there is an attachment or a subject line, else skipped and counted as empty. The sender name and text come from the first file in path order. Of equal times, the first in the file is the newest. Message planning is its own module, plan-messages.ts, to keep the files short.
+- Alternatives: store the raw HTML; take the sender from the last file; one longer plan.ts
+- Impact: low
+- Reversible: yes
+- Status: assumed

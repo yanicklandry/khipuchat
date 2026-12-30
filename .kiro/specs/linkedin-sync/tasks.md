@@ -156,7 +156,7 @@
   - _Depends: 3.6_
   - _Requirements: 3.1, 3.2, 3.3, 3.4, 3.6_
 
-- [ ] 3.8 Plan messages: identity, repeats, text and counts
+- [x] 3.8 Plan messages: identity, repeats, text and counts
   - Give each row its first matching outcome, so that drafts, rows without a conversation id, unreadable dates and empty rows are each counted once
   - Build the permanent message id from exactly the bytes the design names, with a repeat counter per file, and merge the same id from several files
   - Put the subject on its own line above the converted text; a message with only an attachment has type `other` and no text
@@ -282,3 +282,4 @@
 - `readExport` (3.5): `files` holds the rows of each message file in path order (character codes), `[]` for a file without rows. A failure holds the position and total of message files only.
 - People (3.6): pass rows in input order, all files in path order; `participantsOf` filters drafts and rows without a conversation id itself and never sees rows of other conversations. A blank recipient text adds nobody, a blank sender counts as a closed account.
 - Owner (3.7): `findOwner` takes `me` as typed, null only when not given. A country address such as `ca.linkedin.com` does not match `www.linkedin.com`: the command's text (4.3, 4.4) should ask for the address as `https://www.linkedin.com/in/...`.
+- Messages (3.8): `planMessages` gives the messages of all conversations, oldest first, without `sent`. `senders` holds the addresses of every message row with the same content over all files: a message is the owner's only when the owner's address is the only one in it.

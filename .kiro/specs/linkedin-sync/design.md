@@ -82,7 +82,7 @@ graph TB
 
 **Architecture Integration**:
 - **Pattern**: functional core with a thin shell. All decisions are pure functions over plain data; only `store.ts` touches the database and only `cli.ts` wires real ports.
-- **Dependency direction** (imports only go left): `names` => `table`, `html-text` => `rows` => `read-export` => `people`, `owner` => `plan`, `chat-rules` => `store` => `cli`.
+- **Dependency direction** (imports only go left): `names` => `table`, `html-text` => `rows` => `read-export` => `people`, `owner` => `plan-messages` => `plan`, `chat-rules` => `store` => `cli`.
 - **Order guarantee**: `cli.ts` reads, checks and plans everything before it opens the archive, because `initDb` creates and migrates the file.
 - **Preserved patterns**: zips read in place, counts-only output, content hash as message id, embedding only when an index exists.
 - **Steering compliance**: strict types, files under 200 lines, no import from another platform's folder, synthetic test data.
@@ -112,7 +112,8 @@ src/
     ├── read-export.ts           # Finds and reads all files; returns the export or one failure
     ├── people.ts                # Profile index over the input; participants of one conversation
     ├── owner.ts                 # The three owner rules
-    ├── plan.ts                  # Identity, repeats, sent marks, text, counts: the import plan
+    ├── plan-messages.ts         # Rows to messages: outcomes, identity, repeats, text, counts
+    ├── plan.ts                  # Conversations, owner and sent marks: the import plan
     ├── chat-rules.ts            # Chat type and name from participants, owner and stored chat
     ├── store.ts                 # Writes the plan through db.ts; updates the semantic index
     └── cli.ts                   # Arguments, usage, output, exit codes, port wiring
@@ -493,6 +494,7 @@ export function buildPlan(files: readonly (readonly ExportRow[])[], memberName: 
 export function messageId(conversationId: string, timestamp: number, subject: string, content: string, repeat: number): string
 ```
 
+- Two modules: `plan-messages` holds `messageId`, `PlannedMessage`, `PlanCounts` and the rows to messages step; `plan` holds the rest. This keeps both files short.
 - **Row outcome**, first that applies: draft; no conversation id; unreadable date; no subject, text or attachment; otherwise a message. Each skipped row is counted once.
 - **Conversations read** counts the distinct conversation ids of all rows. A conversation without any message to store is counted and creates no chat.
 - **Text**: the content through `contentToText`; a result of only white space counts as no text. A subject that is not blank goes on its own line above the text. A message with neither has type `other` and text `null`.
