@@ -7,6 +7,7 @@ import { EventEmitter } from 'node:events'
 import * as fs from 'node:fs'
 import * as db from '../src/db'
 import { openArchiveReadOnly } from '../src/db-readonly'
+import * as accountRegistry from '../src/account-registry'
 import type { AccountRegistry } from '../src/account-registry'
 import type { HostCapabilities } from '../src/deployment'
 import { runDoctor, type DoctorDeps } from '../src/doctor'
@@ -35,7 +36,7 @@ const SYNCED = ['telegram', 'imessage', 'discord', 'slack', 'email', 'whatsapp',
 const LOCAL_MAC: HostCapabilities = { profile: 'local', macos: true, localSession: true }
 const AT = 1705320000
 /** Accounts as an owner could list them, with a LinkedIn entry that means nothing to a sync. */
-const CONFIG = { telegram: [{ name: 'main' }], linkedin: [{ name: 'me' }] }
+const CONFIG = { telegram: [{ name: 'main' }], linkedin: [{ name: 'me', token: '$LINKEDIN_UNSET' }] }
 
 let run: PluginRunDir
 let savedKey: string | undefined
@@ -178,10 +179,18 @@ describe('sync status (8.3)', () => {
     runDirWithArchive({ config: CONFIG })
     expect(status()).toEqual({ code: 0, out: '\ntelegram:\n  main: never\n', err: '' })
   })
+
+  it('asks for the synced platforms only, even if the account registry knew a linkedin account', () => {
+    runDirWithArchive()
+    const everywhere: AccountRegistry = { listAccounts: () => ['main'], credentialsFor: () => { throw new Error('unused') } }
+    vi.spyOn(accountRegistry, 'loadRegistry').mockReturnValue(everywhere)
+    const listed = status().out.match(/^\S+(?=:$)/gm)
+    expect(listed).toEqual(SYNCED)
+  })
 })
 
 describe('doctor (8.4)', () => {
-  async function doctor(): Promise<string[]> {
+  async function doctor(checks: Partial<typeof archiveChecks> = {}): Promise<string[]> {
     const lines: string[] = []
     const deps: DoctorDeps = {
       platform: 'linux',
@@ -202,6 +211,7 @@ describe('doctor (8.4)', () => {
       loadArchiveChecks: async () => ({
         ...archiveChecks,
         openArchive: () => ({ kind: 'open', reader: openArchiveReadOnly(run.dbPath, undefined) }),
+        ...checks,
       }),
       loadPlatforms: (env) => createPlatformRegistryForEnv(env, run.dir),
     }
@@ -216,9 +226,17 @@ describe('doctor (8.4)', () => {
     expect(text).not.toMatch(/linkedin/i)
   })
 
-  it('checks no freshness for a linkedin account of the configuration', async () => {
+  it('says nothing about a linkedin account of the configuration (8.5)', async () => {
     runDirWithArchive({ config: CONFIG })
-    const freshness = (await doctor()).filter((line) => /\bfreshness\b/.test(line))
-    expect(freshness).toEqual([expect.stringContaining('telegram/main')])
+    const lines = await doctor()
+    expect(lines.filter((line) => /\bfreshness\b/.test(line))).toEqual([expect.stringContaining('telegram/main')])
+    expect(lines.join('\n')).not.toMatch(/linkedin/i)
+  })
+
+  it('asks for the accounts of the synced platforms only', async () => {
+    runDirWithArchive()
+    const listConfiguredAccounts = vi.fn<typeof archiveChecks.listConfiguredAccounts>(() => [])
+    await doctor({ listConfiguredAccounts })
+    expect(listConfiguredAccounts.mock.calls.map((call) => call[2])).toEqual([SYNCED])
   })
 })

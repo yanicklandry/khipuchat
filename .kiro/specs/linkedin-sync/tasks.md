@@ -49,7 +49,7 @@
   - _Requirements: 5.4, 5.12, 5.13, 7.3_
 
 - [ ] 2. Import-only platform in configuration, commands and display
-- [ ] 2.1 (P) Ignore LinkedIn entries in the account configuration
+- [x] 2.1 (P) Ignore LinkedIn entries in the account configuration
   - Drop import-only keys right after the configuration file is parsed, in the account registry and in both doctor checks that read the file, before any other test of its content
   - Test an entry that names an unset variable, and a file whose only entry is LinkedIn: no error, no report about it, and the `.env` setup of the other platforms still works
   - Done when the account registry and both doctor check test files hold these cases and pass

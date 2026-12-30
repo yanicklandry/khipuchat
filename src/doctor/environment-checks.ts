@@ -2,6 +2,7 @@
 // credentials. Pure: the entry reads the files and runs `node --version`.
 import { LEGACY_ENV_VARS } from '../account-registry'
 import { PLATFORM_REQUIREMENTS } from '../platform-capabilities'
+import { withoutImportOnlyKeys } from '../platforms/types'
 import type { Finding } from './types'
 
 const REQUIRED_NODE_MAJOR = '24'
@@ -104,8 +105,9 @@ export function checkCredentials(input: CredentialsInput): Finding[] {
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
       return [{ status: 'error', check: 'credentials', message: 'khipu.config.json must hold an object of platforms' }]
     }
-    // An empty file falls back to the legacy .env setup, as loadRegistry does.
-    if (Object.keys(raw).length > 0) return checkConfigReferences(raw as Record<string, unknown>, input.env, input.pluginPlatforms ?? [])
+    // As loadRegistry does: import-only platforms are ignored, then an empty file falls back to the legacy .env setup.
+    const config = withoutImportOnlyKeys(raw as Record<string, unknown>)
+    if (Object.keys(config).length > 0) return checkConfigReferences(config, input.env, input.pluginPlatforms ?? [])
   }
   return checkLegacyVariables(input.env)
 }
