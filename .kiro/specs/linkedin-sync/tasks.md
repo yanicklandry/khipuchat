@@ -57,7 +57,7 @@
   - _Depends: 1.3_
   - _Requirements: 1.3, 8.4, 8.5, 8.7_
 
-- [ ] 2.2 (P) Answer a request to sync LinkedIn with the import command
+- [x] 2.2 (P) Answer a request to sync LinkedIn with the import command
   - For the platform name alone and with an account, answer before accounts are looked up and before plugins are loaded: LinkedIn is imported and not synced, followed by the import command, with status 1
   - Take the command text from a table that the compiler requires to cover every import-only platform
   - List synced names in the sync help and in the unknown-platform message, and all built-in names in the help of the search platform filter
