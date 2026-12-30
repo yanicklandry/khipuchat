@@ -32,7 +32,7 @@ import {
   type ParsedConversation,
   type ParsedMessage,
 } from './parse'
-import type { ExportSource } from './source'
+import type { ExportSource } from '../../../export-source'
 
 const FACEBOOK: Platform = 'facebook'
 const PROFILE_PATHS = [

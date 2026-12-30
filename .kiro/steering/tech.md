@@ -28,7 +28,7 @@ Single Node.js process per role (MCP server, web server, ingress, sync daemon, o
 | `imapflow` | IMAP email sync |
 | `zca-js` | Zalo personal QR-code session (live capture, recent-window backfill, profile lookup to name uid-named DMs; the lookup response shape is unverified against a live account) |
 | `ollama` | Local LLM transport of the LLM layer (`src/llm-ollama.ts`); the OpenAI-compatible transport uses `fetch`, no SDK |
-| `unzipper` | Reads zip exports in place, entry by entry, never extracting them (`src/platforms/facebook/export/source.ts`); typings in `src/types/unzipper.d.ts` |
+| `unzipper` | Reads zip exports in place, entry by entry, never extracting them (`src/export-source.ts`); typings in `src/types/unzipper.d.ts` |
 | `tesseract.js` | Local OCR for image messages (singleton worker, never throws to caller) |
 | `@beeper/desktop-api` | Signal sync via Beeper Desktop local API (`http://localhost:23373`); requires `BEEPER_ACCESS_TOKEN`. Default Signal and Facebook Messenger backend |
 | _(none)_ | Slack and Discord adapters call REST APIs directly via `globalThis.fetch`; no third-party SDK needed |

@@ -13,7 +13,7 @@
   - Done when a clean install succeeds, both packages resolve to the declared versions from the project's own code, and typecheck and the existing tests pass
   - _Requirements: 2.4, 4.5_
 
-- [ ] 1.2 Share the export file reader and add checksum verification
+- [x] 1.2 Share the export file reader and add checksum verification
   - Move the read-only folder and zip reader out of the Facebook importer to its shared place, and point the Facebook importer and its tests at it
   - Add an opt-in check that compares each zip entry's length and checksum with the zip directory and fails on a difference; the Facebook importer does not turn it on
   - Create the shared test helper file with a small zip writer that sets valid checksums and can alter the bytes of an entry; leave the private writer in the Facebook tests as it is
@@ -273,3 +273,4 @@
 
 ## Implementation Notes
 - Working imports (tsx, vitest, tsc): `import { parse, CsvError } from 'csv-parse/sync'` and `import { decodeHTML } from 'entities'`. `CsvError` from plain `csv-parse` is another class, so `instanceof` fails. `decodeHTML` turns `&nbsp;` into U+00A0.
+- With `verify`, a damaged zip entry rejects with `damaged zip entry` or with an inflate error: treat any rejected read as damaged, never match on the text. A damaged entry name makes the file missing from `files()`.

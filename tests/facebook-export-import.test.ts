@@ -8,7 +8,7 @@ vi.mock('../src/ocr', () => ({ extractText: vi.fn().mockResolvedValue('ocr text'
 
 import { initDb, getDb } from '../src/db'
 import * as db from '../src/db'
-import { openExport } from '../src/platforms/facebook/export/source'
+import { openExport } from '../src/export-source'
 import { conversationFiles, importExport } from '../src/platforms/facebook/export/importer'
 import { exportImportState } from '../src/platforms/facebook/live-links'
 import { parseExportArgs, run, summaryLines } from '../src/platforms/facebook/export/cli'

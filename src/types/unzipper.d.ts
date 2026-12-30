@@ -4,6 +4,8 @@ declare module 'unzipper' {
     path: string
     type: 'File' | 'Directory'
     uncompressedSize: number
+    /** From the zip directory, unsigned. `buffer()` does not check it. */
+    crc32: number
     buffer(password?: string): Promise<Buffer>
   }
   export interface CentralDirectory {

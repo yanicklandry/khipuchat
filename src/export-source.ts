@@ -1,20 +1,30 @@
 /**
- * Read-only access to a Facebook export given as folders and/or zip files.
- * Zip entries are read in place (never extracted), so there is no zip-slip
- * surface; folder reads never follow symlinks or leave the folder.
- * Facebook splits large exports into several zips: pass them all and they
+ * Read-only access to a platform's export given as folders and/or zip files,
+ * shared by the importers. Zip entries are read in place (never extracted), so
+ * there is no zip-slip surface; folder reads never follow symlinks or leave the
+ * folder. A large export may be split into several zips: pass them all and they
  * are read as one export (the first source that has a path wins). The one
- * exception is a JSON file at the top: encrypted chats exports name every chat
- * `<name>_<n>.json`, so the same name in two downloads is not the same file:
- * the later one is listed as `<input number>:<name>`.
+ * exception is a JSON file at the top: Facebook's encrypted chats exports name
+ * every chat `<name>_<n>.json`, so the same name in two downloads is not the same
+ * file: the later one is listed as `<input number>:<name>`.
  */
 
 import fs from 'fs'
 import path from 'path'
+import zlib from 'zlib'
 import * as unzipper from 'unzipper'
 
 /** Largest single file read (a conversation chunk or a photo). */
 export const MAX_FILE_BYTES = 256 * 1024 * 1024
+
+export interface OpenOptions {
+  /**
+   * Refuse a zip entry whose length or checksum differs from the zip directory:
+   * `unzipper` checks neither, so damaged data would be read without an error.
+   * Off by default. A folder has nothing to compare with.
+   */
+  readonly verify?: boolean
+}
 
 export interface ExportSource {
   /** Every file, as a `/`-separated path relative to the export root. */
@@ -59,7 +69,12 @@ function folderBackend(root: string): Backend {
   }
 }
 
-async function zipBackend(file: string): Promise<Backend> {
+/** Both checksums are unsigned 32-bit numbers. */
+function isIntact(data: Buffer, entry: unzipper.ZipEntry): boolean {
+  return data.length === entry.uncompressedSize && zlib.crc32(data) === entry.crc32
+}
+
+async function zipBackend(file: string, verify: boolean): Promise<Backend> {
   const dir = await unzipper.Open.file(file)
   const entries = new Map<string, unzipper.ZipEntry>()
   for (const e of dir.files) {
@@ -74,7 +89,9 @@ async function zipBackend(file: string): Promise<Backend> {
       const e = entries.get(rel)
       if (!e) throw new Error('not in export')
       if (e.uncompressedSize > MAX_FILE_BYTES) throw new Error('file too large')
-      return e.buffer()
+      const data = await e.buffer()
+      if (verify && !isIntact(data, e)) throw new Error('damaged zip entry')
+      return data
     },
   }
 }
@@ -95,14 +112,14 @@ function addSuffixes(to: Map<string, string>, file: string, name: string): void 
   to.set(file, name)
 }
 
-export async function openExport(inputs: readonly string[]): Promise<ExportSource> {
+export async function openExport(inputs: readonly string[], options: OpenOptions = {}): Promise<ExportSource> {
   const owner = new Map<string, { backend: Backend; rel: string }>()
   const groups: string[][] = []
   const all: Map<string, string> = new Map()
   const perInput = new Map<Backend, Map<string, string>>()
   for (const [i, input] of inputs.entries()) {
     const st = fs.statSync(input)
-    const backend = st.isDirectory() ? folderBackend(input) : await zipBackend(input)
+    const backend = st.isDirectory() ? folderBackend(input) : await zipBackend(input, options.verify === true)
     const mine: string[] = []
     const own = new Map<string, string>()
     for (const f of [...backend.files].sort()) {
