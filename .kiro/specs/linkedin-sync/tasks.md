@@ -7,7 +7,7 @@
 > Every task ends with `npm run typecheck` clean and the tests it names passing. No test may open the real archive or import the daemon entry without its opt-in.
 
 - [ ] 1. Foundation: packages, shared reading, platform lists, test data
-- [ ] 1.1 Add the CSV and HTML entity packages
+- [x] 1.1 Add the CSV and HTML entity packages
   - Declare both packages in the versions the design names, so that the entity package no longer depends on the old copy brought in by another package
   - Check that neither package brings its own dependencies or an install script
   - Done when a clean install succeeds, both packages resolve to the declared versions from the project's own code, and typecheck and the existing tests pass
@@ -270,3 +270,6 @@
   - Confirm that every new source file is under 200 lines, that no real export data is in the repository, and that the Facebook import tests differ only in their import path
   - Done when typecheck and the whole suite pass in one fresh run
   - _Requirements: 8.7, 9.5_
+
+## Implementation Notes
+- Working imports (tsx, vitest, tsc): `import { parse, CsvError } from 'csv-parse/sync'` and `import { decodeHTML } from 'entities'`. `CsvError` from plain `csv-parse` is another class, so `instanceof` fails. `decodeHTML` turns `&nbsp;` into U+00A0.

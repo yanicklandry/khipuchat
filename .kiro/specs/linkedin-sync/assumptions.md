@@ -297,3 +297,13 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## How the full test suite is run during implementation
+- Run: mya64936k6y6
+- Phase: impl
+- Question: One serial run of the whole suite takes over four minutes, and every reviewer runs it. May it be run faster?
+- Decision: Yes. A helper outside the repository runs every test file in five independent groups at the same time (about 70 seconds). Tests that use ports stay together in one serial group, and a lock keeps two suite runs apart. A first run gave the same totals as the serial one. The npm scripts and CI do not change.
+- Alternatives: run npm test each time; run fewer tests per review
+- Impact: low
+- Reversible: yes
+- Status: assumed
