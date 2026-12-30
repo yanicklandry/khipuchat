@@ -118,7 +118,7 @@
   - _Depends: 1.1_
   - _Requirements: 4.5, 4.6, 4.7_
 
-- [ ] 3.4 Map table rows to typed export rows
+- [x] 3.4 Map table rows to typed export rows
   - Map message columns with both recipient header names and without the attachment and draft columns, and read the member name from the profile file
   - Read times only in the exact UTC form of the export; an impossible date is unreadable
   - Keep attachment addresses out of the result: only the fact that there is one remains
@@ -278,3 +278,4 @@
 - Test data: import everything from `tests/helpers/linkedin-export.ts` (`messagesCsv`, `profileCsv`, `writeFolder`, `writeZip`, `cutAfter`, `replaceText`). A cell left out gets a default, so set sender name AND address together, and use `''` for a blank cell. Invalid UTF-8 is passed as a Buffer. Never put two file names that differ only in case in one folder (macOS). One letter changed under the old checksum: `writeZip(..., { alter: { file: replaceText(a, b) } })`.
 - Task 5.4 must also add `linkedin` to the built-in names in `docs/PLUGINS.md` (about line 133); the design does not list that file.
 - `readTable`: a column found twice in the header makes the file damaged. Column names are compared in lower case; the module knows no LinkedIn names.
+- Rows (3.4): the message column keys are LinkedIn's own header names, so a missing column can be printed as is. `recipientProfiles` drops blank addresses and keeps repeats; `title`, `senderName` and `recipientText` are as in the file, or null when blank.
