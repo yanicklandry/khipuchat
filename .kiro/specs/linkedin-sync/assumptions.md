@@ -237,3 +237,33 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Design review: GO with two fixes applied
+- Run: mya64936k6y6
+- Phase: validate-design
+- Question: The review found two gaps with local fixes. Should they be fixed in design.md now, or sent back to the design phase?
+- Decision: Fixed in design.md now, and the review result is GO. The design approval in spec.json was not changed.
+- Alternatives: NO-GO and run the design phase again; leave the fixes to the tasks phase
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Search vector of a renamed chat
+- Run: mya64936k6y6
+- Phase: validate-design
+- Question: When an import renames a chat and stops before indexing, the next run sees no name change. How does the chat get a vector under its new name?
+- Decision: The rename deletes the chat's old vector in the same transaction, and `embedNewChats` fills in every missing one. This adds one small helper, `deleteChatVector`, to src/vec-db.ts and replaces the use of `reembedChats`.
+- Alternatives: re-embed every chat of the export on each run; accept the old vector until a full index rebuild
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## An export with a single profile and no member name
+- Run: mya64936k6y6
+- Phase: validate-design
+- Question: Without --me and a usable Profile.csv, is the only profile in the input the owner? Requirement 3.4 compares it with "any other profile", and there is none.
+- Decision: No. The owner is unknown and the output says to use --me. The one profile may be the contact, and a wrong sent mark cannot be removed.
+- Alternatives: take the only profile as the owner; require a minimum number of conversations
+- Impact: medium
+- Reversible: yes
+- Status: assumed

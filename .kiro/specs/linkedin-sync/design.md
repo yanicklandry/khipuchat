@@ -32,13 +32,13 @@
 - The rows it writes: chats and messages with platform `linkedin`.
 
 ### Out of Boundary
-- The archive schema, `insertMessage`, `upsertChat`, the event log and the embedding helpers. They are used as they are.
+- The archive schema, `insertMessage`, `upsertChat`, the event log and the embedding helpers. They are used as they are; `src/vec-db.ts` only gains `deleteChatVector`.
 - The Facebook importer's parsing and storing. Only the location of its file reader changes.
 - The plugin loader. It refuses the name `linkedin` as soon as the name is built in.
 - Triage, notification and action logic. Imported messages are recorded as `backfill`, which these features already ignore.
 
 ### Allowed Dependencies
-- `src/db.ts` exports, `src/index-embeddings.ts`, `src/vec-db.ts` (`isIndexed`), `src/db-path.ts`, `src/cli-exit.ts`.
+- `src/db.ts` exports, `src/index-embeddings.ts`, `src/vec-db.ts` (`isIndexed`, `deleteChatVector`), `src/db-path.ts`, `src/cli-exit.ts`.
 - `src/export-source.ts`, the shared export file reader.
 - New npm packages: `csv-parse` (used only by `table.ts`) and `entities` (used only by `html-text.ts`).
 - The importer must not import another platform's folder, the account registry, or any network client.
@@ -142,6 +142,7 @@ tests/
 - `src/cli-filters.ts`: accepts and lists `BUILTIN_PLATFORMS`.
 - `src/tool-registry.ts`: the `platform` description of `list_chats` lists `BUILTIN_PLATFORMS`.
 - `src/db.ts`: new read-only helper `getStoredChat`.
+- `src/vec-db.ts`: new helper `deleteChatVector(id)`: the delete that `upsertChatVector` already does, on its own.
 - `src/notify/redact.ts`: takes its names from `platform-labels.ts`.
 - `src/web/ui.ts`, `src/web/ui-chats.ts`: platform names in badges and tooltips.
 - `src/platforms/facebook/export/cli.ts`, `src/platforms/facebook/export/importer.ts`, `tests/facebook-export-import.test.ts`: import path of `openExport`.
@@ -450,6 +451,7 @@ When two rows have the same time, the one that comes first in the input counts a
 | 2 | Member name available | Among profiles with that name, the one in the most conversations; a tie or no match gives `unknown` |
 | 3 | Otherwise | The profile in at least twice as many conversations as every other one; none gives `unknown` |
 
+- Rule 3 needs at least one other profile to compare with. When the whole input holds a single profile, the owner is `unknown`: it may be the contact, and a wrong sent mark cannot be undone.
 - The owner's names are the names of that profile plus, under rule 2, the member name.
 - Rule 2 never falls back to rule 3: a wrong sent mark cannot be undone.
 
@@ -542,9 +544,9 @@ export function getStoredChat(platform: Platform, account: string, externalId: s
 
 ##### Batch / Job Contract
 - **Trigger**: `cli.ts`, after the whole input was checked and the archive opened.
-- **Per conversation, in one transaction**: `getStoredChat`, `decideChat`, `upsertChat`, then `insertMessage` for each message, oldest first. `inserted` counts as added; `updated` and `unchanged` count as already present.
+- **Per conversation, in one transaction**: `getStoredChat`, `decideChat`, `upsertChat`, then `insertMessage` for each message, oldest first. When the name of a stored chat changes, `deleteChatVector` runs in the same transaction, so a vector under the old name never outlives the rename. `inserted` counts as added; `updated` and `unchanged` count as already present.
 - **Origin**: no ingest scope is opened, so every event is recorded as `backfill`.
-- **Index, after all conversations**: when `isIndexed('messages')`, `embedNewMessages`. When `isIndexed('chats')`, `reembedChats` for stored chats whose name changed, then `embedNewChats`. Both receive all chats of the plan, so a run interrupted during indexing is completed by the next one. Chat ids are passed in groups of 500.
+- **Index, after all conversations**: when `isIndexed('messages')`, `embedNewMessages`. When `isIndexed('chats')`, `embedNewChats`, which gives new and renamed chats a vector, because both have none. Both helpers receive all chats of the plan, so a run interrupted before or during indexing is completed by the next one, renamed chats included. Chat ids are passed in groups of 500.
 - **Idempotency**: chats are keyed by conversation id and account, messages by content hash.
 - No `sync_state` row is written: an import is not a sync.
 
@@ -687,14 +689,14 @@ All data is built in the tests by `tests/helpers/linkedin-export.ts`; names and 
 - **table**: quoted commas, quotes and line breaks (2.4); lines above the header, one with a stray quote (2.2); each missing column named (2.7); file cut inside a quote and inside a row, invalid UTF-8 (2.8).
 - **rows**: older column sets and both recipient headers (2.3); time read as UTC with `TZ` set to another zone, 30 February unreadable (4.3, 4.11); attachment address absent from the row (9.2).
 - **html-text**: lists, paragraphs, links and entities (4.5); `<name@example.com>`, `<b@example.com>` and a lone `<p>` unchanged (4.6, 4.7); 1 MB of unclosed tags converted in linear time.
-- **owner**: the three rules, a tie, two different `Profile.csv` names, a name match that must not fall back to counts (3.1 to 3.6).
+- **owner**: the three rules, a tie, two different `Profile.csv` names, a name match that must not fall back to counts, a single profile without a member name stays unknown (3.1 to 3.6).
 - **plan**: pinned message id; repeats in one file kept and across files merged (6.3, 6.4); renamed contact and changed address keep the id (6.5); identical messages from owner and contact unmarked (3.8); each skip reason counted once (4.10 to 4.12).
 - **chat-rules**: one case per line of the name table, with names that hold commas (5.2 to 5.13).
 
 ### Integration Tests (`:memory:` archive)
 - Same export twice adds nothing; a newer export adds only new messages and keeps missing ones (6.1, 6.2, 6.6, 6.7).
 - Import with an unknown owner, then with `--me`: marks added, names corrected, no message added (3.9, 5.12, 5.13).
-- All events are `backfill` (7.6). With an index, new messages are embedded and a renamed chat gets a new vector; without one, none is created (7.3, 7.4). The embedder is replaced by a stub.
+- All events are `backfill` (7.6). With an index, new messages are embedded and a renamed chat gets a new vector; without one, none is created (7.3, 7.4). A run that stops after a rename and before indexing is completed by the next run: the chat has a vector under its new name. The embedder is replaced by a stub.
 - Imported chats are returned by the MCP handlers, CLI filters and web routes with `platform=linkedin` (7.1, 7.2).
 - Import-only behaviour: `sync linkedin` and `sync linkedin@x` answered without loading accounts or plugins (8.1); `sync all`, daemon, status and doctor silent about LinkedIn, also with a LinkedIn entry that names an unset variable and when it is the only entry (8.2 to 8.5); a plugin named `linkedin` refused (8.6); existing sync, watch, status and doctor tests unchanged (8.7).
 - `export-source`: a zip with altered bytes is refused with `verify` and read as before without it; the Facebook import tests pass unchanged.
