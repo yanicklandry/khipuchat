@@ -1,9 +1,14 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { openExport, type ExportSource } from '../src/export-source'
 import { CLOSED_ACCOUNT, nameKey, profileKey, usableName } from '../src/platforms/linkedin/export/names'
+import { readExport, type ReadFailure } from '../src/platforms/linkedin/export/read-export'
 import { readMemberName, readMessages, type ExportRow } from '../src/platforms/linkedin/export/rows'
 import {
-  cutAfter, MESSAGE_COLUMNS, messagesCsv, profileCsv,
-  type CsvOptions, type CsvRows, type MessageKey, type ProfileKey,
+  cutAfter, MESSAGE_COLUMNS, messagesCsv, profileCsv, replaceText, writeFolder, writeZip,
+  type CsvOptions, type CsvRows, type ExportFiles, type MessageKey, type ProfileKey, type ZipOptions,
 } from './helpers/linkedin-export'
 
 describe('names', () => {
@@ -369,11 +374,202 @@ describe('rows', () => {
       expect(member([])).toBeNull()
     })
 
+    it('gives null for a closed account, whose name is split over the two columns', () => {
+      expect(member([{ firstName: 'LinkedIn', lastName: 'Member' }])).toBeNull()
+    })
+
     it('gives null when the file is unreadable or has no name columns', () => {
       expect(readMemberName(Buffer.from(''))).toBeNull()
       expect(readMemberName(Buffer.from([0xff, 0xfe, 0x00]))).toBeNull()
       expect(readMemberName(cutAfter('"Tester')(profileCsv([{ headline: 'Tester, cut' }])))).toBeNull()
       expect(member([{}], { columns: ['firstName', 'headline'] })).toBeNull()
+    })
+  })
+})
+
+describe('readExport', () => {
+  let dir: string
+  beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'linkedin-export-')) })
+  afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
+
+  function openFolder(files: ExportFiles): Promise<ExportSource> {
+    const root = path.join(dir, 'export')
+    fs.mkdirSync(root)
+    writeFolder(root, files)
+    return openExport([root], { verify: true })
+  }
+  function openZip(files: ExportFiles, options?: ZipOptions): Promise<ExportSource> {
+    const file = path.join(dir, 'export.zip')
+    writeZip(file, files, options)
+    return openExport([file], { verify: true })
+  }
+  const INPUTS = [{ input: 'folder', open: openFolder }, { input: 'zip', open: openZip }]
+
+  /** A messages.csv with one message per text. */
+  const holding = (...contents: readonly string[]): string => messagesCsv(contents.map((content) => ({ content })))
+  const named = (firstName: string, lastName: string): string => profileCsv([{ firstName, lastName }])
+  const withoutDate = messagesCsv([{}], { columns: ['conversationId', 'from', 'content'] })
+  const cut = cutAfter('"Cut')(holding('Before', 'Cut, here'))
+
+  /** The message texts per file. */
+  async function contents(source: ExportSource): Promise<string[][]> {
+    const result = await readExport(source)
+    if (!result.ok) throw new Error(`expected rows, got ${result.failure.kind}`)
+    return result.files.map((rows) => rows.map((row) => row.content))
+  }
+  /** Compares the whole result, so that a failure holds no rows, no path and no error. */
+  async function expectFailure(source: ExportSource, failure: ReadFailure): Promise<void> {
+    expect(await readExport(source)).toStrictEqual({ ok: false, failure })
+  }
+
+  describe.each(INPUTS)('from a $input', ({ open }) => {
+    it('returns the rows of each message file, and the member name', async () => {
+      const first = messagesCsv([{ content: 'One' }, { content: 'Two', attachments: 'https://files.example.com/a' }])
+      const second = holding('Three')
+      const source = await open({ 'b/messages.csv': second, 'a/messages.csv': first, 'Profile.csv': profileCsv([{}]) })
+      const rows = [first, second].map((file) => {
+        const read = readMessages(Buffer.from(file))
+        return read.kind === 'ok' ? read.rows : null
+      })
+      expect(await readExport(source)).toStrictEqual({ ok: true, files: rows, memberName: 'Sam Sample' })
+      expect(rows.map((file) => file?.length)).toEqual([2, 1])
+    })
+
+    it('finds the files in any letter case and at any depth, and opens no other file', async () => {
+      const wanted = {
+        'Export/Part 1/Deep/MESSAGES.CSV': holding('Deep'),
+        'Export/messages.csv': holding('Middle'),
+        'Messages.csv': holding('Top'),
+        'Export/PROFILE.csv': profileCsv([{}]),
+      }
+      const source = await open({
+        ...wanted,
+        // Taking any of these would change the texts or the name, or give a failure.
+        'learning_coach_messages.csv': holding('Coach'),
+        'my messages.csv': holding('Mine'),
+        'messages.csv.bak': holding('Backup'),
+        'Other/messages.csv/other.csv': holding('In a folder with the name'),
+        'guide_messages.csv': holding('Guide'),
+        'Profile Summary.csv': named('Jane', 'Example'),
+        'Connections.csv': cut,
+        '__MACOSX/._messages.csv': Buffer.from([0, 5, 22, 7, 255]),
+      })
+      const opened: string[] = []
+      const watched = { ...source, read: (rel: string) => { opened.push(rel); return source.read(rel) } }
+      const result = await readExport(watched)
+      expect(result).toMatchObject({ ok: true, memberName: 'Sam Sample' })
+      expect(opened.sort()).toEqual(Object.keys(wanted).sort())
+      expect(await contents(source)).toEqual([['Deep'], ['Middle'], ['Top']])
+    })
+
+    it('gives a failure without any rows for one bad message file among good ones', async () => {
+      const files = { 'a/messages.csv': holding('One'), 'b/messages.csv': cut, 'c/messages.csv': holding('Three') }
+      await expectFailure(await open(files), { kind: 'damaged', file: 2, files: 3 })
+    })
+
+    it('says that there is no message file', async () => {
+      const source = await open({ 'Profile.csv': profileCsv([{}]), 'learning_coach_messages.csv': holding('Coach') })
+      await expectFailure(source, { kind: 'no-messages-file' })
+    })
+  })
+
+  describe('message files', () => {
+    it('come in path order by character code, whatever the order of the source', async () => {
+      // A locale would sort these another way: a, B, \u00e9, z.
+      const files: Record<string, string> = {
+        'z/messages.csv': holding('z'), '\u00e9/messages.csv': holding('\u00e9'),
+        'a/messages.csv': holding('a'), 'B/messages.csv': holding('B'),
+      }
+      const source: ExportSource = {
+        files: () => Object.freeze(Object.keys(files)),
+        groups: () => [],
+        read: async (rel) => Buffer.from(files[rel]),
+        resolve: () => null,
+      }
+      expect(await contents(source)).toEqual([['B'], ['a'], ['z'], ['\u00e9']])
+    })
+
+    it('without rows keep their place', async () => {
+      const source = await openFolder({ 'a/messages.csv': holding(), 'b/messages.csv': holding('One') })
+      expect(await contents(source)).toEqual([[], ['One']])
+    })
+
+    it('may all be without rows', async () => {
+      const source = await openFolder({ 'messages.csv': holding() })
+      expect(await readExport(source)).toStrictEqual({ ok: true, files: [[]], memberName: null })
+    })
+  })
+
+  describe('failures', () => {
+    it('name the missing columns, and count message files only', async () => {
+      const source = await openFolder({
+        'Connections.csv': 'x', 'Profile.csv': profileCsv([{}]), 'a/messages.csv': holding('One'),
+        'b/Profile.csv': profileCsv([{}]), 'c/messages.csv': withoutDate,
+      })
+      await expectFailure(source, { kind: 'missing-columns', file: 2, files: 2, columns: ['DATE'] })
+    })
+
+    it('report the first bad file in path order', async () => {
+      await expectFailure(
+        await openZip({ 'c/messages.csv': cut, 'b/messages.csv': withoutDate, 'a/messages.csv': holding('One') }),
+        { kind: 'missing-columns', file: 2, files: 3, columns: ['DATE'] },
+      )
+      await expectFailure(
+        await openFolder({ 'a/messages.csv': cut, 'b/messages.csv': withoutDate }),
+        { kind: 'damaged', file: 1, files: 2 },
+      )
+    })
+
+    const files = { 'a/messages.csv': holding('One'), 'b/messages.csv': holding('Two') }
+    it.each<[string, ZipOptions]>([
+      ['one changed letter', { alter: { 'b/messages.csv': replaceText('Two', 'Twa') } }],
+      ['packed data that is cut', { alterPacked: { 'b/messages.csv': (packed) => packed.subarray(0, 20) } }],
+      ['another length than stated', { statedLength: { 'b/messages.csv': 7 } }],
+    ])('call a zip entry damaged with %s', async (_case, options) => {
+      await expectFailure(await openZip(files, options), { kind: 'damaged', file: 2, files: 2 })
+    })
+
+    it('call a file damaged that can no longer be read', async () => {
+      const source = await openFolder(files)
+      fs.rmSync(path.join(dir, 'export', 'a'), { recursive: true })
+      await expectFailure(source, { kind: 'damaged', file: 1, files: 2 })
+    })
+  })
+
+  describe('member name', () => {
+    async function memberName(profiles: ExportFiles, options?: ZipOptions): Promise<string | null> {
+      const result = await readExport(await openZip({ 'messages.csv': holding('One'), ...profiles }, options))
+      // Whatever the profile files hold, the messages are read.
+      expect(result).toMatchObject({ ok: true, files: [[{ content: 'One' }]] })
+      return result.ok ? result.memberName : null
+    }
+
+    it('is not available without a profile file', async () => {
+      expect(await memberName({})).toBeNull()
+    })
+
+    it('is the same in files that differ only in letter case, spacing or Unicode form: the first one is returned', async () => {
+      expect(await memberName({
+        'c/Profile.csv': named('Ren\u00e9e', 'Roy'),
+        'b/PROFILE.CSV': named('RENE\u0301E', 'ROY'),
+        'a/profile.csv': named('Rene\u0301e ', ' roy'),
+      })).toBe('Rene\u0301e roy')
+    })
+
+    it.each<[string, string | Buffer]>([
+      ['another name', named('Jane', 'Example')],
+      ['no name', named('', ' ')],
+      ['no row', profileCsv([])],
+      ['the name of a closed account', named('LinkedIn', 'Member')],
+      ['no name columns', profileCsv([{}], { columns: ['headline'] })],
+      ['a table that is cut', cutAfter('"Tester')(profileCsv([{ headline: 'Tester, cut' }]))],
+    ])('is not available when one of two files holds %s', async (_case, other) => {
+      expect(await memberName({ 'a/Profile.csv': profileCsv([{}]), 'b/Profile.csv': other })).toBeNull()
+    })
+
+    it.each(['a/Profile.csv', 'b/Profile.csv'])('is not available when %s is a damaged zip entry', async (damaged) => {
+      const profiles = { 'a/Profile.csv': profileCsv([{}]), 'b/Profile.csv': profileCsv([{}]) }
+      expect(await memberName(profiles, { alter: { [damaged]: replaceText('Tester', 'Taster') } })).toBeNull()
     })
   })
 })

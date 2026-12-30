@@ -128,7 +128,7 @@
   - _Depends: 3.1, 3.2_
   - _Requirements: 2.3, 3.3, 4.1, 4.2, 4.3, 4.9, 4.11, 9.2_
 
-- [ ] 3.5 (P) Read all files of an export or give one failure
+- [x] 3.5 (P) Read all files of an export or give one failure
   - Take every message file and profile file by name, ignoring case and folder depth, in path order, and nothing else
   - Return all rows with the member name, or one failure: no message file, missing columns, or a damaged file, with the position of the file and never its path
   - Treat the member name as not available when a profile file is unreadable, has no name, or disagrees with another one
@@ -279,3 +279,4 @@
 - Task 5.4 must also add `linkedin` to the built-in names in `docs/PLUGINS.md` (about line 133); the design does not list that file.
 - `readTable`: a column found twice in the header makes the file damaged. Column names are compared in lower case; the module knows no LinkedIn names.
 - Rows (3.4): the message column keys are LinkedIn's own header names, so a missing column can be printed as is. `recipientProfiles` drops blank addresses and keeps repeats; `title`, `senderName` and `recipientText` are as in the file, or null when blank.
+- `readExport` (3.5): `files` holds the rows of each message file in path order (character codes), `[]` for a file without rows. A failure holds the position and total of message files only.
