@@ -97,3 +97,33 @@
 - Impact: medium
 - Reversible: no
 - Status: assumed
+
+## Gap analysis before the requirements are approved
+- Run: mya64936k6y6
+- Phase: validate-gap
+- Question: The requirements are generated but not approved. Should the gap analysis wait?
+- Decision: No. It ran on the generated requirements and changed neither them nor their approval.
+- Alternatives: stop until the requirements are approved
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## The real export was not opened
+- Run: mya64936k6y6
+- Phase: validate-gap
+- Question: May the analysis read the owner's own LinkedIn export to settle open points of the format?
+- Decision: No. The analysis used the format described in the brief and synthetic files. Points it could not settle are listed as research needed in research.md.
+- Alternatives: read the real export locally and record only facts about its format
+- Impact: low
+- Reversible: yes
+- Status: assumed
+
+## Recommended approach for the design
+- Run: mya64936k6y6
+- Phase: validate-gap
+- Question: Which implementation approach should the design start from?
+- Decision: Option C of research.md: a new LinkedIn importer that shares the existing zip and folder reading, and one platform list split into synced and import-only names. The design phase makes the final choice.
+- Alternatives: extend the Facebook importer and add exceptions for LinkedIn (A); build everything separately (B)
+- Impact: medium
+- Reversible: yes
+- Status: assumed
