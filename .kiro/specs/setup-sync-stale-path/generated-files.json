@@ -1,0 +1,20 @@
+{
+  "slug": "setup-sync-stale-path",
+  "implCompletedAt": "2026-12-30T13:25:56.429Z",
+  "files": [],
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "8c0236912db1f2a7dc484051ed0d3c210fb4b1e5e6fe522de1825f4a032d42e3"
+    },
+    {
+      "path": "design.md",
+      "sha256": "a869958ca3da0b925fd13baf4d9046cd20e4555b1b20870a4d2835993b30a067"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "7eba8bcf4348725a456abcc53c296619c189b890927fb2b2296ce2861dceb606"
+    }
+  ],
+  "acknowledgement": null
+}

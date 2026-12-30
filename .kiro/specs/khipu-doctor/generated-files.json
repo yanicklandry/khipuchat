@@ -1,0 +1,20 @@
+{
+  "slug": "khipu-doctor",
+  "implCompletedAt": "2026-12-30T13:25:56.428Z",
+  "files": [],
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "7cce596ede1a6dfae33e4a803cf016568bbe68602dc2f7e3c4b0b0989dbe973a"
+    },
+    {
+      "path": "design.md",
+      "sha256": "9d14980351e6ed3e878e325f07b27f56dc69cc0d366a5951a9b74c3b71d5123d"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "75c9290ff52a94a0b2635a13bb6bbaa2799303dcba5bc90aee96a0b69f73571b"
+    }
+  ],
+  "acknowledgement": null
+}
