@@ -1,10 +1,13 @@
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import Database from 'better-sqlite3-multiple-ciphers'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getDb, initDb } from '../src/db'
+import { LAUNCH_ENV } from '../src/db-path'
 import { openExport } from '../src/export-source'
-import { parseArgs, run, summaryLines, USAGE, type CliArgs, type CliIo } from '../src/platforms/linkedin/export/cli'
+import { main, parseArgs, run, summaryLines, unexpectedText, USAGE, type CliArgs, type CliIo } from '../src/platforms/linkedin/export/cli'
 import type { ImportPlan } from '../src/platforms/linkedin/export/plan'
 import type { PlanCounts } from '../src/platforms/linkedin/export/plan-messages'
 import { storePlan } from '../src/platforms/linkedin/export/store'
@@ -15,6 +18,8 @@ import {
 
 // The import needs no account set up: loading the registry fails every test of this file.
 vi.mock('../src/account-registry', () => { throw new Error('the account registry was loaded') })
+// The entry loads the .env of the run directory: never the one of this checkout.
+vi.mock('dotenv/config', () => ({}))
 
 const ME = 'https://www.linkedin.com/in/sam-sample'
 
@@ -396,7 +401,8 @@ describe('run', () => {
 
     it('--me matches nothing', async () => {
       expect(await start([folder(EXPORT), '--me', 'https://www.linkedin.com/in/jane-nobody'])).toEqual(failure(
-        'No profile in this export has the address given with --me. Nothing was imported.',
+        'No profile in this export has the address given with --me. Nothing was imported. ' +
+        'Give it as https://www.linkedin.com/in/...',
         ['exists', 'open', 'read', 'read']))
     })
   })
@@ -423,6 +429,11 @@ describe('run', () => {
   it.each(CAUGHT)('says that running again continues when storing fails: %s', async (_name, thrown, code) => {
     const outcome = await start([folder(EXPORT)], { store: () => Promise.reject(thrown) })
     expect(outcome).toMatchObject({ status: 1, out: [], err: [stopped(code)], calls: [...READ_ALL, 'store'] })
+  })
+
+  it.each(CAUGHT)('shows only a code of an error nobody expected: %s', (_name, thrown, code) => {
+    expect(unexpectedText(thrown))
+      .toBe(`The import failed on an unexpected error (error code: ${code}). Run it again: nothing is duplicated.`)
   })
 
   describe('with a real archive', () => {
@@ -452,5 +463,118 @@ describe('run', () => {
       })
       expect([count('chats'), count('messages')]).toEqual([2, 3])
     })
+  })
+
+  describe('main, with the real ports', () => {
+    const launched = LAUNCH_ENV['KHIPU_DB_PATH']
+    beforeEach(() => { fs.mkdirSync(path.join(dir, 'data')) })
+    afterEach(() => {
+      vi.restoreAllMocks()
+      if (launched === undefined) delete LAUNCH_ENV['KHIPU_DB_PATH']
+      else LAUNCH_ENV['KHIPU_DB_PATH'] = launched
+    })
+
+    it('creates no archive file when there are only drafts', async () => {
+      LAUNCH_ENV['KHIPU_DB_PATH'] = path.join(dir, 'data', 'archive.db')
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+      expect(await main([folder(ONLY_DRAFTS)])).toBe(0)
+      expect(log.mock.calls).toEqual(NOTHING.map((line) => [line]))
+      expect(fs.readdirSync(path.join(dir, 'data'))).toEqual([])
+    })
+
+    it('ends like every other command when the archive setting is a directory', async () => {
+      const occupied = path.join(dir, 'data')
+      LAUNCH_ENV['KHIPU_DB_PATH'] = occupied
+      const exit = vi.spyOn(process, 'exit').mockImplementation(() => { throw new Error('exit') })
+      const written = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      await main([folder(EXPORT)])
+      expect(exit.mock.calls).toEqual([[1]])
+      expect(written.mock.calls).toEqual([
+        [`KHIPU_DB_PATH "${occupied}" is a directory; set it to a file path such as ${path.join(occupied, 'khipuchat.db')}\n`],
+      ])
+      expect(fs.readdirSync(occupied)).toEqual([])
+    })
+  })
+
+  // Spawned from a copy of the project, so that its .env, its default archive and the run directory are temporary.
+  describe('the real command', () => {
+    const ROOT = path.join(__dirname, '..')
+    const TIMEOUT_MS = 30_000
+
+    let project: string
+    let runDir: string
+    let archive: string
+    beforeEach(() => {
+      project = path.join(dir, 'project')
+      runDir = path.join(dir, 'run')
+      archive = path.join(dir, 'data', 'archive.db')
+      fs.mkdirSync(runDir)
+      fs.cpSync(path.join(ROOT, 'src'), path.join(project, 'src'), { recursive: true })
+      for (const file of ['package.json', 'tsconfig.json']) fs.copyFileSync(path.join(ROOT, file), path.join(project, file))
+      fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(project, 'node_modules'))
+    })
+
+    function khipu(argv: readonly string[], env: NodeJS.ProcessEnv = {}) {
+      const tsx = path.join(ROOT, 'node_modules', '.bin', 'tsx')
+      const { status, stdout, stderr } = spawnSync(process.execPath, [tsx, path.join(project, 'src', 'khipu.ts'), ...argv], {
+        cwd: runDir,
+        env: { PATH: process.env['PATH'], HOME: dir, KHIPU_DB_PATH: archive, ...env },
+        input: '',
+        encoding: 'utf8',
+        timeout: TIMEOUT_MS,
+      })
+      return { status, stdout, stderr }
+    }
+
+    /** Neither the project nor the run directory may get an archive of its own. */
+    const strayArchives = (): readonly string[] =>
+      [project, runDir].flatMap((place) => fs.readdirSync(place)).filter((name) => name.includes('.db'))
+
+    it('stores an export given by a relative path, on a server, next to a broken account configuration', () => {
+      writeFolder(path.join(runDir, 'my export'), EXPORT)
+      fs.writeFileSync(path.join(runDir, 'khipu.config.json'), '{ not json')
+      // The project .env names the archive. The one of the run directory is loaded too, and must not redirect it.
+      fs.writeFileSync(path.join(project, '.env'), `KHIPU_DB_PATH=${archive}\n`)
+      fs.writeFileSync(path.join(runDir, '.env'), 'KHIPU_DB_PATH=stray.db\n')
+      const env = { KHIPU_DEPLOYMENT: 'server', KHIPU_DB_PATH: undefined }
+      expect(khipu(['import', 'linkedin-export', 'my export', '--account', 'work'], env))
+        .toEqual({ status: 0, stdout: `${DONE}\n${LEFT_OUT}\n`, stderr: '' })
+
+      const db = new Database(archive, { readonly: true })
+      try {
+        expect(db.prepare(`
+          SELECT c.platform, c.account, m.text, m.is_sender FROM messages m JOIN chats c ON c.id = m.chat_id
+          ORDER BY m.timestamp`).raw().all()).toEqual([
+          ['linkedin', 'work', 'Good morning', 0],
+          ['linkedin', 'work', 'Good evening', 1],
+          ['linkedin', 'work', 'Team lunch', 0],
+        ])
+      } finally {
+        db.close()
+      }
+      expect(strayArchives()).toEqual([])
+    }, TIMEOUT_MS + 5_000)
+
+    it('refuses a zip with one changed letter and creates no archive, with a LinkedIn account that lacks its variable', () => {
+      const file = zip(EXPORT, { alter: { 'messages.csv': replaceText('Good morning', 'Good mornins') } })
+      fs.writeFileSync(path.join(runDir, 'khipu.config.json'),
+        JSON.stringify({ accounts: { linkedin: { default: { TOKEN: '${LINKEDIN_UNSET_VARIABLE}' } } } }))
+      expect(khipu(['import', 'linkedin-export', file])).toEqual({
+        status: 1,
+        stdout: '',
+        stderr: 'messages.csv is damaged: it cannot be read to its end as a table. Nothing was imported. Download the export again.\n',
+      })
+      expect(fs.existsSync(path.dirname(archive))).toBe(false)
+      expect(strayArchives()).toEqual([])
+    }, TIMEOUT_MS + 5_000)
+
+    it('prints no text and no stack of an unexpected error', () => {
+      fs.writeFileSync(path.join(project, 'src', 'platforms', 'linkedin', 'export', 'plan.ts'),
+        "export function buildPlan() { throw Object.assign(new Error('Good morning'), { code: 'ERR_TEST' }) }\n")
+      expect(khipu(['import', 'linkedin-export', folder(EXPORT)]))
+        .toEqual({ status: 1, stdout: '', stderr: `${unexpectedText({ code: 'ERR_TEST' })}\n` })
+      expect(fs.existsSync(path.dirname(archive))).toBe(false)
+    }, TIMEOUT_MS + 5_000)
   })
 })

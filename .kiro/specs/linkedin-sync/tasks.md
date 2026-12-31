@@ -185,7 +185,7 @@
   - _Boundary: chat-rules_
   - _Requirements: 5.2, 5.4, 5.5, 5.6, 5.7, 5.8, 5.9, 5.10, 5.11, 5.12, 5.13_
 
-- [ ] 4. Storing and the import command
+- [x] 4. Storing and the import command
 - [x] 4.1 Store a plan in the archive
   - Write each conversation in one transaction: look up the stored chat, decide its type and name, save it, then insert its messages oldest first through the existing helpers
   - Remove the search vector of a renamed chat in the same transaction
@@ -221,7 +221,7 @@
   - _Depends: 3.5, 3.9, 4.2_
   - _Requirements: 1.1, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 2.5, 2.6, 2.7, 2.8, 2.9, 3.2, 3.6, 9.4_
 
-- [ ] 4.5 Offer the import as a `khipu import` target
+- [x] 4.5 Offer the import as a `khipu import` target
   - Register `linkedin-export` as an import target and list it in the general help and in the import help
   - Start and end the command like the other importers, with the real reader, archive and store connected and checksum verification switched on
   - Run the real command also on a zip in which one letter of a message was changed under the old checksum, so that the table itself stays valid: it exits with status 1 and creates no archive file

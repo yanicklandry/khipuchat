@@ -1,10 +1,17 @@
 // `khipu import linkedin-export`: its arguments, usage and output, and the order of its steps.
 // No text made here repeats a path, an address or a name the user typed, or the text of a caught error.
-import type { ExportSource } from '../../../export-source'
+// The real ports are wired only in main(); run() takes them injected for tests.
+// Stays above dotenv: LAUNCH_ENV must be captured before the run-directory .env is loaded.
+import { LAUNCH_ENV, resolveDbPathOrExit } from '../../../db-path'
+import 'dotenv/config'
+import fs from 'node:fs'
+import { runCli } from '../../../cli-exit'
+import { initDb } from '../../../db'
+import { openExport, type ExportSource } from '../../../export-source'
 import { buildPlan, type ImportPlan } from './plan'
 import type { PlanCounts } from './plan-messages'
 import { readExport, type ReadFailure } from './read-export'
-import type { StoreResult } from './store'
+import { storePlan, type StoreResult } from './store'
 
 export const USAGE = `Usage: khipu import linkedin-export <folder-or-zip> [--account <name>] [--me <address>]
 
@@ -102,7 +109,10 @@ export async function run(argv: readonly string[], io: CliIo): Promise<number> {
   const read = await readExport(source)
   if (!read.ok) return fail(failureText(read.failure))
   const planned = buildPlan(read.files, read.memberName, args.me)
-  if (!planned.ok) return fail('No profile in this export has the address given with --me. Nothing was imported.')
+  if (!planned.ok) {
+    return fail('No profile in this export has the address given with --me. Nothing was imported. ' +
+      'Give it as https://www.linkedin.com/in/...')
+  }
 
   const { plan } = planned
   let result: StoreResult = { added: 0, present: 0 }
@@ -137,4 +147,24 @@ function failureText(failure: ReadFailure): string {
 function errorCode(err: unknown): string {
   const code = (err as { readonly code?: unknown } | null | undefined)?.code
   return `error code: ${typeof code === 'string' && /^[A-Z0-9_]+$/.test(code) ? code : 'unknown'}`
+}
+
+/** For an error that run() does not expect: printed whole, it could show the text of a message. */
+export function unexpectedText(err: unknown): string {
+  return `The import failed on an unexpected error (${errorCode(err)}). Run it again: nothing is duplicated.`
+}
+
+export async function main(argv: readonly string[]): Promise<number> {
+  return run(argv, {
+    out: (line) => console.log(line),
+    err: (line) => console.error(line),
+    exists: (input) => fs.existsSync(input),
+    open: (input) => openExport([input], { verify: true }),
+    openArchive: () => { initDb(resolveDbPathOrExit({ env: LAUNCH_ENV })) },
+    store: storePlan,
+  })
+}
+
+if (require.main === module) {
+  void runCli(() => main(process.argv.slice(2)), { formatError: unexpectedText })
 }

@@ -427,3 +427,13 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## An archive setting that names a directory
+- Run: mya64936k6y6
+- Phase: impl
+- Question: The error table shows only an error code when the archive cannot be opened. When the archive setting names a directory, the shared resolver prints that path and stops the command. Change that for this import?
+- Decision: No. The path is the user's own setting, nothing from the export, and every other command prints the same line. The status is 1 and nothing is stored.
+- Alternatives: a second resolver that prints only a code
+- Impact: low
+- Reversible: yes
+- Status: assumed

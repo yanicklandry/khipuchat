@@ -92,6 +92,7 @@ const IMPORT_SCRIPTS: Record<string, string> = {
   'zalo-history': 'platforms/zalo/history/cli.ts',
   'facebook-export': 'platforms/facebook/export/cli.ts',
   'signal-daemon-log': 'platforms/signal/log-import/cli.ts',
+  'linkedin-export': 'platforms/linkedin/export/cli.ts',
 }
 
 // ── Help text ─────────────────────────────────────────────────────────────────
@@ -122,6 +123,8 @@ Operational commands:
                              Import Messenger history from Facebook's own exports
   import signal-daemon-log [<file>] [--dry-run]
                              Recover Signal messages from a signal-cli daemon log
+  import linkedin-export <folder-or-zip>
+                             Import LinkedIn messages from LinkedIn's own data export
   presence [status|report|install-agent|uninstall-agent|forget]
                              Phone and laptop location: together or apart, place, local time
   triage [test|replay|log|show|status|feedback]
@@ -227,6 +230,7 @@ Targets:
   zalo-history       Import DM history from the Zalo PC desktop app (macOS)
   facebook-export    Import Messenger history from Facebook's own exports (folder or zips)
   signal-daemon-log  Recover Signal messages from a signal-cli daemon log
+  linkedin-export    Import LinkedIn messages from LinkedIn's own data export (folder or zip)
 
 Run "khipu import zalo-history --help" (or another target) for options.`.trim(),
 

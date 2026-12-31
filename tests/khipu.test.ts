@@ -474,6 +474,18 @@ describe('resolveCommand: facebook-direct', () => {
     expect(resolveCommand(['import', '--help']).message).toMatch(/signal-daemon-log/)
   })
 
+  it('routes khipu import linkedin-export with every argument, --help included, and lists it (linkedin-sync 1.9)', () => {
+    for (const rest of [['my export.zip', '--account', 'work', '--me=x'], ['--help'], []]) {
+      expect(resolveCommand(['import', 'linkedin-export', ...rest])).toEqual({
+        kind: 'run', script: script('platforms/linkedin/export/cli.ts'), args: rest,
+      })
+    }
+    expect(resolveCommand([]).message).toMatch(/^  import linkedin-export <folder-or-zip>$/m)
+    const target = expect.stringMatching(/^  linkedin-export +\S/m)
+    expect(resolveCommand(['import'])).toMatchObject({ kind: 'error', exitCode: 1, message: target })
+    expect(resolveCommand(['import', '--help'])).toMatchObject({ kind: 'help', exitCode: 0, message: target })
+  })
+
   it('lists both in the usage texts', () => {
     expect(resolveCommand([]).message).toMatch(/import facebook-export/)
     expect(resolveCommand([]).message).toMatch(/facebook login\|status\|agent-plist/)
