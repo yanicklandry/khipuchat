@@ -70,8 +70,8 @@ LinkedIn is the first khipuchat platform that can be imported but not synced, so
 #### Acceptance Criteria
 1. Where `--me <profile-url>` is given, the LinkedIn Importer shall take the profile with that address as the owner.
 2. If the `--me` address matches no profile in the input, then the LinkedIn Importer shall say so, leave the archive unchanged, and exit with status 1.
-3. When `--me` is not given and the export holds the member's name in `Profile.csv`, the LinkedIn Importer shall take as the owner, among the profiles whose profile name is that name (ignoring letter case and surrounding spaces), the one that takes part in the most conversations.
-4. When `--me` is not given and no usable member name is available, the LinkedIn Importer shall take as the owner the profile that takes part in at least twice as many conversations as any other profile.
+3. When `--me` is not given and the export holds the member's name in `Profile.csv`, the LinkedIn Importer shall take as the owner, among the profiles whose profile name is that name (ignoring letter case and surrounding spaces), the one that takes part in the most conversations, unless any other profile takes part in more.
+4. When `--me` is not given and no usable member name is available, the LinkedIn Importer shall take as the owner the profile that takes part in at least twice as many conversations as any other profile and in more than half of all conversations, provided that the export gives recipient addresses.
 5. If several `Profile.csv` files give different names, or a `Profile.csv` is unreadable or holds no name, then the LinkedIn Importer shall treat the member name as not available.
 6. If the rule that applies does not lead to exactly one profile, then the LinkedIn Importer shall import the messages with none marked as sent by the owner, say that the owner was not recognised, tell the user to run the import again with `--me`, and exit with status 0.
 7. While the owner is known, the LinkedIn Importer shall mark as sent by the owner exactly the messages whose sender has the owner's profile address, except as stated in criterion 8.
@@ -105,7 +105,7 @@ LinkedIn is the first khipuchat platform that can be imported but not synced, so
 3. The LinkedIn Importer shall count each profile address once as a participant, all closed accounts of a conversation together as one, and a name without an address only when it differs from the owner's name and from the name of every profile address in that conversation.
 4. When a chat is already stored as a group, the LinkedIn Importer shall keep it a group.
 5. When the export gives a conversation title, the LinkedIn Importer shall use it as the chat name.
-6. When there is no title and no other participant wrote, the LinkedIn Importer shall name the chat with the recipient text of the owner's newest message, unless that text is empty or only `LinkedIn Member`.
+6. When there is no title and no other participant wrote, the LinkedIn Importer shall name the chat with the recipient text of the owner's newest message, unless that text is empty or only `LinkedIn Member`, or lists a closed account while the chat has a stored name that criterion 8 would keep.
 7. When neither criterion 5 nor criterion 6 gives a name, the LinkedIn Importer shall name the chat with the names of the other participants, each taken from that participant's newest message.
 8. If criterion 7 applies and an other participant has no usable name, then the LinkedIn Importer shall keep the chat's stored name when there is one, unless that name is `LinkedIn Member` or lists the owner's name among its names.
 9. If criterion 8 leaves no stored name to keep, then the LinkedIn Importer shall use the names that are known, or `LinkedIn Member` when none is known.

@@ -469,7 +469,11 @@ describe('readExport', () => {
 
     it('says that there is no message file', async () => {
       const source = await open({ 'Profile.csv': profileCsv([{}]), 'learning_coach_messages.csv': holding('Coach') })
-      await expectFailure(source, { kind: 'no-messages-file' })
+      await expectFailure(source, { kind: 'no-messages-file', zips: false })
+    })
+
+    it('tells a folder that only holds the downloaded zip files', async () => {
+      await expectFailure(await open({ 'Export part 1.ZIP': 'not opened' }), { kind: 'no-messages-file', zips: true })
     })
   })
 

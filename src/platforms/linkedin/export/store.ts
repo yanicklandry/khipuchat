@@ -20,11 +20,17 @@ export interface StoreResult {
   readonly added: number
   /** Messages already there, also those that only got their sent mark now. */
   readonly present: number
+  /** False when a text could not be added to an existing semantic index: the next import tries again. */
+  readonly indexComplete: boolean
 }
 
-interface StoredConversation extends StoreResult {
+interface StoredConversation extends Omit<StoreResult, 'indexComplete'> {
   readonly chatId: number
 }
+
+/** Failures after which indexing stops: then it is the model that does not work, not one text. */
+const MAX_INDEX_FAILURES = 5
+class IndexUnavailableError extends Error {}
 
 /**
  * Rejects at the first conversation that fails. Those before it stay stored, and the next import adds the rest.
@@ -32,23 +38,34 @@ interface StoredConversation extends StoreResult {
  */
 export async function storePlan(plan: ImportPlan, account: string): Promise<StoreResult> {
   const stored = plan.conversations.map((conv) => storeConversation(conv, plan.owner, account))
-  await updateIndex(stored.map(({ chatId }) => chatId))
+  const indexComplete = await updateIndex(stored.map(({ chatId }) => chatId))
   return {
     added: stored.reduce((sum, { added }) => sum + added, 0),
     present: stored.reduce((sum, { present }) => sum + present, 0),
+    indexComplete,
   }
 }
 
 /**
  * Adds what has no vector yet, to an existing index only. Takes all chats of the plan, not only the changed ones:
- * an earlier import may have stopped after storing them.
+ * an earlier import may have stopped after storing them. Returns whether nothing failed. A failure is not printed:
+ * its text can hold a path, and without a working model there would be one for every message.
  */
-async function updateIndex(chatIds: readonly number[]): Promise<void> {
-  for (let start = 0; start < chatIds.length; start += INDEX_GROUP_SIZE) {
-    const group = chatIds.slice(start, start + INDEX_GROUP_SIZE)
-    if (isIndexed('messages')) await embedNewMessages(group)
-    if (isIndexed('chats')) await embedNewChats(group)
+async function updateIndex(chatIds: readonly number[]): Promise<boolean> {
+  let failures = 0
+  const onFailure = (): void => {
+    if (++failures >= MAX_INDEX_FAILURES) throw new IndexUnavailableError()
   }
+  try {
+    for (let start = 0; start < chatIds.length; start += INDEX_GROUP_SIZE) {
+      const group = chatIds.slice(start, start + INDEX_GROUP_SIZE)
+      if (isIndexed('messages')) await embedNewMessages(group, onFailure)
+      if (isIndexed('chats')) await embedNewChats(group, onFailure)
+    }
+  } catch (err) {
+    if (!(err instanceof IndexUnavailableError)) throw err
+  }
+  return failures === 0
 }
 
 /** All or nothing. Immediate, because a sync that writes between the first read and write would make it fail. */

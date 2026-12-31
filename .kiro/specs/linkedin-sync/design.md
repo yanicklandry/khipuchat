@@ -450,8 +450,8 @@ When two rows have the same time, the one that comes first in the input counts a
 | Rule | Applies when | Owner |
 |---|---|---|
 | 1 | `--me` given | The profile with that key; none gives `me-not-found` |
-| 2 | Member name available | Among profiles with that name, the one in the most conversations; a tie or no match gives `unknown` |
-| 3 | Otherwise | The profile in at least twice as many conversations as every other one; none gives `unknown` |
+| 2 | Member name available | Among profiles with that name, the one in the most conversations; a tie, no match, or any other profile in more conversations gives `unknown` |
+| 3 | Otherwise | The profile in at least twice as many conversations as every other one and in more than half of all; none, or no recipient address in the input, gives `unknown` |
 
 - Rule 3 needs at least one other profile to compare with. When the whole input holds a single profile, the owner is `unknown`: it may be the contact, and a wrong sent mark cannot be undone.
 - The owner's names are the names of that profile plus, under rule 2, the member name.

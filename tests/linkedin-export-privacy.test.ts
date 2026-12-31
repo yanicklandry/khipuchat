@@ -252,13 +252,15 @@ describe('an import shows nothing private, stays offline and leaves its input as
     expect(again).toMatchObject({ status: 0, printed: expect.stringContaining(' 0 messages added, 5 already present') })
   })
 
-  it('when a text and a chat cannot be indexed: only the row numbers of the archive', async () => {
+  it('when a text and a chat cannot be indexed, on errors that hold a path and the text', async () => {
     createIndex()
-    vi.mocked(embed).mockRejectedValueOnce(new Error('no vector'))
-    vi.mocked(embedOne).mockRejectedValueOnce(new Error('no vector'))
+    const error = new Error(`Load model from ${dir}/Fenwick/model.onnx failed: Pelican breakfast`)
+    vi.mocked(embed).mockRejectedValueOnce(error)
+    vi.mocked(embedOne).mockRejectedValueOnce(error)
     const { status, printed } = await importRun([folder(EXPORT)])
     expect(status).toBe(0)
-    expect(printed).toMatch(/message \d+ failed(.|\n)*chat \d+ failed(.|\n)* 5 messages added/)
+    expect(printed).toMatch(/^Done: .* 5 messages added(.|\n)*Semantic search does not find all/)
+    expect(printed).not.toContain('model.onnx')
   })
 
   const narrow = messagesCsv([GREETING], { columns: ['from', 'to', 'title', 'content'] })

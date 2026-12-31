@@ -1,7 +1,12 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import Database from 'better-sqlite3-multiple-ciphers'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getDb, initDb, searchMessages } from '../src/db'
 import { embed, EmbeddingsClosedError, embedOne } from '../src/embeddings'
 import { embedNewChats, embedNewMessages } from '../src/index-embeddings'
+import { decideChat } from '../src/platforms/linkedin/export/chat-rules'
 import { buildPlan, type ImportPlan } from '../src/platforms/linkedin/export/plan'
 import { readMessages } from '../src/platforms/linkedin/export/rows'
 import { storePlan, type StoreResult } from '../src/platforms/linkedin/export/store'
@@ -22,6 +27,11 @@ vi.mock('../src/embeddings', async (original) => ({
 vi.mock('../src/index-embeddings', async (original) => {
   const real = await original<typeof import('../src/index-embeddings')>()
   return { ...real, embedNewMessages: vi.fn(real.embedNewMessages), embedNewChats: vi.fn(real.embedNewChats) }
+})
+// The real rules, so that a test can act between the first read and the first write of a conversation.
+vi.mock('../src/platforms/linkedin/export/chat-rules', async (original) => {
+  const real = await original<typeof import('../src/platforms/linkedin/export/chat-rules')>()
+  return { ...real, decideChat: vi.fn(real.decideChat) }
 })
 
 type Row = CsvRows<MessageKey>[number]
@@ -99,7 +109,7 @@ beforeEach(() => {
 
 describe('a first import', () => {
   it('stores one chat per conversation, each with its messages oldest first', async () => {
-    expect(await load(EXPORT, SAM)).toEqual({ added: 5, present: 0 })
+    expect(await load(EXPORT, SAM)).toEqual({ added: 5, present: 0, indexComplete: true })
 
     expect(chats()).toMatchObject([
       { external_id: 'c-direct', name: 'Jane Example', type: 'private' },
@@ -154,7 +164,7 @@ describe('a first import', () => {
   })
 
   it('stores nothing for a plan without a conversation', async () => {
-    expect(await load([{ ...GREETING, draft: 'Yes' }])).toEqual({ added: 0, present: 0 })
+    expect(await load([{ ...GREETING, draft: 'Yes' }])).toEqual({ added: 0, present: 0, indexComplete: true })
     expect(chats()).toEqual([])
   })
 
@@ -176,7 +186,7 @@ describe('another import', () => {
     await load(EXPORT, me)
     const before = snapshot()
 
-    expect(await load(EXPORT, me)).toEqual({ added: 0, present: 5 })
+    expect(await load(EXPORT, me)).toEqual({ added: 0, present: 5, indexComplete: true })
     expect(snapshot()).toEqual(before)
   })
 
@@ -190,7 +200,7 @@ describe('another import', () => {
       // Jane has a new name and address: still the same message.
       { ...GREETING, from: 'Jane Newname', senderProfile: `${JANE}-newname` },
     ]
-    expect(await load(newer, SAM)).toEqual({ added: 3, present: 1 })
+    expect(await load(newer, SAM)).toEqual({ added: 3, present: 1, indexComplete: true })
 
     expect(chats().map(({ external_id }) => external_id)).toEqual(['c-direct', 'c-team', 'c-new'])
     expect(texts()).toEqual([
@@ -201,7 +211,7 @@ describe('another import', () => {
 
   it('into another account keeps the two apart', async () => {
     await load(EXPORT, SAM)
-    expect(await load(EXPORT, null, 'work')).toEqual({ added: 5, present: 0 })
+    expect(await load(EXPORT, null, 'work')).toEqual({ added: 5, present: 0, indexComplete: true })
 
     // Neither the names nor the marks come from the chats of the other account.
     expect(names()).toEqual(['Jane Example', 'Alex Test, Jane Example'])
@@ -214,12 +224,12 @@ describe('another import', () => {
 
 describe('the owner known in only one of two imports', () => {
   it('adds the marks and corrects the names when it is the later one', async () => {
-    expect(await load(EXPORT)).toEqual({ added: 5, present: 0 })
+    expect(await load(EXPORT)).toEqual({ added: 5, present: 0, indexComplete: true })
     expect(names()).toEqual(['Jane Example, Sam Sample', 'Alex Test, Sam Sample, Jane Example'])
     expect(sentTexts()).toEqual([])
     const ids = chats().map(({ id }) => id)
 
-    expect(await load(EXPORT, SAM)).toEqual({ added: 0, present: 5 })
+    expect(await load(EXPORT, SAM)).toEqual({ added: 0, present: 5, indexComplete: true })
 
     expect(names()).toEqual(['Jane Example', 'Alex Test, Jane Example'])
     expect(chats().map(({ id }) => id)).toEqual(ids)
@@ -231,7 +241,7 @@ describe('the owner known in only one of two imports', () => {
     await load(EXPORT, SAM)
     const before = snapshot()
 
-    expect(await load(EXPORT)).toEqual({ added: 0, present: 5 })
+    expect(await load(EXPORT)).toEqual({ added: 0, present: 5, indexComplete: true })
     expect(snapshot()).toEqual(before)
   })
 })
@@ -251,7 +261,7 @@ describe('the search vector of a chat', () => {
     giveVectors()
 
     const joining = fromJane(9, 'Count me in', { ...FROM_ALEX, title: 'Lunch plans' })
-    expect(await load([joining, ...titled], SAM)).toEqual({ added: 1, present: 5 })
+    expect(await load([joining, ...titled], SAM)).toEqual({ added: 1, present: 5, indexComplete: true })
     expect(chats()[0].type).toBe('group')
     expect(withoutVector()).toEqual([])
   })
@@ -280,7 +290,7 @@ describe('a failure inside a conversation', () => {
     expect(origins()).toHaveLength(6)
 
     getDb().exec('DROP TRIGGER failing')
-    expect(await load(newer, SAM)).toEqual({ added: 2, present: 6 })
+    expect(await load(newer, SAM)).toEqual({ added: 2, present: 6, indexComplete: true })
     expect(names()).toEqual(['Jane Example', 'Alex Test, Jane Example'])
     expect(sentTexts()).toEqual(['Good evening', 'Fine by me'])
   })
@@ -294,6 +304,32 @@ describe('a failure inside a conversation', () => {
     expect(names()).toEqual(['Jane Example'])
     expect(origins()).toHaveLength(3)
   })
+})
+
+it('a sync that writes during the import waits, and does not make it fail', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'linkedin-store-'))
+  const file = path.join(dir, 'archive.db')
+  initDb(file)
+  const sync = new Database(file, { timeout: 0 })
+  const { decideChat: decide } = await vi.importActual<typeof import('../src/platforms/linkedin/export/chat-rules')>(
+    '../src/platforms/linkedin/export/chat-rules')
+  let blocked: unknown
+  vi.mocked(decideChat).mockImplementationOnce((...args) => {
+    try {
+      sync.prepare("INSERT INTO chats (name, type, platform, external_id) VALUES ('x', 'private', 'telegram', 'x')").run()
+    } catch (err) {
+      blocked = err
+    }
+    return decide(...args)
+  })
+  try {
+    expect(await load(EXPORT, SAM)).toMatchObject({ added: 5 })
+    expect(blocked).toMatchObject({ code: 'SQLITE_BUSY' })
+  } finally {
+    sync.close()
+    initDb(':memory:')
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 describe('the semantic index', () => {
@@ -319,7 +355,7 @@ describe('the semantic index', () => {
 
   it('gets the new messages with a text and the new chats, and the counts stay the same', async () => {
     createIndex('messages', 'chats')
-    expect(await load(EXPORT, SAM)).toEqual({ added: 5, present: 0 })
+    expect(await load(EXPORT, SAM)).toEqual({ added: 5, present: 0, indexComplete: true })
 
     expect(indexed('messages')).toEqual(MESSAGE_TEXTS)
     expect(indexed('chats')).toEqual(CHAT_TEXTS)
@@ -352,7 +388,7 @@ describe('the semantic index', () => {
     expect(indexed('chats')).toEqual(['Jane Example, Sam Sample. Good evening. Good morning'])
 
     given.length = 0
-    expect(await load([GREETING, REPLY], SAM)).toEqual({ added: 0, present: 2 })
+    expect(await load([GREETING, REPLY], SAM)).toEqual({ added: 0, present: 2, indexComplete: true })
     expect(given).toEqual([CHAT_TEXTS[0]])
     expect(indexed('chats')).toEqual([CHAT_TEXTS[0]])
   })
@@ -397,7 +433,7 @@ describe('the semantic index', () => {
       expect(texts()).toHaveLength(6)
       expect(indexed('chats')).toEqual([])
 
-      expect(await load(newer, SAM)).toEqual({ added: 0, present: 6 })
+      expect(await load(newer, SAM)).toEqual({ added: 0, present: 6, indexComplete: true })
       expect(indexed('messages')).toEqual([...MESSAGE_TEXTS, 'Any news?'])
       expect(indexed('chats')).toEqual(['Jane Example. Any news?. Good evening. Good morning', CHAT_TEXTS[1]])
     },
@@ -407,19 +443,30 @@ describe('the semantic index', () => {
     createIndex('messages', 'chats')
     vi.mocked(embed).mockRejectedValueOnce(new Error('no vector'))
     vi.mocked(embedOne).mockRejectedValueOnce(new Error('no vector'))
-    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
-    try {
-      expect(await load(EXPORT, SAM)).toEqual({ added: 5, present: 0 })
-      expect(log).toHaveBeenCalledTimes(2)
-    } finally {
-      log.mockRestore()
-    }
+    expect(await load(EXPORT, SAM)).toEqual({ added: 5, present: 0, indexComplete: false })
     expect(indexed('messages')).toEqual(MESSAGE_TEXTS.slice(1))
     expect(indexed('chats')).toEqual(CHAT_TEXTS.slice(1))
 
     await load(EXPORT, SAM)
     expect(indexed('messages')).toEqual(MESSAGE_TEXTS)
     expect(indexed('chats')).toEqual(CHAT_TEXTS)
+  })
+
+  it('is given up without a word when the model does not work, with everything stored', async () => {
+    createIndex('messages', 'chats')
+    vi.mocked(embed).mockRejectedValue(new Error('Load model from /home/sam/model.onnx failed'))
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const rows = Array.from({ length: 40 }, (_, n) => fromJane(n, `Hello ${n}`))
+    try {
+      expect(await load(rows)).toEqual({ added: 40, present: 0, indexComplete: false })
+      expect(embed).toHaveBeenCalledTimes(5)
+      expect(log).not.toHaveBeenCalled()
+    } finally {
+      log.mockRestore()
+      vi.mocked(embed).mockImplementation(async (input: string[]) => input.map(vectorOf))
+    }
+    expect(await load(rows)).toEqual({ added: 0, present: 40, indexComplete: true })
+    expect(indexed('messages')).toHaveLength(40)
   })
 
   it('receives all chats of the plan in groups of 500', async () => {
@@ -429,8 +476,8 @@ describe('the semantic index', () => {
 
     const ids = chats().map(({ id }) => id)
     const groups = [[ids.slice(0, 500)], [ids.slice(500, 1000)], [ids.slice(1000)]]
-    expect(vi.mocked(embedNewMessages).mock.calls).toEqual(groups)
-    expect(vi.mocked(embedNewChats).mock.calls).toEqual(groups)
+    expect(vi.mocked(embedNewMessages).mock.calls.map(([ids]) => [ids])).toEqual(groups)
+    expect(vi.mocked(embedNewChats).mock.calls.map(([ids]) => [ids])).toEqual(groups)
     expect(indexed('messages')).toHaveLength(1001)
     expect(withoutVector()).toEqual([])
   })

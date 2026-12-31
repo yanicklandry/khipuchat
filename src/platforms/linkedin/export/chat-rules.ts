@@ -6,7 +6,7 @@
  */
 import type { ChatType } from '../../../db'
 import { CLOSED_ACCOUNT, nameKey, usableName } from './names'
-import type { Owner, Participant } from './people'
+import { listsClosedAccount, type Owner, type Participant } from './people'
 import type { PlannedConversation } from './plan'
 
 /** The chat of this conversation as it is in the archive. */
@@ -42,12 +42,15 @@ const typeFor = (others: number): ChatType => (others > 1 ? 'group' : 'private')
 function nameFromOthers(
   ownerRecipientText: string | null, others: readonly Participant[], owner: Owner, stored: StoredChat | null,
 ): string {
+  const storedName = stored !== null && usableName(stored.name) !== null && !listsOwner(stored.name, owner) ? stored.name : null
   const recipients = usableName(ownerRecipientText)
-  if (recipients !== null && !others.some(({ wrote }) => wrote)) return recipients
+  if (recipients !== null && !others.some(({ wrote }) => wrote)) {
+    // Somebody closed their account since: the stored name may still have theirs.
+    return listsClosedAccount(recipients) ? storedName ?? recipients : recipients
+  }
 
   const allNamed = others.length > 0 && others.every(({ name }) => name !== null)
-  const keepStored = !allNamed && stored !== null && usableName(stored.name) !== null && !listsOwner(stored.name, owner)
-  return keepStored ? stored.name : joinedNames(others)
+  return allNamed ? joinedNames(others) : storedName ?? joinedNames(others)
 }
 
 /** The known names, in the order of the participants. */

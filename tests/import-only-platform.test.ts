@@ -99,7 +99,7 @@ async function createArchive(withLinkedIn: boolean): Promise<void> {
     if (file.kind !== 'ok') throw new Error(file.kind)
     const plan = buildPlan([file.rows], null, null)
     if (!plan.ok) throw new Error(plan.reason)
-    for (const account of ['default', 'work']) expect(await storePlan(plan.plan, account)).toEqual({ added: 1, present: 0 })
+    for (const account of ['default', 'work']) expect(await storePlan(plan.plan, account)).toEqual({ added: 1, present: 0, indexComplete: true })
   } finally {
     database.close()
   }

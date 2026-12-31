@@ -545,10 +545,10 @@ khipu import linkedin-export <folder-or-zip> --account work    # store under ano
 khipu import linkedin-export <folder-or-zip> --me https://www.linkedin.com/in/your-address
 ```
 
-The import prints only counts, never names or messages. LinkedIn needs no entry in `khipu.config.json` and no credentials.
+Import exports of different dates one at a time, oldest first, not together in one folder: a member who changed their profile address in between would look like two people. The import prints only counts, never names or messages. LinkedIn needs no entry in `khipu.config.json` and no credentials.
 
-- **New messages:** they reach the archive only when you request a new export and import it. `khipu sync` and the sync daemon leave LinkedIn out. Importing again, or importing both parts, creates no duplicates.
-- **Messages you sent:** the import normally finds which profile is yours from the export itself. If it cannot, it says so and marks no message as sent: run it again with `--me` and your profile address, in the form `https://www.linkedin.com/in/...` (`www`, not a country address). Check the address first: a wrong one marks someone else's messages as sent by you, and importing again cannot correct that.
+- **New messages:** they reach the archive only when you request a new export and import it. `khipu sync` and the sync daemon leave LinkedIn out. Importing again, or importing both parts of an export, creates no duplicates.
+- **Messages you sent:** the import normally finds which profile is yours from the export itself. If there is any doubt, it says so and marks no message as sent: run it again with `--me` and your profile address, in the form `https://www.linkedin.com/in/...` (`www`, not a country address). Check the address first: a wrong one marks someone else's messages as sent by you, and importing again cannot correct that.
 - **Attachments:** they are not imported. A message that held only an attachment is kept as an entry without text.
 - **Edited messages:** a message edited between two exports is kept in both versions.
 - **Left out:** drafts, empty rows and rows with an unreadable date. The import counts them.

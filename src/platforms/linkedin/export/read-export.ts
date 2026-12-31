@@ -9,7 +9,8 @@ import { nameKey } from './names'
 import { readMemberName, readMessages, type ExportRow } from './rows'
 
 export type ReadFailure =
-  | { readonly kind: 'no-messages-file' }
+  /** `zips`: the input is a folder that holds zip files, which are not opened. */
+  | { readonly kind: 'no-messages-file'; readonly zips: boolean }
   | { readonly kind: 'missing-columns'; readonly file: number; readonly files: number; readonly columns: readonly string[] }
   | { readonly kind: 'damaged'; readonly file: number; readonly files: number }
 
@@ -21,7 +22,7 @@ export type ReadResult =
 /** Reads every message file before it returns any row. The first bad one in path order is the failure. */
 export async function readExport(source: ExportSource): Promise<ReadResult> {
   const paths = filesNamed(source, 'messages.csv')
-  if (paths.length === 0) return { ok: false, failure: { kind: 'no-messages-file' } }
+  if (paths.length === 0) return { ok: false, failure: { kind: 'no-messages-file', zips: source.files().some((path) => /\.zip$/i.test(path)) } }
 
   const files: (readonly ExportRow[])[] = []
   for (const [index, path] of paths.entries()) {

@@ -27,6 +27,8 @@ export interface ProfileInfo {
   readonly names: ReadonlySet<string>
   readonly displayName: string | null
   readonly conversations: ReadonlySet<string>
+  /** Whether this address is among the recipients of any row. */
+  readonly received: boolean
 }
 
 export type ProfileIndex = ReadonlyMap<string, ProfileInfo>
@@ -35,6 +37,7 @@ export type ProfileIndex = ReadonlyMap<string, ProfileInfo>
 interface Evidence {
   readonly names: Set<string>
   readonly conversations: Set<string>
+  received: boolean
   /** Newest row it sent. */
   own?: ExportRow
   /** Newest row whose recipient text is its name. */
@@ -48,7 +51,7 @@ const LISTED_CLOSED_ACCOUNT = new RegExp(`, ?${nameKey(CLOSED_ACCOUNT)} ?,`)
 export function indexProfiles(rows: readonly ExportRow[]): ProfileIndex {
   const found = new Map<string, Evidence>()
   const see = (profile: string, row: ExportRow): Evidence => {
-    const evidence = found.get(profile) ?? { names: new Set(), conversations: new Set() }
+    const evidence = found.get(profile) ?? { names: new Set(), conversations: new Set(), received: false }
     found.set(profile, evidence)
     evidence.conversations.add(row.conversationId)
     return evidence
@@ -61,15 +64,17 @@ export function indexProfiles(rows: readonly ExportRow[]): ProfileIndex {
     }
     for (const profile of row.recipientProfiles) {
       const recipient = see(profile, row)
+      recipient.received = true
       if (!namesOneRecipient(row)) continue
       addName(recipient.names, row.recipientText)
       recipient.addressed = newer(recipient.addressed, row)
     }
   }
-  return new Map([...found].map(([profile, { names, conversations, own, addressed }]) => [profile, {
+  return new Map([...found].map(([profile, { names, conversations, received, own, addressed }]) => [profile, {
     names,
     displayName: usableName(own?.senderName ?? null) ?? usableName(addressed?.recipientText ?? null),
     conversations,
+    received,
   }]))
 }
 
@@ -163,9 +168,12 @@ function byNewest(a: ExportRow, b: ExportRow): number {
 
 /** Whether the whole recipient text is the name of one profile: a closed account has a name but no address. */
 function namesOneRecipient({ recipientProfiles, recipientText }: ExportRow): boolean {
-  if (recipientProfiles.length !== 1) return false
-  const text = recipientText ?? ''
-  return !text.includes(',') || !LISTED_CLOSED_ACCOUNT.test(`,${nameKey(text)},`)
+  return recipientProfiles.length === 1 && !listsClosedAccount(recipientText ?? '')
+}
+
+/** Whether a recipient text of several names holds a closed account. */
+export function listsClosedAccount(text: string): boolean {
+  return text.includes(',') && LISTED_CLOSED_ACCOUNT.test(`,${nameKey(text)},`)
 }
 
 function addName(names: Set<string>, text: string | null): void {

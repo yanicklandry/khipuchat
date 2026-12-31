@@ -160,26 +160,31 @@ describe('summaryLines', () => {
     'Run it again with your profile address: --me https://www.linkedin.com/in/... (nothing is duplicated).'
 
   it('gives the counts in two lines', () => {
-    expect(summaryLines(counts, { added: 340, present: 56 }, true)).toEqual([DONE, LEFT_OUT])
+    expect(summaryLines(counts, { added: 340, present: 56, indexComplete: true }, true)).toEqual([DONE, LEFT_OUT])
   })
 
   it('adds the rows without a conversation id only when there are any', () => {
-    expect(summaryLines({ ...counts, noConversation: 1 }, { added: 340, present: 56 }, true))
+    expect(summaryLines({ ...counts, noConversation: 1 }, { added: 340, present: 56, indexComplete: true }, true))
       .toEqual([DONE, LEFT_OUT, 'Skipped: 1 rows without a conversation id.'])
   })
 
   it('ends with the note when the owner is unknown', () => {
-    expect(summaryLines({ ...counts, noConversation: 7 }, { added: 340, present: 56 }, false))
+    expect(summaryLines({ ...counts, noConversation: 7 }, { added: 340, present: 56, indexComplete: true }, false))
       .toEqual([DONE, LEFT_OUT, 'Skipped: 7 rows without a conversation id.', NOTE])
   })
 
+  it('says that the search index is not complete', () => {
+    expect(summaryLines(counts, { added: 340, present: 56, indexComplete: false }, true))
+      .toEqual([DONE, LEFT_OUT, expect.stringMatching(/^Semantic search does not find all .* Import again/)])
+  })
+
   it.each([{ added: 1, present: 0 }, { added: 0, present: 1 }])('gives the note for any message: %j', (result) => {
-    expect(summaryLines(counts, result, false)).toContain(NOTE)
+    expect(summaryLines(counts, { ...result, indexComplete: true }, false)).toContain(NOTE)
   })
 
   it('gives only zeros and no note when there was no message', () => {
     const none: PlanCounts = { conversations: 0, drafts: 0, badDates: 0, empty: 0, noConversation: 0 }
-    expect(summaryLines(none, { added: 0, present: 0 }, false)).toEqual([
+    expect(summaryLines(none, { added: 0, present: 0, indexComplete: true }, false)).toEqual([
       'Done: 0 conversations read, 0 messages added, 0 already present.',
       'Left out: 0 drafts, 0 rows with an unreadable date, 0 empty rows.',
     ])
@@ -261,7 +266,7 @@ describe('run', () => {
         calls.push('store')
         stored.push({ plan, account })
         if (ports.store) return ports.store(plan, account)
-        return { added: plan.conversations.reduce((sum, conv) => sum + conv.messages.length, 0), present: 0 }
+        return { added: plan.conversations.reduce((sum, conv) => sum + conv.messages.length, 0), present: 0, indexComplete: true }
       },
     }
     const status = await run(argv, io)

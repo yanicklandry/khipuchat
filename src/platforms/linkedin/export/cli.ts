@@ -17,6 +17,8 @@ export const USAGE = `Usage: khipu import linkedin-export <folder-or-zip> [--acc
 
 Imports your LinkedIn messages from LinkedIn's own data export, a zip file or
 its unpacked folder. Contacts no LinkedIn server. Re-running never duplicates.
+Import exports of different dates one at a time, oldest first, never in one
+folder.
 
 Request the export at https://www.linkedin.com/mypreferences/d/download-my-data
 and choose "Download larger data archive": the other choice has no messages.
@@ -73,6 +75,10 @@ export function summaryLines(counts: PlanCounts, result: StoreResult, ownerKnown
     `Left out: ${counts.drafts} drafts, ${counts.badDates} rows with an unreadable date, ${counts.empty} empty rows.`,
   ]
   if (counts.noConversation > 0) lines.push(`Skipped: ${counts.noConversation} rows without a conversation id.`)
+  if (!result.indexComplete) {
+    lines.push('Semantic search does not find all of these messages yet, because the search index could not be ' +
+      'completed. Import again to complete it (nothing is duplicated).')
+  }
   if (!ownerKnown && result.added + result.present > 0) {
     lines.push('Your profile was not recognised, so this import marked no message as sent by you. ' +
       'Run it again with your profile address: --me https://www.linkedin.com/in/... (nothing is duplicated).')
@@ -115,7 +121,7 @@ export async function run(argv: readonly string[], io: CliIo): Promise<number> {
   }
 
   const { plan } = planned
-  let result: StoreResult = { added: 0, present: 0 }
+  let result: StoreResult = { added: 0, present: 0, indexComplete: true }
   if (plan.conversations.length > 0) {
     try {
       io.openArchive()
@@ -133,6 +139,9 @@ export async function run(argv: readonly string[], io: CliIo): Promise<number> {
 }
 
 function failureText(failure: ReadFailure): string {
+  if (failure.kind === 'no-messages-file' && failure.zips) {
+    return 'No messages.csv found, but there are zip files inside. Give one of those zip files instead.'
+  }
   if (failure.kind === 'no-messages-file') {
     return 'No messages.csv found: this file holds no messages. ' +
       'LinkedIn may deliver the export in several parts, and the messages may be in another one.'

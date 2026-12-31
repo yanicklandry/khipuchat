@@ -101,6 +101,15 @@ describe('name of a chat, by line of the name table', () => {
       expect(nameOf({ participants: silent, ownerRecipientText, stored: 'Old name' })).toBe(ownerRecipientText)
     })
 
+    it('does not replace a stored name once it lists a closed account', () => {
+      const ownerRecipientText = 'LinkedIn Member,Alex Test'
+      const participants = [SELF, person('Alex Test', false), { ...CLOSED, wrote: false }]
+      expect(nameOf({ participants, ownerRecipientText, stored: 'Jane Example,Alex Test' })).toBe('Jane Example,Alex Test')
+      expect(nameOf({ participants, ownerRecipientText })).toBe(ownerRecipientText)
+      expect(nameOf({ participants, ownerRecipientText, stored: 'LinkedIn Member' })).toBe(ownerRecipientText)
+      expect(nameOf({ participants, ownerRecipientText, stored: 'Alex Test, Sam Sample' })).toBe(ownerRecipientText)
+    })
+
     it('is used when there is no other participant', () => {
       expect(nameOf({ participants: [SELF], ownerRecipientText: 'Jane Example' })).toBe('Jane Example')
     })
