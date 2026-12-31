@@ -501,6 +501,15 @@ describe('findOwner', () => {
       expect(findOwner(profiles, 'Sam Sample', null)).toEqual(known(SAM, 'sam sample'))
     })
 
+    it.each([[1], [2]])('is unknown for a namesake in an export without recipient addresses: in %i conversations', (count) => {
+      const rows = [
+        row({ senderProfile: SAM, senderName: 'Sam Sample', conversationId: 'c1' }),
+        ...Array.from({ length: count + 1 }, (_, i) =>
+          row({ senderProfile: ALEX, senderName: 'Sam Sample', conversationId: `other ${i}` })),
+      ]
+      expect(findOwner(indexProfiles(rows), 'Sam Sample', null)).toEqual(UNKNOWN)
+    })
+
     it('is unknown when anybody is in more conversations: the one with that name is then a namesake', () => {
       const profiles = active([JANE, 'Sam Sample-Doe', 3], [SAM, 'Sam Sample', 2])
       expect(findOwner(profiles, 'Sam Sample', null)).toEqual(UNKNOWN)
@@ -523,7 +532,7 @@ describe('findOwner', () => {
     it('counts conversations, not messages', () => {
       const profiles = indexProfiles([
         ...Array.from({ length: 5 }, () => row({ senderProfile: ALEX, senderName: 'Sam Sample' })),
-        fromSam({ conversationId: 'c2' }), fromSam({ conversationId: 'c3' }),
+        fromSam({ conversationId: 'c2' }), toSam({ conversationId: 'c3' }),
       ])
       expect(findOwner(profiles, 'Sam Sample', null)).toEqual(known(SAM, 'sam sample'))
     })
@@ -562,6 +571,15 @@ describe('findOwner', () => {
       expect(findOwner(profiles, null, null)).toEqual(recognised ? known(SAM, 'sam sample') : UNKNOWN)
     })
 
+    it('is unknown for a profile that never was a recipient, although somebody else was', () => {
+      const rows = [
+        row({ senderProfile: JANE, conversationId: 'c1' }), row({ senderProfile: JANE, conversationId: 'c2' }),
+        row({ senderProfile: JANE, conversationId: 'c3' }),
+        row({ senderProfile: ALEX, recipientProfiles: [SAM], conversationId: 'c4' }),
+      ]
+      expect(findOwner(indexProfiles(rows), null, null)).toEqual(UNKNOWN)
+    })
+
     it('is unknown when no row has a recipient address: the member is then only seen where they wrote', () => {
       const wrote = (senderProfile: string, conversationId: string): ExportRow => row({ senderProfile, conversationId })
       // Sam is in all three conversations, but the file shows it only for c1.
@@ -582,7 +600,7 @@ describe('findOwner', () => {
     it('gives an owner without names when none was seen', () => {
       const profiles = indexProfiles([
         row({ senderProfile: SAM, recipientProfiles: [JANE], conversationId: 'c1' }),
-        row({ senderProfile: SAM, recipientProfiles: [ALEX], conversationId: 'c2' }),
+        row({ senderProfile: ALEX, recipientProfiles: [SAM], conversationId: 'c2' }),
       ])
       expect(findOwner(profiles, null, null)).toEqual(known(SAM))
     })

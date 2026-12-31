@@ -31,15 +31,13 @@ export function findOwner(profiles: ProfileIndex, memberName: string | null, me:
     const key = nameKey(memberName)
     const [first, second] = ranked.filter(([, info]) => info.names.has(key))
     // The member takes part in every conversation, so somebody more active means that this is a namesake.
-    if (first === undefined || activity(first) < activity(ranked[0]!)) return { kind: 'unknown' }
+    if (first === undefined || !received(first) || activity(first) < activity(ranked[0]!)) return { kind: 'unknown' }
     return second === undefined || activity(first) > activity(second) ? known(first) : { kind: 'unknown' }
   }
 
-  // Without any recipient address the member is only seen where they wrote, and a contact may look more active.
-  if (!ranked.some(([, { received }]) => received)) return { kind: 'unknown' }
   // A single profile may be the contact, so without anybody to compare with there is no owner.
   const [first, second] = ranked
-  if (first === undefined || second === undefined) return { kind: 'unknown' }
+  if (first === undefined || second === undefined || !received(first)) return { kind: 'unknown' }
   const all = new Set(ranked.flatMap(([, { conversations }]) => [...conversations])).size
   const clear = activity(first) >= 2 * activity(second) && 2 * activity(first) > all
   return clear ? known(first) : { kind: 'unknown' }
@@ -49,6 +47,12 @@ export function findOwner(profiles: ProfileIndex, memberName: string | null, me:
 function known([profile, { names }]: Entry): OwnerResult {
   return { kind: 'known', owner: { profile, names } }
 }
+
+/**
+ * Whether the counts can be trusted for this profile. In an export without recipient addresses, everybody is only
+ * seen where they wrote, and a contact may look more active than the member.
+ */
+const received = ([, info]: Entry): boolean => info.received
 
 const activity = ([, { conversations }]: Entry): number => conversations.size
 

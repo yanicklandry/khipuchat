@@ -140,7 +140,8 @@ export async function run(argv: readonly string[], io: CliIo): Promise<number> {
 
 function failureText(failure: ReadFailure): string {
   if (failure.kind === 'no-messages-file' && failure.zips) {
-    return 'No messages.csv found, but there are zip files inside. Give one of those zip files instead.'
+    return 'No messages.csv found: this folder holds zip files, which are not opened. Give one of them instead. ' +
+      'If it holds no messages, they are in another part of the export.'
   }
   if (failure.kind === 'no-messages-file') {
     return 'No messages.csv found: this file holds no messages. ' +

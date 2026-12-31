@@ -452,6 +452,22 @@ describe('the semantic index', () => {
     expect(indexed('chats')).toEqual(CHAT_TEXTS)
   })
 
+  it('gets all other texts when many of the first ones fail', async () => {
+    createIndex('messages', 'chats')
+    vi.mocked(embed).mockImplementation(async (input: string[]) => {
+      if (input[0]!.startsWith('Bad')) throw new Error('no vector')
+      return input.map(vectorOf)
+    })
+    const rows = Array.from({ length: 30 }, (_, n) => fromJane(n, `${n < 20 ? 'Bad' : 'Good'} ${n}`))
+    try {
+      expect(await load(rows)).toEqual({ added: 30, present: 0, indexComplete: false })
+    } finally {
+      vi.mocked(embed).mockImplementation(async (input: string[]) => input.map(vectorOf))
+    }
+    expect(indexed('messages')).toEqual(Array.from({ length: 10 }, (_, n) => `Good ${n + 20}`))
+    expect(withoutVector()).toEqual([])
+  })
+
   it('is given up without a word when the model does not work, with everything stored', async () => {
     createIndex('messages', 'chats')
     vi.mocked(embed).mockRejectedValue(new Error('Load model from /home/sam/model.onnx failed'))
@@ -459,7 +475,8 @@ describe('the semantic index', () => {
     const rows = Array.from({ length: 40 }, (_, n) => fromJane(n, `Hello ${n}`))
     try {
       expect(await load(rows)).toEqual({ added: 40, present: 0, indexComplete: false })
-      expect(embed).toHaveBeenCalledTimes(5)
+      // The first message, and then a plain text to see that it is the model.
+      expect(embed).toHaveBeenCalledTimes(2)
       expect(log).not.toHaveBeenCalled()
     } finally {
       log.mockRestore()

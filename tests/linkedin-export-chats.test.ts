@@ -106,8 +106,16 @@ describe('name of a chat, by line of the name table', () => {
       const participants = [SELF, person('Alex Test', false), { ...CLOSED, wrote: false }]
       expect(nameOf({ participants, ownerRecipientText, stored: 'Jane Example,Alex Test' })).toBe('Jane Example,Alex Test')
       expect(nameOf({ participants, ownerRecipientText })).toBe(ownerRecipientText)
-      expect(nameOf({ participants, ownerRecipientText, stored: 'LinkedIn Member' })).toBe(ownerRecipientText)
+      for (const stored of ['LinkedIn Member', 'LinkedIn Member,LinkedIn Member', 'Alex Test,LinkedIn Member']) {
+        expect(nameOf({ participants, ownerRecipientText, stored })).toBe(ownerRecipientText)
+      }
       expect(nameOf({ participants, ownerRecipientText, stored: 'Alex Test, Sam Sample' })).toBe(ownerRecipientText)
+    })
+
+    it('keeps a stored name when it lists a closed account and somebody else wrote', () => {
+      const values: Case = { participants: [SELF, ALEX], ownerRecipientText: 'Alex Test,LinkedIn Member' }
+      expect(nameOf({ ...values, stored: 'Alex Test, Jane Example' })).toBe('Alex Test, Jane Example')
+      expect(nameOf(values)).toBe('Alex Test')
     })
 
     it('is used when there is no other participant', () => {

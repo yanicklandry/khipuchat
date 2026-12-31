@@ -64,8 +64,8 @@ function countUnindexed(): number {
 
 // ── Exported sync-integration helpers ─────────────────────────────────────────
 
-/** Called for each row that cannot be embedded. When it throws, indexing stops with that error. */
-export type EmbedFailureHandler = (kind: 'message' | 'chat', id: number, err: unknown) => void
+/** Called for each row that cannot be embedded, and awaited. When it fails, indexing stops with that error. */
+export type EmbedFailureHandler = (kind: 'message' | 'chat', id: number, err: unknown) => void | Promise<void>
 
 const logFailure: EmbedFailureHandler = (kind, id, err) => {
   console.error(`[embed] ${kind} ${id} failed:`, err)
@@ -95,7 +95,7 @@ export async function embedNewMessages(chatIds: number[], onFailure = logFailure
       upsertMessageVector(row.id, vec)
     } catch (err) {
       if (err instanceof EmbeddingsClosedError) throw err
-      onFailure('message', row.id, err)
+      await onFailure('message', row.id, err)
     }
   }
 }
@@ -131,7 +131,7 @@ export async function embedNewChats(chatIds: number[], onFailure = logFailure): 
       if (vec) upsertChatVector(chat.id, vec)
     } catch (err) {
       if (err instanceof EmbeddingsClosedError) throw err
-      onFailure('chat', chat.id, err)
+      await onFailure('chat', chat.id, err)
     }
   }
 }

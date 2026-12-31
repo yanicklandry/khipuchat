@@ -58,7 +58,7 @@ LinkedIn is the first khipuchat platform that can be imported but not synced, so
 3. The LinkedIn Importer shall accept exports that lack the attachment and draft columns, and exports that name the recipient address column `RECIPIENT PROFILE URL` or `RECIPIENT PROFILE URLS`.
 4. When a field holds commas, quotes or line breaks inside quotes, the LinkedIn Importer shall read it as one value.
 5. The LinkedIn Importer shall read and check every `messages.csv` of the input before it stores any message.
-6. If the input holds no `messages.csv`, then the LinkedIn Importer shall say that this file holds no messages and that LinkedIn may deliver the export in several parts, leave the archive unchanged, and exit with status 1.
+6. If the input holds no `messages.csv`, then the LinkedIn Importer shall say that this file holds no messages and that LinkedIn may deliver the export in several parts (or, when the input holds zip files, that one of these must be given instead), leave the archive unchanged, and exit with status 1.
 7. If a `messages.csv` lacks the conversation id, sender, date or content column, then the LinkedIn Importer shall name each missing column, leave the archive unchanged, and exit with status 1.
 8. If a `messages.csv` cannot be read to its end as a valid table, then the LinkedIn Importer shall say so, leave the archive unchanged, and exit with status 1.
 9. When every `messages.csv` is valid but holds no message to import, the LinkedIn Importer shall print its counts and exit with status 0.
@@ -70,8 +70,8 @@ LinkedIn is the first khipuchat platform that can be imported but not synced, so
 #### Acceptance Criteria
 1. Where `--me <profile-url>` is given, the LinkedIn Importer shall take the profile with that address as the owner.
 2. If the `--me` address matches no profile in the input, then the LinkedIn Importer shall say so, leave the archive unchanged, and exit with status 1.
-3. When `--me` is not given and the export holds the member's name in `Profile.csv`, the LinkedIn Importer shall take as the owner, among the profiles whose profile name is that name (ignoring letter case and surrounding spaces), the one that takes part in the most conversations, unless any other profile takes part in more.
-4. When `--me` is not given and no usable member name is available, the LinkedIn Importer shall take as the owner the profile that takes part in at least twice as many conversations as any other profile and in more than half of all conversations, provided that the export gives recipient addresses.
+3. When `--me` is not given and the export holds the member's name in `Profile.csv`, the LinkedIn Importer shall take as the owner, among the profiles whose profile name is that name (ignoring letter case and surrounding spaces), the one that takes part in the most conversations, unless any other profile takes part in more or the profile is never among the recipient addresses.
+4. When `--me` is not given and no usable member name is available, the LinkedIn Importer shall take as the owner the profile that takes part in at least twice as many conversations as any other profile and in more than half of all conversations that give a profile address, provided that the profile is among the recipient addresses.
 5. If several `Profile.csv` files give different names, or a `Profile.csv` is unreadable or holds no name, then the LinkedIn Importer shall treat the member name as not available.
 6. If the rule that applies does not lead to exactly one profile, then the LinkedIn Importer shall import the messages with none marked as sent by the owner, say that the owner was not recognised, tell the user to run the import again with `--me`, and exit with status 0.
 7. While the owner is known, the LinkedIn Importer shall mark as sent by the owner exactly the messages whose sender has the owner's profile address, except as stated in criterion 8.
@@ -105,7 +105,7 @@ LinkedIn is the first khipuchat platform that can be imported but not synced, so
 3. The LinkedIn Importer shall count each profile address once as a participant, all closed accounts of a conversation together as one, and a name without an address only when it differs from the owner's name and from the name of every profile address in that conversation.
 4. When a chat is already stored as a group, the LinkedIn Importer shall keep it a group.
 5. When the export gives a conversation title, the LinkedIn Importer shall use it as the chat name.
-6. When there is no title and no other participant wrote, the LinkedIn Importer shall name the chat with the recipient text of the owner's newest message, unless that text is empty or only `LinkedIn Member`, or lists a closed account while the chat has a stored name that criterion 8 would keep.
+6. When there is no title and no other participant wrote, the LinkedIn Importer shall name the chat with the recipient text of the owner's newest message, unless that text is empty or only `LinkedIn Member`, or lists a closed account while the chat has a stored name that criterion 8 would keep and that lists none.
 7. When neither criterion 5 nor criterion 6 gives a name, the LinkedIn Importer shall name the chat with the names of the other participants, each taken from that participant's newest message.
 8. If criterion 7 applies and an other participant has no usable name, then the LinkedIn Importer shall keep the chat's stored name when there is one, unless that name is `LinkedIn Member` or lists the owner's name among its names.
 9. If criterion 8 leaves no stored name to keep, then the LinkedIn Importer shall use the names that are known, or `LinkedIn Member` when none is known.
@@ -132,7 +132,7 @@ LinkedIn is the first khipuchat platform that can be imported but not synced, so
 #### Acceptance Criteria
 1. When an import has finished, the khipuchat system shall return LinkedIn chats and messages through MCP, the CLI and the web UI, with the same listing, search and filter options as other platforms.
 2. The khipuchat system shall accept `linkedin` wherever a surface filters by platform.
-3. Where a semantic index exists, the LinkedIn Importer shall add the imported messages and chats to it, so that semantic search finds them without another command.
+3. Where a semantic index exists, the LinkedIn Importer shall add the imported messages and chats to it, so that semantic search finds them without another command. If a text cannot be added, then the LinkedIn Importer shall keep the messages, say once that the index is not complete, without the text of the error, and exit with status 0; it shall stop indexing when the model itself does not work.
 4. If no semantic index exists, then the LinkedIn Importer shall finish the import without creating one.
 5. The web UI shall show LinkedIn chats with the label `LinkedIn` and a platform icon or, when no icon is available, its usual letter fallback.
 6. When LinkedIn messages are imported, the khipuchat system shall record them as past messages, so that they start no triage, notification or action.

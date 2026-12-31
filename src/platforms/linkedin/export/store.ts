@@ -5,6 +5,7 @@
  * No ingest scope is opened and no sync time is written: an import is not a sync, and its messages are past ones.
  */
 import { getDb, getStoredChat, insertMessage, upsertChat, type Platform } from '../../../db'
+import { embed, EmbeddingsClosedError } from '../../../embeddings'
 import { embedNewChats, embedNewMessages } from '../../../index-embeddings'
 import { deleteChatVector, isIndexed } from '../../../vec-db'
 import { decideChat } from './chat-rules'
@@ -28,8 +29,6 @@ interface StoredConversation extends Omit<StoreResult, 'indexComplete'> {
   readonly chatId: number
 }
 
-/** Failures after which indexing stops: then it is the model that does not work, not one text. */
-const MAX_INDEX_FAILURES = 5
 class IndexUnavailableError extends Error {}
 
 /**
@@ -52,9 +51,16 @@ export async function storePlan(plan: ImportPlan, account: string): Promise<Stor
  * its text can hold a path, and without a working model there would be one for every message.
  */
 async function updateIndex(chatIds: readonly number[]): Promise<boolean> {
-  let failures = 0
-  const onFailure = (): void => {
-    if (++failures >= MAX_INDEX_FAILURES) throw new IndexUnavailableError()
+  let failed = false
+  /** The first failure tells whether only that text fails, or the model does not work and indexing must stop. */
+  const onFailure = async (): Promise<void> => {
+    if (failed) return
+    failed = true
+    try {
+      await embed(['Hello'])
+    } catch (err) {
+      throw err instanceof EmbeddingsClosedError ? err : new IndexUnavailableError()
+    }
   }
   try {
     for (let start = 0; start < chatIds.length; start += INDEX_GROUP_SIZE) {
@@ -65,7 +71,7 @@ async function updateIndex(chatIds: readonly number[]): Promise<boolean> {
   } catch (err) {
     if (!(err instanceof IndexUnavailableError)) throw err
   }
-  return failures === 0
+  return !failed
 }
 
 /** All or nothing. Immediate, because a sync that writes between the first read and write would make it fail. */

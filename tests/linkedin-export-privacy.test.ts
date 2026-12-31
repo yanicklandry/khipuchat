@@ -354,7 +354,7 @@ describe('the source files of the importer', () => {
   const DATABASE = [path.join(SRC, 'db.ts'), 'better-sqlite3-multiple-ciphers']
   /** The allowed dependencies of the design: a new one belongs there first. */
   const ALLOWED = new Set([
-    ...['db', 'index-embeddings', 'vec-db', 'db-path', 'cli-exit', 'export-source'].map((name) => path.join(SRC, `${name}.ts`)),
+    ...['db', 'embeddings', 'index-embeddings', 'vec-db', 'db-path', 'cli-exit', 'export-source'].map((name) => path.join(SRC, `${name}.ts`)),
     'csv-parse/sync', 'entities', 'dotenv/config', 'node:fs', 'node:crypto',
   ])
   const NETWORK_MODULE = /^(node:)?(https?|http2|net|tls|dgram|dns|undici|axios|got|ws|node-fetch|cross-fetch)(\/|$)/

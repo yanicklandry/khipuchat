@@ -42,14 +42,17 @@ const typeFor = (others: number): ChatType => (others > 1 ? 'group' : 'private')
 function nameFromOthers(
   ownerRecipientText: string | null, others: readonly Participant[], owner: Owner, stored: StoredChat | null,
 ): string {
-  const storedName = stored !== null && usableName(stored.name) !== null && !listsOwner(stored.name, owner) ? stored.name : null
+  const keepStored = stored !== null && usableName(stored.name) !== null && !listsOwner(stored.name, owner)
+  const storedName = keepStored ? stored.name : null
   const recipients = usableName(ownerRecipientText)
   if (recipients !== null && !others.some(({ wrote }) => wrote)) {
-    // Somebody closed their account since: the stored name may still have theirs.
-    return listsClosedAccount(recipients) ? storedName ?? recipients : recipients
+    // Somebody closed their account: the stored name may still have theirs, unless it lists a closed account too.
+    const better = listsClosedAccount(recipients) && storedName !== null && !listsClosedAccount(storedName)
+    return better ? storedName : recipients
   }
 
-  const allNamed = others.length > 0 && others.every(({ name }) => name !== null)
+  // A closed account that never wrote is only in the recipient text, not among the others.
+  const allNamed = others.length > 0 && others.every(({ name }) => name !== null) && !listsClosedAccount(recipients ?? '')
   return allNamed ? joinedNames(others) : storedName ?? joinedNames(others)
 }
 

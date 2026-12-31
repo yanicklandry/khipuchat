@@ -38,7 +38,7 @@
 - Triage, notification and action logic. Imported messages are recorded as `backfill`, which these features already ignore.
 
 ### Allowed Dependencies
-- `src/db.ts` exports, `src/index-embeddings.ts`, `src/vec-db.ts` (`isIndexed`, `deleteChatVector`), `src/db-path.ts`, `src/cli-exit.ts`.
+- `src/db.ts` exports, `src/index-embeddings.ts`, `src/embeddings.ts` (only to tell a model that does not work from a bad text), `src/vec-db.ts` (`isIndexed`, `deleteChatVector`), `src/db-path.ts`, `src/cli-exit.ts`.
 - `src/export-source.ts`, the shared export file reader.
 - New npm packages: `csv-parse` (used only by `table.ts`) and `entities` (used only by `html-text.ts`).
 - The importer must not import another platform's folder, the account registry, or any network client.
@@ -450,8 +450,8 @@ When two rows have the same time, the one that comes first in the input counts a
 | Rule | Applies when | Owner |
 |---|---|---|
 | 1 | `--me` given | The profile with that key; none gives `me-not-found` |
-| 2 | Member name available | Among profiles with that name, the one in the most conversations; a tie, no match, or any other profile in more conversations gives `unknown` |
-| 3 | Otherwise | The profile in at least twice as many conversations as every other one and in more than half of all; none, or no recipient address in the input, gives `unknown` |
+| 2 | Member name available | Among profiles with that name, the one in the most conversations; a tie, no match, any other profile in more conversations, or a profile that is never a recipient gives `unknown` |
+| 3 | Otherwise | The profile in at least twice as many conversations as every other one and in more than half of all; none, or a profile that is never a recipient, gives `unknown` |
 
 - Rule 3 needs at least one other profile to compare with. When the whole input holds a single profile, the owner is `unknown`: it may be the contact, and a wrong sent mark cannot be undone.
 - The owner's names are the names of that profile plus, under rule 2, the member name.
@@ -577,7 +577,7 @@ export function run(argv: readonly string[], io: CliIo): Promise<number>
 ```typescript
 // read-export.ts
 export type ReadFailure =
-  | { readonly kind: 'no-messages-file' }
+  | { readonly kind: 'no-messages-file'; readonly zips: boolean }
   | { readonly kind: 'missing-columns'; readonly file: number; readonly files: number; readonly columns: readonly string[] }
   | { readonly kind: 'damaged'; readonly file: number; readonly files: number }
 export type ReadResult =
@@ -673,7 +673,7 @@ No table, column or index changes.
 |---|---|---|---|
 | Argument error | Reason and usage; an unknown option is named without its value | not opened | 1 |
 | Input missing, or not a folder or zip | Says which of the two | not opened | 1 |
-| No `messages.csv` | This file holds no messages; LinkedIn may deliver the export in several parts | not opened | 1 |
+| No `messages.csv` | This file holds no messages; LinkedIn may deliver the export in several parts. For a folder of zip files: give one of them instead | not opened | 1 |
 | Missing columns | Names each missing column | not opened | 1 |
 | Damaged `messages.csv` | It cannot be read to its end as a table; download the export again | not opened | 1 |
 | `--me` matches nothing | No profile in this export has that address | not opened | 1 |
