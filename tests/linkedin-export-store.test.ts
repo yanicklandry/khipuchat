@@ -1,10 +1,28 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getDb, initDb, searchMessages } from '../src/db'
+import { embed, EmbeddingsClosedError, embedOne } from '../src/embeddings'
+import { embedNewChats, embedNewMessages } from '../src/index-embeddings'
 import { buildPlan, type ImportPlan } from '../src/platforms/linkedin/export/plan'
 import { readMessages } from '../src/platforms/linkedin/export/rows'
 import { storePlan, type StoreResult } from '../src/platforms/linkedin/export/store'
-import { getUnindexedChats, upsertChatVector } from '../src/vec-db'
+import { getUnindexedChats, isIndexed, upsertChatVector, upsertEmbeddingMeta } from '../src/vec-db'
 import { messagesCsv, type CsvRows, type MessageKey } from './helpers/linkedin-export'
+
+// Stands in for the model, which is never loaded: vector n holds the number n, the nth text given to it.
+const { given, vectorOf } = vi.hoisted(() => {
+  const given: string[] = []
+  return { given, vectorOf: (text: string) => new Float32Array(384).fill(given.push(text)) }
+})
+vi.mock('../src/embeddings', async (original) => ({
+  ...await original<typeof import('../src/embeddings')>(),
+  embed: vi.fn(async (input: string[]) => input.map(vectorOf)),
+  embedOne: vi.fn(async (text: string) => vectorOf(text)),
+}))
+// The real helpers, watched to see the groups they receive.
+vi.mock('../src/index-embeddings', async (original) => {
+  const real = await original<typeof import('../src/index-embeddings')>()
+  return { ...real, embedNewMessages: vi.fn(real.embedNewMessages), embedNewChats: vi.fn(real.embedNewChats) }
+})
 
 type Row = CsvRows<MessageKey>[number]
 
@@ -275,5 +293,152 @@ describe('a failure inside a conversation', () => {
     await expect(load(EXPORT, SAM)).rejects.toThrow('disk trouble')
     expect(names()).toEqual(['Jane Example'])
     expect(origins()).toHaveLength(3)
+  })
+})
+
+describe('the semantic index', () => {
+  type Index = 'chats' | 'messages'
+  const MESSAGE_TEXTS = ['Good morning', 'Good evening', 'Team lunch', 'Fine by me']
+  const CHAT_TEXTS = [
+    'Jane Example. Good evening. Good morning',
+    'Alex Test, Jane Example. Fine by me. Team lunch',
+  ]
+
+  const createIndex = (...tables: Index[]): void => {
+    for (const table of tables) upsertEmbeddingMeta(table, 1)
+  }
+  /** The text behind each stored vector, in the order of the rows. */
+  const indexed = (table: Index): string[] => (getDb()
+    .prepare(`SELECT embedding FROM vec_${table} ORDER BY rowid`).pluck().all() as Buffer[])
+    .map((vector) => given[vector.readFloatLE(0) - 1] ?? 'an earlier text')
+
+  beforeEach(() => {
+    given.length = 0
+    vi.clearAllMocks()
+  })
+
+  it('gets the new messages with a text and the new chats, and the counts stay the same', async () => {
+    createIndex('messages', 'chats')
+    expect(await load(EXPORT, SAM)).toEqual({ added: 5, present: 0 })
+
+    expect(indexed('messages')).toEqual(MESSAGE_TEXTS)
+    expect(indexed('chats')).toEqual(CHAT_TEXTS)
+  })
+
+  it('is not created where there is none', async () => {
+    await load(EXPORT)
+    await load(EXPORT, SAM)
+
+    expect([isIndexed('messages'), isIndexed('chats')]).toEqual([false, false])
+    expect([indexed('messages'), indexed('chats')]).toEqual([[], []])
+    expect(given).toEqual([])
+  })
+
+  it.each<[Index, string[], Index]>([
+    ['messages', MESSAGE_TEXTS, 'chats'],
+    ['chats', CHAT_TEXTS, 'messages'],
+  ])('of %s alone is updated without creating the other one', async (existing, expected, missing) => {
+    createIndex(existing)
+    await load(EXPORT, SAM)
+
+    expect(indexed(existing)).toEqual(expected)
+    expect(isIndexed(missing)).toBe(false)
+    expect(indexed(missing)).toEqual([])
+  })
+
+  it('holds a renamed chat under its new name, also when no other chat vector is left', async () => {
+    createIndex('messages', 'chats')
+    await load([GREETING, REPLY])
+    expect(indexed('chats')).toEqual(['Jane Example, Sam Sample. Good evening. Good morning'])
+
+    given.length = 0
+    expect(await load([GREETING, REPLY], SAM)).toEqual({ added: 0, present: 2 })
+    expect(given).toEqual([CHAT_TEXTS[0]])
+    expect(indexed('chats')).toEqual([CHAT_TEXTS[0]])
+  })
+
+  it('is left alone by an import that brings nothing new', async () => {
+    createIndex('messages', 'chats')
+    await load(EXPORT, SAM)
+    given.length = 0
+
+    await load(EXPORT, SAM)
+    expect(given).toEqual([])
+  })
+
+  it('is completed by the next import when one stops after a rename and before indexing', async () => {
+    createIndex('messages', 'chats')
+    await load([GREETING, REPLY])
+    getDb().exec(`
+      CREATE TEMP TRIGGER failing BEFORE INSERT ON main.messages WHEN NEW.text = 'Team lunch'
+      BEGIN SELECT RAISE(ABORT, 'disk trouble'); END
+    `)
+    await expect(load(EXPORT, SAM)).rejects.toThrow('disk trouble')
+    expect(names()).toEqual(['Jane Example'])
+    expect(indexed('chats')).toEqual([])
+
+    getDb().exec('DROP TRIGGER failing')
+    await load(EXPORT, SAM)
+    expect(indexed('messages')).toEqual(MESSAGE_TEXTS)
+    expect(indexed('chats')).toEqual(CHAT_TEXTS)
+  })
+
+  it.each([['messages', embed], ['chats', embedOne]])(
+    'is completed by the next import when one stops while indexing %s, with everything stored',
+    async (_case, step) => {
+      await load(EXPORT)
+      createIndex('messages', 'chats')
+      giveVectors()
+      vi.mocked<(input: never) => Promise<unknown>>(step).mockRejectedValueOnce(new EmbeddingsClosedError())
+
+      const newer = [fromJane(9, 'Any news?'), ...EXPORT]
+      await expect(load(newer, SAM)).rejects.toThrow(EmbeddingsClosedError)
+      expect(names()).toEqual(['Jane Example', 'Alex Test, Jane Example'])
+      expect(texts()).toHaveLength(6)
+      expect(indexed('chats')).toEqual([])
+
+      expect(await load(newer, SAM)).toEqual({ added: 0, present: 6 })
+      expect(indexed('messages')).toEqual([...MESSAGE_TEXTS, 'Any news?'])
+      expect(indexed('chats')).toEqual(['Jane Example. Any news?. Good evening. Good morning', CHAT_TEXTS[1]])
+    },
+  )
+
+  it('misses only the texts that fail, until the next import', async () => {
+    createIndex('messages', 'chats')
+    vi.mocked(embed).mockRejectedValueOnce(new Error('no vector'))
+    vi.mocked(embedOne).mockRejectedValueOnce(new Error('no vector'))
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      expect(await load(EXPORT, SAM)).toEqual({ added: 5, present: 0 })
+      expect(log).toHaveBeenCalledTimes(2)
+    } finally {
+      log.mockRestore()
+    }
+    expect(indexed('messages')).toEqual(MESSAGE_TEXTS.slice(1))
+    expect(indexed('chats')).toEqual(CHAT_TEXTS.slice(1))
+
+    await load(EXPORT, SAM)
+    expect(indexed('messages')).toEqual(MESSAGE_TEXTS)
+    expect(indexed('chats')).toEqual(CHAT_TEXTS)
+  })
+
+  it('receives all chats of the plan in groups of 500', async () => {
+    createIndex('messages', 'chats')
+    const rows = Array.from({ length: 1001 }, (_, n) => fromJane(1, `Hello ${n}`, { conversationId: `c-${n}` }))
+    await load(rows)
+
+    const ids = chats().map(({ id }) => id)
+    const groups = [[ids.slice(0, 500)], [ids.slice(500, 1000)], [ids.slice(1000)]]
+    expect(vi.mocked(embedNewMessages).mock.calls).toEqual(groups)
+    expect(vi.mocked(embedNewChats).mock.calls).toEqual(groups)
+    expect(indexed('messages')).toHaveLength(1001)
+    expect(withoutVector()).toEqual([])
+  })
+
+  it('is not touched for a plan without a conversation', async () => {
+    createIndex('messages', 'chats')
+    await load([{ ...GREETING, draft: 'Yes' }])
+    expect(embedNewMessages).not.toHaveBeenCalled()
+    expect(embedNewChats).not.toHaveBeenCalled()
   })
 })

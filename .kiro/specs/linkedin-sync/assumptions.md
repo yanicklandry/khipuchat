@@ -417,3 +417,13 @@
 - Impact: low
 - Reversible: yes
 - Status: assumed
+
+## Token ids in the model library's own error log
+- Run: mya64936k6y6
+- Phase: impl
+- Question: When the embedding model fails while it computes a vector, the model library itself logs the token ids of the text, for every platform. Turn that log off in this feature?
+- Decision: No. It is shared code that every platform uses, the design uses those helpers as they are, and the failure is rare. Reported as a follow-up for the shared embedding code.
+- Alternatives: set the library's log level to none in src/embeddings.ts, which hides its warnings for all platforms
+- Impact: low
+- Reversible: yes
+- Status: assumed

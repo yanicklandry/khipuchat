@@ -196,7 +196,7 @@
   - _Depends: 1.5_
   - _Requirements: 1.1, 1.2, 3.9, 3.10, 5.1, 5.4, 5.12, 5.13, 6.1, 6.2, 6.6, 6.7, 7.6, 9.3_
 
-- [ ] 4.2 Keep the semantic index current after an import
+- [x] 4.2 Keep the semantic index current after an import
   - After all conversations are stored, index new messages and the chats without a vector, each only when that index already exists, passing all chats of the plan in groups
   - Test with a stub in place of the embedding model: an existing index, no index, a renamed chat, and a run that stops after a rename and before indexing
   - Done when the interrupted run is completed by the next one, the renamed chat has a vector under its new name, and no index is created where none existed
