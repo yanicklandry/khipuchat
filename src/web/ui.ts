@@ -1,8 +1,10 @@
+import { PLATFORM_LABELS } from '../platform-labels'
 import { buildPlatformIconMap } from './icons'
 import { SCROLL_JS } from './ui-scroll'
 import { buildAccountFilterHtml, CHATS_JS } from './ui-chats'
 
 const PLATFORM_ICONS_JSON = JSON.stringify(buildPlatformIconMap())
+const PLATFORM_NAMES_JSON = JSON.stringify(PLATFORM_LABELS)
 
 function escHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -86,6 +88,7 @@ export function buildHtmlPage(
     ${SCROLL_JS}
     ${CHATS_JS}
     const PLATFORM_ICONS = ${PLATFORM_ICONS_JSON};
+    const PLATFORM_NAMES = ${PLATFORM_NAMES_JSON};
     const MULTI_ACCOUNT_PLATFORMS = new Set(${multiAccountPlatformsJSON});
     const chatList = document.getElementById('chat-list');
     const panel = document.getElementById('panel');
@@ -152,7 +155,7 @@ export function buildHtmlPage(
       results.forEach(r => {
         const el = document.createElement('div');
         el.className = 'result-item'; el.dataset.chatId = r.chat_id;
-        el.innerHTML = \`<div class="result-chat">\${esc(r.chat_name)} <span class="badge" title="\${esc(r.platform)}">\${platformLabel(r.platform)}</span></div>
+        el.innerHTML = \`<div class="result-chat">\${esc(r.chat_name)} <span class="badge" title="\${esc(platformName(r.platform))}">\${platformBadge(r.platform)}</span></div>
           <div class="result-text">\${r.sender_name ? '<strong>' + esc(r.sender_name) + '</strong>: ' : ''}\${esc(r.text || '')}</div>
           <div class="result-meta"><span>\${ts(r.timestamp)}</span></div>\`;
         el.addEventListener('click', () => {

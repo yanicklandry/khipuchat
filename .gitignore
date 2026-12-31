@@ -20,3 +20,4 @@ media/
 .zalo_uids.json
 # Received Signal messages waiting to be stored (next to the archive)
 signal-pending.*.jsonl*
+.tukuy/evidence/checkpoint.json

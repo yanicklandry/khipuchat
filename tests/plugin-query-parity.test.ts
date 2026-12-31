@@ -8,9 +8,9 @@ import request from 'supertest'
 import { initDb, getDb } from '../src/db'
 import { dispatchTool } from '../src/tool-registry'
 import { createApp } from '../src/web/server'
-import { buildPlatformIconMap } from '../src/web/icons'
 import { buildHtmlPage } from '../src/web/ui'
 import { createPluginRunDir, type PluginRunDir } from './helpers/plugin-run-dir'
+import { runPage, textOf } from './helpers/web-page'
 
 const ROOT = path.join(__dirname, '..')
 const TSX = path.join(ROOT, 'node_modules', '.bin', 'tsx')
@@ -73,10 +73,14 @@ describe('surface parity for a plugin platform', () => {
     expect(search.stdout).toContain(`${name} (echo-test, Chat #${chatId})`)
   })
 
-  it('shows the neutral letter icon for a plugin platform in the web UI', () => {
-    expect(buildPlatformIconMap()['echo-test']).toBeUndefined()
-    const page = buildHtmlPage([{ platform: 'echo-test', account: 'default' }])
-    expect(page).toContain("return icon || '<span style=\"font-weight:700;font-size:12px\">' + esc(p.charAt(0).toUpperCase()) + '</span>';")
+  it('shows the letter mark and the id as name for a plugin platform in the web UI', async () => {
+    const page = await runPage(buildHtmlPage([{ platform: 'echo-test', account: 'default' }]), ['echo-test'])
+    const button = page.button('echo-test')
+    expect(textOf(button.innerHTML)).toBe('E')
+    expect(button.title).toBe('echo-test')
+    const badges = page.badges('echo-test')
+    expect(badges.map(textOf)).toEqual(['E echo-test', 'E echo-test'])
+    for (const html of [button.innerHTML, ...badges]) expect(html).not.toContain('<svg')
   })
 })
 

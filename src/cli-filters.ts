@@ -1,6 +1,5 @@
 import { type QueryFilters } from './query-handlers'
-import { PLATFORMS } from './sync-all'
-import type { Platform } from './platforms/types'
+import { BUILTIN_PLATFORMS, isBuiltinPlatform, type Platform } from './platforms/types'
 
 export interface FilterParseOptions {
   /**
@@ -67,13 +66,13 @@ export function parseQueryFilters(argv: readonly string[], options: FilterParseO
   let platform: string | undefined
   ;[platform, rest] = extractFlag(rest, '--platform')
   if (platform !== undefined) {
-    const builtin = (PLATFORMS as readonly string[]).includes(platform)
+    const builtin = isBuiltinPlatform(platform)
     const extra = builtin ? [] : (options.knownPlatforms?.() ?? [])
     if (!builtin && !extra.includes(platform)) {
-      const valid = [...PLATFORMS, ...extra.filter((name) => !(PLATFORMS as readonly string[]).includes(name))]
+      const valid = new Set([...BUILTIN_PLATFORMS, ...extra])
       return {
         ok: false,
-        error: `Invalid platform "${platform}". Valid platforms: ${[...new Set(valid)].join(', ')}`,
+        error: `Invalid platform "${platform}". Valid platforms: ${[...valid].join(', ')}`,
       }
     }
     filters.platform = platform as Platform

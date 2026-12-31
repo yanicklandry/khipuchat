@@ -98,6 +98,8 @@ Scenario driving this phase: a new transaction lands in Slack `#08-expedition`, 
 ### Phase 5 specs (dependency order)
 A checked box in Phase 5 and Phase 6 means the spec is written, not that the feature is implemented. Implementation state lives in each spec's `tasks.md`.
 
+Status 2026-12-30: every Phase 5 spec has its code in `src/`. Still open in the task lists: the laptop location check on a real Mac (presence-context 1.1), an optional live LLM smoke test (llm-provider 5.2) and the optional laptop execution milestone (action-runner 9).
+
 Cross-spec decisions binding all Phase 5 specs: `.kiro/specs/phase5-cross-spec-decisions.md`.
 - [x] cloud-deployment -- (P1) Make khipuchat run unattended on a Linux server: fix Dockerfile (Node 24), DB volume path, compose sync loop; Linux-safe platform gating replacing hardcoded `LOCAL_ONLY_PLATFORMS`; authenticated HTTP ingress for later specs; secrets and backup guidance. Dependencies: none
 - [x] message-events -- (P1) Durable "new message" event stream: `insertMessage` distinguishes insert vs update, `pollCycle` records new rows into a `message_events` outbox with consumer cursors (at-least-once); consumers are pluggable. Dependencies: none (owns `src/schema-registry.ts`, `src/daemon-services.ts`, `src/daemon-wiring.ts`, the CLI-entry pattern (D14), and the daemon sync-time write formerly listed as watch-lastsync)
@@ -131,7 +133,7 @@ Not in tukuy: GitHub issue #9 (hyphen search crash) was fixed by PR #12 (merged 
 ## Phase 7 (2026-12-29 discovery): LinkedIn
 
 ### Specs (dependency order) - Phase 7
-- [ ] linkedin-sync -- Import LinkedIn messages from LinkedIn's own data export: `khipu import linkedin-export <folder-or-zip>`. Import only: LinkedIn has no API that reads messages for ordinary members outside the EU/EEA and Switzerland, and the owner dropped the regional one. Unofficial methods are ruled out by the owner. Status: brief ready, export format confirmed on a real export (2026-12-30). Dependencies: platform-abstraction, multi-account, khipu-cli, message-events
+- [x] linkedin-sync -- Import LinkedIn messages from LinkedIn's own data export: `khipu import linkedin-export <folder-or-zip>`. Import only: LinkedIn has no API that reads messages for ordinary members outside the EU/EEA and Switzerland, and the owner dropped the regional one. Unofficial methods are ruled out by the owner. Status: built 2026-12-31, checked against a real export. Dependencies: platform-abstraction, multi-account, khipu-cli, message-events
 
 ## Existing Spec Updates
 - [x] web-ui -- extended by web-ui-enhancements (chat layout + semantic search UI)

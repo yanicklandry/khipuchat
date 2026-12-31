@@ -5,7 +5,10 @@ import * as path from 'path'
 import type { SpawnOptions } from 'child_process'
 
 // resolveCommand is a pure function — import it directly, no mocking needed.
-import { main, resolveCommand, spawnScript } from '../src/khipu'
+import { main, resolveCommand, spawnScript, type ResolveDeps } from '../src/khipu'
+import { BUILTIN_PLATFORMS, IMPORT_ONLY_PLATFORMS, SYNCED_PLATFORMS } from '../src/platforms/types'
+import { resetPlatformRegistryForTests } from '../src/plugins/platform-registry'
+import { createPluginRunDir, type PluginRunDir } from './helpers/plugin-run-dir'
 
 // The real installer changes this machine, so spawn never launches it from this file:
 // it records the attempt and reports success. Every other script is spawned for real.
@@ -471,6 +474,18 @@ describe('resolveCommand: facebook-direct', () => {
     expect(resolveCommand(['import', '--help']).message).toMatch(/signal-daemon-log/)
   })
 
+  it('routes khipu import linkedin-export with every argument, --help included, and lists it (linkedin-sync 1.9)', () => {
+    for (const rest of [['my export.zip', '--account', 'work', '--me=x'], ['--help'], []]) {
+      expect(resolveCommand(['import', 'linkedin-export', ...rest])).toEqual({
+        kind: 'run', script: script('platforms/linkedin/export/cli.ts'), args: rest,
+      })
+    }
+    expect(resolveCommand([]).message).toMatch(/^  import linkedin-export <folder-or-zip>$/m)
+    const target = expect.stringMatching(/^  linkedin-export +\S/m)
+    expect(resolveCommand(['import'])).toMatchObject({ kind: 'error', exitCode: 1, message: target })
+    expect(resolveCommand(['import', '--help'])).toMatchObject({ kind: 'help', exitCode: 0, message: target })
+  })
+
   it('lists both in the usage texts', () => {
     expect(resolveCommand([]).message).toMatch(/import facebook-export/)
     expect(resolveCommand([]).message).toMatch(/facebook login\|status\|agent-plist/)
@@ -932,5 +947,124 @@ describe('resolveCommand: triage', () => {
 
   it('the root usage has a line for it', () => {
     expect(resolveCommand([]).message).toMatch(/^  triage \[test\|replay\|log\|show\|status\|feedback\]$/m)
+  })
+})
+
+// ── import-only platforms (linkedin-sync 8.1, 8.5) ───────────────────────────
+
+const LINKEDIN_ANSWER = 'LinkedIn is imported, not synced. Run: khipu import linkedin-export <folder-or-zip>'
+
+/** Every form that names LinkedIn as the platform to sync. */
+const LINKEDIN_SYNC_ARGS: readonly (readonly string[])[] = [
+  ['linkedin'],
+  ['linkedin@work'],
+  ['linkedin@default'],
+  ['linkedin@'],
+  ['linkedin@a@b'],
+  ['linkedin', '--force'],
+  ['linkedin', '--help'],
+  ['linkedin@work', '--force'],
+]
+
+describe('resolveCommand: sync of an import-only platform', () => {
+  function neverCalled(name: string) {
+    return (): never => {
+      throw new Error(`${name} must not be called`)
+    }
+  }
+
+  const noLookups: ResolveDeps = {
+    listAccounts: neverCalled('listAccounts'),
+    hostRefusal: neverCalled('hostRefusal'),
+    pluginPlatforms: neverCalled('pluginPlatforms'),
+    pluginHint: neverCalled('pluginHint'),
+  }
+
+  for (const args of LINKEDIN_SYNC_ARGS) {
+    it(`'khipu sync ${args.join(' ')}' answers with the import command, without any lookup`, () => {
+      expect(resolveCommand(['sync', ...args], noLookups)).toEqual({ kind: 'error', message: LINKEDIN_ANSWER, exitCode: 1 })
+    })
+  }
+
+  it('answers the same when accounts and a plugin of that name are listed', () => {
+    const deps: ResolveDeps = { listAccounts: () => ['work'], pluginPlatforms: () => ['linkedin'] }
+    for (const target of ['linkedin', 'linkedin@work']) {
+      expect(resolveCommand(['sync', target], deps)).toEqual({ kind: 'error', message: LINKEDIN_ANSWER, exitCode: 1 })
+    }
+  })
+
+  it('names an import command for every import-only platform', () => {
+    for (const platform of IMPORT_ONLY_PLATFORMS) {
+      expect(resolveCommand(['sync', platform], noLookups)).toMatchObject({
+        kind: 'error', exitCode: 1, message: expect.stringMatching(/ is imported, not synced\. Run: khipu import \S+/),
+      })
+    }
+  })
+
+  for (const name of ['LinkedIn', 'linkedin-export', 'xlinkedin', 'constructor', '@linkedin']) {
+    it(`leaves 'khipu sync ${name}' an unknown platform`, () => {
+      const platform = name.split('@')[0]
+      expect(resolveCommand(['sync', name], { listAccounts: neverCalled('listAccounts') })).toEqual({
+        kind: 'error',
+        message: `Unknown platform: "${platform}". Known platforms: ${SYNCED_PLATFORMS.join(', ')}`,
+        exitCode: 1,
+      })
+    })
+  }
+
+  it('lists synced names in the sync help, and all built-in names in the search platform filter', () => {
+    expect(resolveCommand(['sync', '--help']).message).toContain(`Sync a single platform (${SYNCED_PLATFORMS.join(', ')})`)
+    expect(resolveCommand(['search', '--help']).message).toContain(`Filter by platform (${BUILTIN_PLATFORMS.join(', ')})`)
+  })
+})
+
+describe('main: sync of an import-only platform', () => {
+  let runDir: PluginRunDir
+  let marker: string
+  let previousCwd: string
+
+  // A run directory where both lookups leave a trace: the account file cannot be parsed,
+  // and the listed plugin writes a file when it is loaded.
+  beforeEach(() => {
+    capture.active = true
+    capture.spawns.length = 0
+    previousCwd = process.cwd()
+    runDir = createPluginRunDir({ plugins: [{ entry: './tracer' }] })
+    marker = path.join(runDir.dir, 'plugin-loaded')
+    fs.mkdirSync(path.join(runDir.dir, 'tracer'))
+    fs.writeFileSync(
+      path.join(runDir.dir, 'tracer', 'index.js'),
+      `require('fs').writeFileSync(${JSON.stringify(marker)}, '')\n`,
+    )
+    fs.writeFileSync(runDir.configPath, '{ not json')
+    process.chdir(runDir.dir)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    process.chdir(previousCwd)
+    resetPlatformRegistryForTests()
+    runDir.cleanup()
+    capture.active = false
+  })
+
+  async function run(args: readonly string[]) {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const exitCode = await main(['sync', ...args], runDir.env, noEnvFiles)
+    return { exitCode, errors: error.mock.calls }
+  }
+
+  for (const args of LINKEDIN_SYNC_ARGS) {
+    it(`'khipu sync ${args.join(' ')}' prints the import command and exits 1, reading no accounts and no plugin`, async () => {
+      expect(await run(args)).toEqual({ exitCode: 1, errors: [[LINKEDIN_ANSWER]] })
+      expect(fs.existsSync(marker)).toBe(false)
+      expect(capture.spawns).toEqual([])
+    })
+  }
+
+  it('control: another name does load the plugin, and another account does read the account file', async () => {
+    expect((await run(['nope'])).exitCode).toBe(1)
+    expect(fs.existsSync(marker)).toBe(true)
+    await expect(async () => run(['signal@work'])).rejects.toThrow(/JSON/)
   })
 })

@@ -5,7 +5,7 @@
 // Imports no platform adapter: platform-capabilities.ts (imported by every platform
 // sync entry) depends on this module.
 import { DeploymentConfigError, detectHostCapabilities, type HostCapabilities } from '../deployment'
-import { BUILTIN_PLATFORMS, isBuiltinPlatform, type BuiltinPlatform, type Platform, type PluginPlatform } from '../platforms/types'
+import { BUILTIN_PLATFORMS, SYNCED_PLATFORMS, isBuiltinPlatform, type BuiltinPlatform, type Platform, type PluginPlatform } from '../platforms/types'
 import type { KhipuPlugin } from './contract'
 import { loadPlugins, type LoadedPlugin, type LoadReport, type LoaderDeps } from './loader'
 import { withRunDirEnv } from './run-dir-env'
@@ -14,8 +14,10 @@ export interface PlatformRegistry {
   readonly report: LoadReport
   builtinPlatforms(): readonly BuiltinPlatform[]
   pluginPlatforms(): readonly PluginPlatform[]
-  /** Built-in first (existing order), then plugins in list order. */
+  /** Every platform that exists: built-in first (existing order), then plugins in list order. */
   allPlatforms(): readonly Platform[]
+  /** The platforms a sync can run: allPlatforms() without the import-only ones. */
+  syncedPlatforms(): readonly Platform[]
   /** A built-in or loaded plugin platform; null for any other name. */
   parsePlatform(name: string): Platform | null
   isPluginPlatform(name: string): name is PluginPlatform
@@ -30,12 +32,14 @@ export function registryFromReport(report: LoadReport): PlatformRegistry {
   const byName = new Map<string, LoadedPlugin>(report.loaded.map((entry) => [entry.platform, entry]))
   const plugins: readonly PluginPlatform[] = report.loaded.map((entry) => entry.platform)
   const all: readonly Platform[] = [...BUILTIN_PLATFORMS, ...plugins]
+  const synced: readonly Platform[] = [...SYNCED_PLATFORMS, ...plugins]
   const isPluginPlatform = (name: string): name is PluginPlatform => byName.has(name)
   return {
     report,
     builtinPlatforms: () => BUILTIN_PLATFORMS,
     pluginPlatforms: () => plugins,
     allPlatforms: () => all,
+    syncedPlatforms: () => synced,
     parsePlatform: (name) => (isBuiltinPlatform(name) || isPluginPlatform(name) ? name : null),
     isPluginPlatform,
     pluginFor: (platform) => {

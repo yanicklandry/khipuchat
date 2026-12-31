@@ -14,6 +14,7 @@ import {
   type FreshnessInput,
 } from '../src/doctor/archive-checks'
 import type { AccountStatus } from '../src/doctor/sync-log'
+import { BUILTIN_PLATFORMS } from '../src/platforms/types'
 
 const NOW = new Date('2026-12-12T12:00:00Z')
 const HOUR = 3600
@@ -144,6 +145,32 @@ describe('listConfiguredAccounts and openArchive', () => {
     const configPath = path.join(dir, 'khipu.config.json')
     fs.writeFileSync(configPath, '{"slack":[{"cookie":hunter2}]}')
     expect(listConfiguredAccounts(configPath, {})).toEqual([])
+  })
+
+  describe('with a LinkedIn entry, which names an import-only platform', () => {
+    const linkedin = [{ name: 'me', token: '$LINKEDIN_UNSET' }]
+    const list = (config: unknown, env: NodeJS.ProcessEnv) => {
+      const configPath = path.join(dir, 'khipu.config.json')
+      fs.writeFileSync(configPath, JSON.stringify(config))
+      return listConfiguredAccounts(configPath, env, BUILTIN_PLATFORMS)
+    }
+
+    it('lists the other accounts only', () => {
+      expect(list({ linkedin, slack: [{ name: 'work' }] }, {})).toEqual([{ platform: 'slack', account: 'work' }])
+    })
+
+    it('falls back to the legacy accounts when the file lists only LinkedIn', () => {
+      const accounts = list({ linkedin }, { DISCORD_TOKEN: 't' })
+      expect(accounts).toContainEqual({ platform: 'discord', account: 'default' })
+      expect(accounts).toEqual(list({}, { DISCORD_TOKEN: 't' }))
+      expect(accounts.map((a) => a.platform)).not.toContain('linkedin')
+    })
+  })
+
+  it.each([null, [], ['slack'], 'slack', 5])('lists no account for a config that holds %j, not an object', (content) => {
+    const configPath = path.join(dir, 'khipu.config.json')
+    fs.writeFileSync(configPath, JSON.stringify(content))
+    expect(listConfiguredAccounts(configPath, { DISCORD_TOKEN: 't' })).toEqual([])
   })
 
   function makeArchive(journalMode: 'wal' | 'delete'): string {

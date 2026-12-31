@@ -1,6 +1,7 @@
 // Redaction levels, patterns, channel limits and shortening (Req 2.2, 2.3, 2.4, 3.1, 3.2, 3.3).
 // Pure. Order: patterns in every field, excerpt only at full and capped at 280, then the
 // channel limits, shortening the excerpt, the reason, the summary, then the source line.
+import { platformLabel as sharedPlatformLabel } from '../platform-labels'
 import type { Urgency } from '../triage/types'
 import type { ChannelKind, NotificationContent, RedactionLevel, TargetConfig } from './types'
 
@@ -19,13 +20,10 @@ export interface RenderInput {
 }
 
 const PREFIX: Readonly<Record<Urgency, string>> = { low: 'Low: ', normal: '', high: 'High: ', critical: 'Critical: ' }
-const PLATFORM_LABEL: Readonly<Record<string, string>> = {
-  telegram: 'Telegram', imessage: 'iMessage', discord: 'Discord', slack: 'Slack', whatsapp: 'WhatsApp', email: 'Email',
-  signal: 'Signal', facebook: 'Facebook', zalo: 'Zalo',
-}
 
+/** Display name of a platform, or of khipuchat itself when the content has no platform. */
 export function platformLabel(platform: string | null): string {
-  return platform === null ? 'khipuchat' : (PLATFORM_LABEL[platform] ?? platform)
+  return platform === null ? 'khipuchat' : sharedPlatformLabel(platform)
 }
 
 export function effectiveLevel(target: TargetConfig, globalDefault: RedactionLevel): RedactionLevel {

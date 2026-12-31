@@ -197,7 +197,7 @@ export function runSyncStatus({ cwd, dbPath, env, out, err }: SyncStatusOptions)
     return fail((error as Error).message)
   }
 
-  // Built-in platforms first, then loaded plugin platforms in list order.
+  // Synced built-in platforms first, then loaded plugin platforms in list order.
   // An unknown deployment profile loads no plugin.
   const platforms = createPlatformRegistryForEnv(env, cwd)
   logLoadReport(platforms.report, (line) => err(`${line}\n`))
@@ -205,7 +205,7 @@ export function runSyncStatus({ cwd, dbPath, env, out, err }: SyncStatusOptions)
 
   let lines: string[]
   try {
-    lines = readSyncStatus(accounts, platforms.allPlatforms(), dbPath, dbKey)
+    lines = readSyncStatus(accounts, platforms.syncedPlatforms(), dbPath, dbKey)
   } catch (error) {
     if (!(error instanceof ArchiveReadError)) throw error
     return fail(`cannot read the archive at ${dbPath}: ${error.message}`)

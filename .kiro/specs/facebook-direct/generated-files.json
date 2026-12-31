@@ -1,0 +1,20 @@
+{
+  "slug": "facebook-direct",
+  "implCompletedAt": "2026-12-30T13:25:56.426Z",
+  "files": [],
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "5e896cc99004ec80b1063e4841f4472a3e7f54f81a42ffef9cdcb530f7398718"
+    },
+    {
+      "path": "design.md",
+      "sha256": "cbfc537321879db28143a0dcc0effaaa048fe5e7d9317a8152fcc9b2b9fd7ec3"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "f41bb536c7e30ef87fa39808a284c75f3fbbe2b05267de24e915fe23f3ba0238"
+    }
+  ],
+  "acknowledgement": null
+}

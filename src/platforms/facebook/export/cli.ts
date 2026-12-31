@@ -6,7 +6,7 @@ import 'dotenv/config'
 import fs from 'fs'
 import { initDb } from '../../../db'
 import { importExport, type ImportOptions, type ImportSummary } from './importer'
-import { openExport, type ExportSource } from './source'
+import { openExport, type ExportSource } from '../../../export-source'
 import { readContacts, stateDirFor } from '../direct/paths'
 import { loadRegistry } from '../../../account-registry'
 

@@ -1,7 +1,7 @@
 import * as fs from 'fs'
 import * as path from 'path'
 import * as dotenv from 'dotenv'
-import type { BuiltinPlatform, Platform } from './platforms/types'
+import { withoutImportOnlyKeys, type BuiltinPlatform, type Platform } from './platforms/types'
 import { selectedFacebookBackend } from './platforms/facebook/backend-select'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -210,7 +210,9 @@ export function loadRegistry(
   let raw: RawConfig | null = null
   if (fs.existsSync(configPath)) {
     const text = fs.readFileSync(configPath, 'utf8')
-    raw = JSON.parse(text) as RawConfig
+    const parsed = JSON.parse(text) as Record<string, RawAccountEntry[]> | null
+    // Before any other test: a file that lists only import-only platforms counts as empty.
+    raw = parsed === null ? null : (withoutImportOnlyKeys(parsed) as RawConfig)
   }
 
   if (raw && Object.keys(raw).length > 0) {

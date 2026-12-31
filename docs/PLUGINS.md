@@ -130,7 +130,7 @@ The test fixture [`tests/fixtures/plugins/echo`](../tests/fixtures/plugins/echo/
 | Field | Meaning |
 |---|---|
 | `apiVersion` | The contract version the plugin is written against. This khipuchat supports version `1`. A change to any shape in the contract gets a new version. |
-| `platform` | The platform name stored with every chat: lowercase letters, digits and hyphens, starting with a letter. It must not be a built-in name (`telegram`, `imessage`, `discord`, `slack`, `email`, `whatsapp`, `signal`, `facebook`, `zalo`), `all` or `constructor`. |
+| `platform` | The platform name stored with every chat: lowercase letters, digits and hyphens, starting with a letter. It must not be a built-in name (`telegram`, `imessage`, `discord`, `slack`, `email`, `whatsapp`, `signal`, `facebook`, `zalo`, `linkedin`), `all` or `constructor`. |
 | `requirement` | What the host must provide: `network` (runs anywhere), `local-session` (needs a desktop session on the local install) or `macos` (needs a Mac). A host that cannot meet it skips the plugin with the usual line. |
 | `isConfigured(env)` | Whether the environment holds enough to sync a `default` account. Keep it fast and free of side effects. A throw counts as false. |
 | `createAdapter(context)` | Builds the adapter for one account. |

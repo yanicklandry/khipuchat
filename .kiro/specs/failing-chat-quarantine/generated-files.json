@@ -1,0 +1,20 @@
+{
+  "slug": "failing-chat-quarantine",
+  "implCompletedAt": "2026-12-30T13:25:56.427Z",
+  "files": [],
+  "artifacts": [
+    {
+      "path": "requirements.md",
+      "sha256": "9a3f795b51c518d111ae615e68337ae0a082c2cd5d51af6c26425a93e761c845"
+    },
+    {
+      "path": "design.md",
+      "sha256": "88d4dde878aeaecb1a59be4feb696c98f77a7afe5159c55d104a1f5e1d9ff173"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "7eac242b64ba38f26c21ba3c06652552d8e4f977b4cb3e51542037b2691e0d3d"
+    }
+  ],
+  "acknowledgement": null
+}

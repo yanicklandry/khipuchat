@@ -7,15 +7,22 @@ import { loadRegistry, type AccountRegistry } from './account-registry'
 import { DeploymentConfigError, detectHostCapabilities, type DeploymentProfile, type HostCapabilities } from './deployment'
 import { selectedSignalBackend } from './platforms/signal/backend-select'
 import { selectedFacebookBackend } from './platforms/facebook/backend-select'
-import type { BuiltinPlatform, Platform, PlatformRequirement } from './platforms/types'
+import { isImportOnlyPlatform, type Platform, type PlatformRequirement, type PluginPlatform, type SyncedPlatform } from './platforms/types'
 import { getPlatformRegistry, type PlatformRegistry } from './plugins/platform-registry'
 
-function isBuiltin(platform: Platform): platform is BuiltinPlatform {
+type RunnablePlatform = SyncedPlatform | PluginPlatform
+
+function isBuiltin(platform: RunnablePlatform): platform is SyncedPlatform {
   return Object.prototype.hasOwnProperty.call(PLATFORM_REQUIREMENTS, platform)
 }
 
+/** Nothing runs an import-only platform, so it has no rules here and asking for them is a mistake. */
+function assertRunnable(platform: Platform): asserts platform is RunnablePlatform {
+  if (isImportOnlyPlatform(platform)) throw new Error(`${platform} is imported, not synced: it has no host or credential rules`)
+}
+
 /** 'signal-backend' means the requirement depends on the selected Signal backend. */
-export const PLATFORM_REQUIREMENTS: Readonly<Record<BuiltinPlatform, PlatformRequirement | 'signal-backend'>> = {
+export const PLATFORM_REQUIREMENTS: Readonly<Record<SyncedPlatform, PlatformRequirement | 'signal-backend'>> = {
   telegram: 'network',
   discord: 'network',
   slack: 'network',
@@ -28,10 +35,10 @@ export const PLATFORM_REQUIREMENTS: Readonly<Record<BuiltinPlatform, PlatformReq
 }
 
 /** Platforms that count as configured without any credential. */
-const CONFIGURED_BY_DEFAULT: ReadonlySet<BuiltinPlatform> = new Set(['imessage', 'whatsapp', 'zalo'])
+const CONFIGURED_BY_DEFAULT: ReadonlySet<SyncedPlatform> = new Set(['imessage', 'whatsapp', 'zalo'])
 
 /** Env vars of which any one marks the platform as configured. */
-const CREDENTIAL_ENV_VARS: Partial<Record<BuiltinPlatform, readonly string[]>> = {
+const CREDENTIAL_ENV_VARS: Partial<Record<SyncedPlatform, readonly string[]>> = {
   telegram: ['TELEGRAM_API_ID', 'TELEGRAM_API_HASH', 'TELEGRAM_PHONE_NUMBER'],
   discord: ['DISCORD_TOKEN'],
   slack: ['SLACK_USER_TOKEN'],
@@ -58,6 +65,7 @@ export function requirementFor(
   env: NodeJS.ProcessEnv = process.env,
   platforms?: PlatformRegistry,
 ): PlatformRequirement {
+  assertRunnable(platform)
   // A plugin platform: its declared requirement (pluginFor throws for an unknown name).
   if (!isBuiltin(platform)) return (platforms ?? getPlatformRegistry()).pluginFor(platform).requirement
   const requirement = PLATFORM_REQUIREMENTS[platform]
@@ -84,6 +92,7 @@ export function isConfigured(
   env: NodeJS.ProcessEnv = process.env,
   platforms?: PlatformRegistry,
 ): boolean {
+  assertRunnable(platform)
   if (!isBuiltin(platform)) {
     // Same OR rule as the built-ins: the plugin's own check, or an account in khipu.config.json.
     const plugin = (platforms ?? getPlatformRegistry()).pluginFor(platform)

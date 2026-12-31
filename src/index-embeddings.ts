@@ -64,11 +64,18 @@ function countUnindexed(): number {
 
 // ── Exported sync-integration helpers ─────────────────────────────────────────
 
+/** Called for each row that cannot be embedded, and awaited. When it fails, indexing stops with that error. */
+export type EmbedFailureHandler = (kind: 'message' | 'chat', id: number, err: unknown) => void | Promise<void>
+
+const logFailure: EmbedFailureHandler = (kind, id, err) => {
+  console.error(`[embed] ${kind} ${id} failed:`, err)
+}
+
 /**
  * Embed any messages not yet in vec_messages for the given chat IDs.
  * Called by platform sync scripts after inserting new messages.
  */
-export async function embedNewMessages(chatIds: number[]): Promise<void> {
+export async function embedNewMessages(chatIds: number[], onFailure = logFailure): Promise<void> {
   if (chatIds.length === 0) return
 
   const db = (await import('./db')).getDb()
@@ -88,7 +95,7 @@ export async function embedNewMessages(chatIds: number[]): Promise<void> {
       upsertMessageVector(row.id, vec)
     } catch (err) {
       if (err instanceof EmbeddingsClosedError) throw err
-      console.error(`[embed] message ${row.id} failed:`, err)
+      await onFailure('message', row.id, err)
     }
   }
 }
@@ -106,7 +113,7 @@ async function embedChat(chat: { id: number; name: string }): Promise<Float32Arr
  * Embed any chats not yet in vec_chats for the given chat IDs.
  * Called by platform sync scripts after syncing a chat.
  */
-export async function embedNewChats(chatIds: number[]): Promise<void> {
+export async function embedNewChats(chatIds: number[], onFailure = logFailure): Promise<void> {
   if (chatIds.length === 0) return
 
   const db = (await import('./db')).getDb()
@@ -124,7 +131,7 @@ export async function embedNewChats(chatIds: number[]): Promise<void> {
       if (vec) upsertChatVector(chat.id, vec)
     } catch (err) {
       if (err instanceof EmbeddingsClosedError) throw err
-      console.error(`[embed] chat ${chat.id} failed:`, err)
+      await onFailure('chat', chat.id, err)
     }
   }
 }

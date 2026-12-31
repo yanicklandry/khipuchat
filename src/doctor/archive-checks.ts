@@ -5,7 +5,7 @@ import * as fs from 'node:fs'
 import Database from 'better-sqlite3-multiple-ciphers'
 import { loadRegistry } from '../account-registry'
 import { ArchiveReadError, openArchiveReadOnly, type ArchiveFreshnessReader } from '../db-readonly'
-import type { Platform } from '../platforms/types'
+import { withoutImportOnlyKeys, type Platform } from '../platforms/types'
 import { PLATFORMS } from '../sync-all'
 import { formatAge } from './format'
 import { sanitizeLogMessage, type AccountStatus } from './sync-log'
@@ -56,12 +56,12 @@ export function listConfiguredAccounts(
   return accounts
 }
 
-/** The parsed config object; null when absent, 'invalid' when unreadable or not an object. */
+/** The parsed config object without import-only platforms; null when absent, 'invalid' when unreadable or not an object. */
 function readConfigObject(configPath: string): Record<string, unknown> | null | 'invalid' {
   if (!fs.existsSync(configPath)) return null
   try {
     const parsed: unknown = JSON.parse(fs.readFileSync(configPath, 'utf8'))
-    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : 'invalid'
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? withoutImportOnlyKeys(parsed as Record<string, unknown>) : 'invalid'
   } catch {
     return 'invalid'
   }

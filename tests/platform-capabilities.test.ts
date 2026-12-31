@@ -310,8 +310,10 @@ describe('gate module imports', () => {
       './deployment',
       './platforms/facebook/backend-select',
       './platforms/signal/backend-select',
+      './platforms/types',
       './plugins/platform-registry',
     ])
+    expect(runtimeImports('platforms/types.ts')).toEqual([])
   })
 
   it('keeps the plugin registry chain free of platform adapters and serial sync', () => {

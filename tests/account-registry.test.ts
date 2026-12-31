@@ -391,3 +391,40 @@ describe('loadRegistry: $VAR from the .env beside the config file', () => {
     expect(process.env['KHIPU_REGISTRY_TEST_ONLY']).toBeUndefined()
   })
 })
+
+describe('loadRegistry: LinkedIn entries, which name an import-only platform', () => {
+  const linkedin = [{ name: 'me', token: '$LINKEDIN_UNSET' }, { name: 'me' }, { name: '' }]
+
+  it('ignores them, so an unset variable or a bad name in them is no error', () => {
+    const reg = loadRegistry(writeTmpConfig({ linkedin, slack: [{ name: 'work', SLACK_COOKIE: '$SLACK_COOKIE' }] }), { SLACK_COOKIE: 'c' })
+    expect(reg.listAccounts('linkedin')).toEqual([])
+    expect(reg.listAccounts('slack')).toEqual(['work'])
+    expect(reg.credentialsFor('slack', 'work').fields).toEqual({ SLACK_COOKIE: 'c' })
+    expect(reg.listAccounts('imessage')).toEqual([])
+  })
+
+  it('keeps the .env setup of the other platforms when the file lists only LinkedIn', () => {
+    const reg = loadRegistry(writeTmpConfig({ linkedin }), { DISCORD_TOKEN: 't' })
+    expect(reg.credentialsFor('discord', 'default').fields).toEqual({ DISCORD_TOKEN: 't' })
+    expect(reg.listAccounts('imessage')).toEqual(['default'])
+    expect(reg.listAccounts('linkedin')).toEqual([])
+  })
+
+  it('still reports an unset variable of another platform', () => {
+    expect(() => loadRegistry(writeTmpConfig({ linkedin, slack: [{ name: 'work', SLACK_COOKIE: '$SLACK_COOKIE' }] }), {})).toThrow(
+      'Missing env var "SLACK_COOKIE"',
+    )
+  })
+})
+
+describe('loadRegistry: a file that holds no object', () => {
+  it.each([
+    ['null', null, ['default']],
+    ['a number', 5, ['default']],
+    ['an empty array', [], ['default']],
+    ['an array', ['telegram'], []],
+    ['a string', 'telegram', []],
+  ])('reads %s as before', (_label, content, discord) => {
+    expect(loadRegistry(writeTmpConfig(content), { DISCORD_TOKEN: 't' }).listAccounts('discord')).toEqual(discord)
+  })
+})

@@ -11,6 +11,7 @@ import {
   semanticSearchMessages,
   clearMessageVectors,
   clearChatVectors,
+  deleteChatVector,
 } from '../src/vec-db'
 
 /** Build a deterministic 384-dim vector with a given base value */
@@ -291,6 +292,46 @@ describe('vec-db', () => {
         .all() as bigint[]
       // Chats 1, 3 (telegram) should remain; chat 2 (imessage) gone
       expect(remaining.map(Number)).toEqual([1, 3])
+    })
+  })
+
+  describe('deleteChatVector', () => {
+    const unindexedIds = (): number[] => getUnindexedChats().map(c => c.id)
+
+    it('makes the chat count as not indexed again and leaves the other chats indexed', () => {
+      for (const id of [1, 2, 3]) upsertChatVector(id, makeVec(0.1))
+      expect(unindexedIds()).toEqual([])
+
+      deleteChatVector(2)
+
+      expect(unindexedIds()).toEqual([2])
+    })
+
+    it('does nothing for a chat without a vector', () => {
+      upsertChatVector(1, makeVec(0.1))
+
+      deleteChatVector(2)
+
+      expect(unindexedIds()).toEqual([2, 3])
+    })
+
+    it('neither fails nor starts an index when none was ever built', () => {
+      expect(() => deleteChatVector(1)).not.toThrow()
+
+      expect(isIndexed('chats')).toBe(false)
+      expect(unindexedIds()).toEqual([1, 2, 3])
+    })
+
+    it('is undone when the surrounding transaction rolls back', () => {
+      for (const id of [1, 2, 3]) upsertChatVector(id, makeVec(0.1))
+
+      expect(() => getDb().transaction(() => {
+        deleteChatVector(1)
+        expect(unindexedIds()).toEqual([1])
+        throw new Error('stop')
+      })()).toThrow('stop')
+
+      expect(unindexedIds()).toEqual([])
     })
   })
 })

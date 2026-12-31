@@ -130,4 +130,37 @@ describe('checkCredentials', () => {
       { status: 'ok', check: 'credentials', message: 'legacy .env setup (no accounts in khipu.config.json): 1 platform configured in .env' },
     ])
   })
+
+  describe('with a LinkedIn entry, which names an import-only platform', () => {
+    const linkedin = [{ name: 'me', token: '$LINKEDIN_UNSET' }]
+    const check = (config: unknown, vars: NodeJS.ProcessEnv) =>
+      checkCredentials({ configText: JSON.stringify(config), configReadError: null, env: vars })
+
+    it('neither counts it nor reports its unset variable or its name', () => {
+      expect(check({ linkedin, zalo: [{ name: 'default' }] }, {})).toEqual([
+        { status: 'ok', check: 'credentials', message: '1 account in khipu.config.json, every variable set' },
+      ])
+    })
+
+    it('still reports the other platforms', () => {
+      const findings = check({ linkedin, slack: [{ name: 'work', cookie: '$SLACK_COOKIE' }], slak: [] }, {})
+      expect(findings.map((f) => [f.status, f.subject])).toEqual([['error', 'slack/work'], ['warn', 'slak']])
+      expect(JSON.stringify(findings)).not.toMatch(/linkedin/i)
+    })
+
+    it('checks the .env setup when the file lists only LinkedIn, as for an empty file', () => {
+      for (const vars of [{ DISCORD_TOKEN: 't' }, { TELEGRAM_API_ID: '1' }, {}]) {
+        const findings = check({ linkedin }, vars)
+        expect(findings).toEqual(check({}, vars))
+        expect(JSON.stringify(findings)).not.toMatch(/linkedin/i)
+      }
+      expect(check({ linkedin }, { DISCORD_TOKEN: 't' })[0].status).toBe('ok')
+    })
+  })
+
+  it.each(['null', '[]', '["linkedin"]', '"linkedin"', '5'])('is an error for a file that holds %s, not an object', (configText) => {
+    expect(checkCredentials({ configText, configReadError: null, env: {} })).toEqual([
+      { status: 'error', check: 'credentials', message: 'khipu.config.json must hold an object of platforms' },
+    ])
+  })
 })

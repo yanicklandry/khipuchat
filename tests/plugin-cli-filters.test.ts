@@ -28,11 +28,11 @@ describe('parseQueryFilters --platform', () => {
   it('keeps the unknown platform error, listing the extra names after the built-ins', () => {
     expect(parseQueryFilters(['--platform', 'nope'])).toEqual({
       ok: false,
-      error: 'Invalid platform "nope". Valid platforms: telegram, imessage, discord, slack, email, whatsapp, signal, facebook, zalo',
+      error: 'Invalid platform "nope". Valid platforms: telegram, imessage, discord, slack, email, whatsapp, signal, facebook, zalo, linkedin',
     })
     expect(parseQueryFilters(['--platform', 'nope'], { knownPlatforms: () => ['echo-test', 'telegram'] })).toEqual({
       ok: false,
-      error: 'Invalid platform "nope". Valid platforms: telegram, imessage, discord, slack, email, whatsapp, signal, facebook, zalo, echo-test',
+      error: 'Invalid platform "nope". Valid platforms: telegram, imessage, discord, slack, email, whatsapp, signal, facebook, zalo, linkedin, echo-test',
     })
   })
 })
@@ -88,7 +88,7 @@ describe('khipu list and search with plugin platforms', () => {
     const result = khipu(['list', 'messages', '--platform', 'nope'])
     expect(result.status).toBe(1)
     expect(result.stderr.trim()).toBe(
-      'Invalid platform "nope". Valid platforms: telegram, imessage, discord, slack, email, whatsapp, signal, facebook, zalo, echo-test',
+      'Invalid platform "nope". Valid platforms: telegram, imessage, discord, slack, email, whatsapp, signal, facebook, zalo, linkedin, echo-test',
     )
   })
 })

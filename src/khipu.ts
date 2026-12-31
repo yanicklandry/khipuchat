@@ -12,6 +12,7 @@ import { DeploymentConfigError } from './deployment'
 import { hostRefusal } from './platform-capabilities'
 import { initPlatformRegistry, type PlatformRegistry } from './plugins/platform-registry'
 import type { LoadReport } from './plugins/loader'
+import { BUILTIN_PLATFORMS, isImportOnlyPlatform, type ImportOnlyPlatform } from './platforms/types'
 import { DEFAULT_QUARANTINE_AFTER_HOURS, DEFAULT_QUARANTINE_AFTER_RUNS, DEFAULT_QUARANTINE_RETRY_HOURS } from './platforms/chat-quarantine-settings'
 import { formatSecretFileError, isSecretName, resolveSecretFiles } from './secret-files'
 import type { SecretFileResult } from './secret-files'
@@ -81,11 +82,17 @@ const QUERY_COMMANDS = new Set([
 
 const PLATFORM_SET = new Set<string>(PLATFORMS)
 
+/** The answer to `khipu sync` for each platform that only an import command fills. */
+const IMPORT_ONLY_ANSWERS: Readonly<Record<ImportOnlyPlatform, string>> = {
+  linkedin: 'LinkedIn is imported, not synced. Run: khipu import linkedin-export <folder-or-zip>',
+}
+
 // import <target> => relative script path (from src/)
 const IMPORT_SCRIPTS: Record<string, string> = {
   'zalo-history': 'platforms/zalo/history/cli.ts',
   'facebook-export': 'platforms/facebook/export/cli.ts',
   'signal-daemon-log': 'platforms/signal/log-import/cli.ts',
+  'linkedin-export': 'platforms/linkedin/export/cli.ts',
 }
 
 // ── Help text ─────────────────────────────────────────────────────────────────
@@ -116,6 +123,8 @@ Operational commands:
                              Import Messenger history from Facebook's own exports
   import signal-daemon-log [<file>] [--dry-run]
                              Recover Signal messages from a signal-cli daemon log
+  import linkedin-export <folder-or-zip>
+                             Import LinkedIn messages from LinkedIn's own data export
   presence [status|report|install-agent|uninstall-agent|forget]
                              Phone and laptop location: together or apart, place, local time
   triage [test|replay|log|show|status|feedback]
@@ -221,6 +230,7 @@ Targets:
   zalo-history       Import DM history from the Zalo PC desktop app (macOS)
   facebook-export    Import Messenger history from Facebook's own exports (folder or zips)
   signal-daemon-log  Recover Signal messages from a signal-cli daemon log
+  linkedin-export    Import LinkedIn messages from LinkedIn's own data export (folder or zip)
 
 Run "khipu import zalo-history --help" (or another target) for options.`.trim(),
 
@@ -231,7 +241,7 @@ Run "khipu import zalo-history --help" (or another target) for options.`.trim(),
   search: `Usage: khipu search <query> [options]
 
 Options:
-  --platform <p>    Filter by platform (${PLATFORMS.join(', ')})
+  --platform <p>    Filter by platform (${BUILTIN_PLATFORMS.join(', ')})
   --account <a>     Filter by account name
   --since <date>    Filter since date (YYYY-MM-DD)
   --until <date>    Filter until date (YYYY-MM-DD)
@@ -276,7 +286,7 @@ and KHIPU_QUARANTINE_RETRY_HOURS.`.trim(),
 
 const SYNC_ENTRY = path.join(SRC, 'plugins', 'sync-entry.ts')
 
-/** Built-in names, then loaded plugin names (loaded only on demand). */
+/** Synced built-in names, then loaded plugin names (loaded only on demand). */
 function knownPlatforms(deps: ResolveDeps | undefined): readonly string[] {
   return [...PLATFORMS, ...(deps?.pluginPlatforms?.() ?? [])]
 }
@@ -359,6 +369,11 @@ export function resolveCommand(argv: readonly string[], deps?: ResolveDeps): Com
         script: path.join(SRC, 'watch.ts'),
         args: argv.slice(2),
       }
+    }
+    // Before any account or plugin lookup: neither can make an import-only platform syncable.
+    const target = arg.split('@', 1)[0]
+    if (isImportOnlyPlatform(target)) {
+      return { kind: 'error', message: IMPORT_ONLY_ANSWERS[target], exitCode: 1 }
     }
     if (arg.includes('@')) {
       const atIdx = arg.indexOf('@')

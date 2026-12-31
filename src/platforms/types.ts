@@ -1,8 +1,8 @@
 import type Database from 'better-sqlite3-multiple-ciphers'
 import type { AccountCredentials } from '../account-registry'
 
-/** The platforms built into khipuchat, in the order every sync path runs them. */
-export const BUILTIN_PLATFORMS = [
+/** The built-in platforms that are synced, in the order every sync path runs them. */
+export const SYNCED_PLATFORMS = [
   'telegram',
   'imessage',
   'discord',
@@ -14,6 +14,14 @@ export const BUILTIN_PLATFORMS = [
   'zalo',
 ] as const
 
+/** The built-in platforms whose messages only come from a `khipu import` command: no sync path runs them. */
+export const IMPORT_ONLY_PLATFORMS = ['linkedin'] as const
+
+/** Every platform built into khipuchat. Sync paths use SYNCED_PLATFORMS instead. */
+export const BUILTIN_PLATFORMS = [...SYNCED_PLATFORMS, ...IMPORT_ONLY_PLATFORMS] as const
+
+export type SyncedPlatform = (typeof SYNCED_PLATFORMS)[number]
+export type ImportOnlyPlatform = (typeof IMPORT_ONLY_PLATFORMS)[number]
 export type BuiltinPlatform = (typeof BUILTIN_PLATFORMS)[number]
 
 /** A platform name registered by a loaded plugin (see src/plugins/). */
@@ -26,6 +34,17 @@ const BUILTIN_SET: ReadonlySet<string> = new Set(BUILTIN_PLATFORMS)
 
 export function isBuiltinPlatform(name: string): name is BuiltinPlatform {
   return BUILTIN_SET.has(name)
+}
+
+const IMPORT_ONLY_SET: ReadonlySet<string> = new Set(IMPORT_ONLY_PLATFORMS)
+
+export function isImportOnlyPlatform(name: string): name is ImportOnlyPlatform {
+  return IMPORT_ONLY_SET.has(name)
+}
+
+/** The configuration object without the keys of import-only platforms, which have no account to configure. */
+export function withoutImportOnlyKeys<T>(raw: Readonly<Record<string, T>>): Record<string, T> {
+  return Object.fromEntries(Object.entries(raw).filter(([key]) => !isImportOnlyPlatform(key)))
 }
 
 /** Shape of a plugin platform name: a lowercase letter, then lowercase letters, digits or hyphens. */
