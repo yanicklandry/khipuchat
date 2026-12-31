@@ -110,13 +110,14 @@ describe('contentToText: content that is not HTML is unchanged', () => {
 describe('contentToText: time grows in line with length', () => {
   const MB = 1024 * 1024
   const fill = (unit: string, length: number): string => unit.repeat(Math.ceil(length / unit.length))
-  /** Best of a few runs, so that a pause of the machine does not count. */
+  /** Processor time, which other programs do not add to as they do to clock time. Best of a few runs. */
   const bestMs = (content: string): number => {
     let best = Infinity
     for (let run = 0; run < 4; run++) {
-      const start = performance.now()
+      const start = process.cpuUsage()
       contentToText(content)
-      best = Math.min(best, performance.now() - start)
+      const { user, system } = process.cpuUsage(start)
+      best = Math.min(best, (user + system) / 1000)
     }
     return best
   }

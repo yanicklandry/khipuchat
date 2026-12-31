@@ -1,6 +1,6 @@
 # KhipuChat
 
-Self-hosted multi-platform message archive + MCP server. Sync Telegram, iMessage, Discord, Slack, WhatsApp, and email into a local SQLite database, then browse them in a web UI or query them with Claude.
+Self-hosted multi-platform message archive + MCP server. Sync Telegram, iMessage, Discord, Slack, WhatsApp, and email into a local SQLite database, then browse them in a web UI or query them with Claude. LinkedIn is import-only: its messages come from [LinkedIn's own data export](#linkedin-messages-import-only).
 
 ![KhipuChat web UI](docs/demo.png)
 
@@ -531,6 +531,28 @@ More accounts: pass `--account <name>` to `login` and `agent-plist`, and list th
 
 Known limits: live capture records messages from the moment fbbridge runs plus what Messenger shows on connect, not older history (use the export for that); in a chat both fill, a message both sources hold is stored once (same second, side and text); live capture pauses while an import runs. Facebook uses different ids for one-to-one chats in the export, so a live one-to-one chat continues the imported chat of the same name only when exactly one chat has that name; otherwise, or when live capture stored the person's chat before you imported the export, the two stay separate; a joined chat keeps the export's conversation id, so use that id (not Messenger's) in triage rules and notifier links; fbbridge relies on Messenger's private web protocol through mautrix-meta and can break when Facebook changes it (update `tools/fbbridge`, see its README). fbbridge is AGPL-3.0, built from source on your machine, and runs as a separate program.
 
+## LinkedIn messages (import only)
+
+LinkedIn offers no way for a personal archive to read your messages, so khipuchat never signs in to LinkedIn or contacts it. It reads the data export that LinkedIn gives every member, so there is no risk for your account.
+
+1. Open https://www.linkedin.com/mypreferences/d/download-my-data and choose **Download larger data archive**. The other choice does not offer messages.
+2. Wait for LinkedIn's email. The export comes in parts, and the first one already holds the messages. LinkedIn says an export can take up to 48 hours. Each file can be downloaded for 72 hours.
+3. Import the zip file, or its unpacked folder:
+
+```bash
+khipu import linkedin-export ~/Downloads/Complete_LinkedInDataExport.zip
+khipu import linkedin-export <folder-or-zip> --account work    # store under another LinkedIn account
+khipu import linkedin-export <folder-or-zip> --me https://www.linkedin.com/in/your-address
+```
+
+The import prints only counts, never names or messages. LinkedIn needs no entry in `khipu.config.json` and no credentials.
+
+- **New messages:** they reach the archive only when you request a new export and import it. `khipu sync` and the sync daemon leave LinkedIn out. Importing again, or importing both parts, creates no duplicates.
+- **Messages you sent:** the import normally finds which profile is yours from the export itself. If it cannot, it says so and marks no message as sent: run it again with `--me` and your profile address, in the form `https://www.linkedin.com/in/...` (`www`, not a country address). Check the address first: a wrong one marks someone else's messages as sent by you, and importing again cannot correct that.
+- **Attachments:** they are not imported. A message that held only an attachment is kept as an entry without text.
+- **Edited messages:** a message edited between two exports is kept in both versions.
+- **Left out:** drafts, empty rows and rows with an unreadable date. The import counts them.
+
 ## Multi-account configuration
 
 By default, KhipuChat reads credentials from environment variables. For multiple accounts on the same platform, or to choose which platforms the sync daemon runs, create a `khipu.config.json` file in the project root:
@@ -556,6 +578,7 @@ By default, KhipuChat reads credentials from environment variables. For multiple
 - The top-level keys are platform names (`telegram`, `discord`, `slack`, `email`, `imessage`, `whatsapp`, `signal`, `facebook`, `zalo`), each with a list of accounts.
 - Each account needs a `name`, unique on its platform. Archived chats are stored per account name, and an install without this file uses `default`, so keep `default` for the account you already synced.
 - The other fields are the credentials, under the same names as in `.env` (see `.env.example`). A value starting with `$` is read from that variable in the environment, or else from the `.env` beside this file, which keeps secrets out of it. Name extra Slack accounts' variables `SLACK_TOKEN_<ACCOUNT>` and `SLACK_COOKIE_<ACCOUNT>`, as in `.env.example`. Every `$` value of the file is read whenever it is loaded, so one unset or empty variable makes `khipu sync` commands fail with `Missing env var "<NAME>"`, and the sync daemon does not start. The sync launch agent does not read `<NAME>_FILE` secret files: put the values it needs in `.env`.
+- LinkedIn is [import-only](#linkedin-messages-import-only) and needs no entry: a `linkedin` key in this file is ignored.
 - iMessage, WhatsApp and Zalo need no credential field; `{ "name": "default" }` is enough. With this file, only its fields are used: if you set `WHATSAPP_SESSION`, `ZALO_SESSION` or `ZALO_UID` in `.env`, add them to the entry too (for example `"ZALO_SESSION": "$ZALO_SESSION"`), or the default session path is used and a QR login can start.
 - Once the file lists any account, the sync daemon only runs the platforms listed in it, even if other credentials are in `.env`. This is how to leave a platform out of background sync. Running `khipu sync <platform>` by hand for a platform left out uses a `default` account with no credential fields, so it works only for platforms that need none (iMessage, WhatsApp, Zalo, Signal with `SIGNAL_BACKEND=cli`) or that read `.env` themselves (Telegram).
 

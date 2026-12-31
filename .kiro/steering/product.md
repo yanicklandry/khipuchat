@@ -9,6 +9,7 @@ KhipuChat is a self-hosted multi-platform message archive. It syncs conversation
 - **CLI**: Scriptable access to the same query and sync capabilities as MCP; useful for debugging and automation
 - **LLM questions**: `khipu ask "<question>"` answers questions about the archive using the same tools as MCP; a local Ollama model by default, an OpenAI-compatible provider when configured
 - **History recovery**: one-shot imports for history that live sync cannot reach (`khipu import zalo-history`, macOS; `khipu import facebook-export`, from Facebook's own exports; `khipu import signal-daemon-log`, from a signal-cli daemon log)
+- **Import-only platform**: LinkedIn messages come only from the data export LinkedIn gives each member (`khipu import linkedin-export`); it is never synced, and unofficial access to it is ruled out by the owner
 - **Unattended sync**: `khipu setup-sync` installs a macOS launch agent that keeps the sync daemon running, with a restart limit and a bounded log
 - **Important-message alerting** (opt-in): the sync daemon triages new messages with rules and an LLM, notifies the user (ntfy, Pushover, Telegram bot) and can run allowlisted actions after approval; phone and laptop location give it context (`khipu triage`, `notify`, `action`, `presence`)
 - **Health check**: `khipu doctor` reports, read-only, on the sync agent, freshness, errors and setup
@@ -37,8 +38,4 @@ The archive is read-only towards the platforms: khipuchat never sends a message 
 
 Whatever the archive can answer through one surface should be answerable through the others (agent-native parity).
 
-## Direction (planned, not built)
-
-LinkedIn messages, imported from the data export LinkedIn gives each member (Phase 7 in `roadmap.md`). It will be the first platform that can be imported but not synced. Unofficial access to LinkedIn is ruled out by the owner.
-
-_updated_at: 2026-12-30 (sync: alerting shipped, so moved from Direction to capabilities; doctor, plugins, Facebook export import, outbound flows; LinkedIn as planned direction)_
+_updated_at: 2026-12-30 (sync: alerting shipped, so moved from Direction to capabilities; doctor, plugins, Facebook export import, outbound flows; LinkedIn as import-only platform)_

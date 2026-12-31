@@ -231,7 +231,7 @@
   - _Requirements: 1.1, 1.3, 1.9, 2.8_
 
 - [ ] 5. Validation and user documentation
-- [ ] 5.1 (P) Check that every surface finds imported messages
+- [x] 5.1 (P) Check that every surface finds imported messages
   - Import a synthetic export, then list and search it through the MCP handlers and the CLI with the platform filter, and through the web routes with their existing options; the web platform filter works in the page on the platform the routes return
   - Check that the owner's messages come back with the sent mark, and add no new filter to any surface
   - Check semantic search on the imported messages with the stubbed embedding model
@@ -240,7 +240,7 @@
   - _Depends: 2.3, 2.5, 4.2_
   - _Requirements: 7.1, 7.2, 7.3, 7.5_
 
-- [ ] 5.2 (P) Check that LinkedIn stays out of every sync path
+- [x] 5.2 (P) Check that LinkedIn stays out of every sync path
   - With LinkedIn messages in the archive, and with LinkedIn entries in the configuration that name an unset variable or are the only entry, run full sync, the daemon's platform selection, the sync status and the doctor
   - Check that the sync request is answered with the import command in the same situations
   - Done when none of these outputs mentions LinkedIn except the answer to the direct sync request, and other platforms give the same output as without the LinkedIn entry
@@ -248,7 +248,7 @@
   - _Depends: 2.1, 2.2_
   - _Requirements: 8.1, 8.2, 8.3, 8.4, 8.5, 8.7_
 
-- [ ] 5.3 (P) Check privacy and the import boundaries
+- [x] 5.3 (P) Check privacy and the import boundaries
   - Collect the output of successful, failed and repeated imports and check that it holds no synthetic name, address, id, path inside the export or message text
   - Check from the source files that the importer uses no network client, account registry or other platform's folder, and that the deciding modules do not load the database
   - Check that after an import the archive holds no attachment address and nothing from other files of the export, and that the input files are unchanged
@@ -257,7 +257,7 @@
   - _Depends: 4.5_
   - _Requirements: 2.10, 9.1, 9.2, 9.3, 9.4, 9.5_
 
-- [ ] 5.4 (P) Explain the LinkedIn import in the user documentation
+- [x] 5.4 (P) Explain the LinkedIn import in the user documentation
   - Add the README section with the direct request address, the archive choice, parts and delays, the command with its options, when the owner address is needed and its limit, new messages only with a new export, no duplicates, no attachments, and both versions of edited messages
   - List LinkedIn as import-only among the supported platforms, note that it needs no account entry, and add its row to the deployment guide's platform table
   - Done when the README answers each criterion of requirement 10 and its command and options match the command's usage

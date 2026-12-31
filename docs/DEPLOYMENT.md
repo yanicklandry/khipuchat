@@ -127,6 +127,7 @@ khipuchat starts only the platforms that the host can run.
 | Facebook Messenger | a desktop session | no | yes |
 | WhatsApp, Zalo | a desktop session | no | yes |
 | iMessage | macOS | no | yes |
+| LinkedIn | nothing: [import-only](../README.md#linkedin-messages-import-only), never synced | import by hand | import by hand |
 
 On the server, the daemon logs a skip line for each platform it cannot run. A one-shot sync of such a platform exits with status 1:
 
