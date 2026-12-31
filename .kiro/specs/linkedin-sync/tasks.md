@@ -203,7 +203,7 @@
   - _Boundary: store_
   - _Requirements: 7.3, 7.4_
 
-- [ ] 4.3 Define the command's arguments, usage and summary
+- [x] 4.3 Define the command's arguments, usage and summary
   - Read one input, the account and owner address options in both written forms, and help; refuse no input, several inputs, unknown options, missing values and invalid account names, naming an unknown option without its value
   - Write the usage with the request address, the archive choice to make, the options and the warning that a wrong owner address cannot be corrected by importing again
   - Write the summary lines with counts, the line for rows without a conversation id only when there are any, and the note about an unknown owner only when there are messages
@@ -285,3 +285,4 @@
 - Messages (3.8): `planMessages` gives the messages of all conversations, oldest first, without `sent`. `senders` holds the addresses of every message row with the same content over all files: a message is the owner's only when the owner's address is the only one in it.
 - Plan (3.9): `buildPlan(files, memberName, me)`. With nothing to import, an address that matches nobody gives ok with `owner: null`: the command must not print the "run again with --me" note then. `plan.ts` and `people.ts` each hold the equal-times rule: change both together.
 - Store (4.1): `storeConversation` returns the chat id, and `storePlan` holds the results of all conversations: the index step (4.2) goes after them. Rows that only gain a sent mark count as present. Tests with wall-clock limits (`watch-exit`) fail when the computer sleeps during the run.
+- Command text (4.3): `parseArgs` passes `me` and the input on as typed, so a blank input must be answered by the "does not exist" check. Its errors never repeat what the user typed, except the name of an unknown option.
