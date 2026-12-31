@@ -1,6 +1,20 @@
-import { describe, expect, it } from 'vitest'
-import { parseArgs, summaryLines, USAGE, type CliArgs } from '../src/platforms/linkedin/export/cli'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { getDb, initDb } from '../src/db'
+import { openExport } from '../src/export-source'
+import { parseArgs, run, summaryLines, USAGE, type CliArgs, type CliIo } from '../src/platforms/linkedin/export/cli'
+import type { ImportPlan } from '../src/platforms/linkedin/export/plan'
 import type { PlanCounts } from '../src/platforms/linkedin/export/plan-messages'
+import { storePlan } from '../src/platforms/linkedin/export/store'
+import {
+  cutAfter, messagesCsv, profileCsv, replaceText, writeFolder, writeZip,
+  type CsvRows, type ExportFiles, type MessageKey, type ZipOptions,
+} from './helpers/linkedin-export'
+
+// The import needs no account set up: loading the registry fails every test of this file.
+vi.mock('../src/account-registry', () => { throw new Error('the account registry was loaded') })
 
 const ME = 'https://www.linkedin.com/in/sam-sample'
 
@@ -164,5 +178,279 @@ describe('summaryLines', () => {
       'Done: 0 conversations read, 0 messages added, 0 already present.',
       'Left out: 0 drafts, 0 rows with an unreadable date, 0 empty rows.',
     ])
+  })
+})
+
+describe('run', () => {
+  type Row = CsvRows<MessageKey>[number]
+
+  const JANE = 'https://www.linkedin.com/in/jane-example'
+  const FROM_JANE: Row = { conversationId: 'c-jane', content: 'Good morning' }
+  const FROM_SAM: Row = {
+    conversationId: 'c-jane', from: 'Sam Sample', senderProfile: ME, to: 'Jane Example', recipientProfiles: JANE,
+    date: '2024-01-02 03:05:00 UTC', content: 'Good evening',
+  }
+  const FROM_ALEX: Row = {
+    conversationId: 'c-alex', from: 'Alex Test', senderProfile: 'https://www.linkedin.com/in/alex-test',
+    date: '2024-01-02 03:06:00 UTC', content: 'Team lunch',
+  }
+  const DRAFT: Row = { conversationId: 'c-draft', content: 'Not sent yet', draft: 'Yes' }
+
+  const MESSAGES = messagesCsv([FROM_ALEX, FROM_SAM, FROM_JANE, DRAFT])
+  /** Two conversations with three messages, and one draft. The profile file tells that Sam is the owner. */
+  const EXPORT: ExportFiles = { 'messages.csv': MESSAGES, 'Profile.csv': profileCsv([{}]) }
+  const ONLY_DRAFTS: ExportFiles = { 'messages.csv': messagesCsv([DRAFT, DRAFT]) }
+
+  const DONE = 'Done: 3 conversations read, 3 messages added, 0 already present.'
+  const LEFT_OUT = 'Left out: 1 drafts, 0 rows with an unreadable date, 0 empty rows.'
+  const NOTHING = [
+    'Done: 1 conversations read, 0 messages added, 0 already present.',
+    'Left out: 2 drafts, 0 rows with an unreadable date, 0 empty rows.',
+  ]
+  const stopped = (code: string): string =>
+    `Import stopped (error code: ${code}). Run it again to continue: nothing is duplicated.`
+
+  /** Parts of the names, addresses, ids and texts above, in lower case. */
+  const PRIVATE = ['jane', 'sam', 'alex', 'c-draft', 'good', 'lunch', 'not sent']
+
+  let dir: string
+  beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'linkedin-cli-')) })
+  afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
+
+  function folder(files: ExportFiles, name = 'jane-folder'): string {
+    writeFolder(path.join(dir, name), files)
+    return path.join(dir, name)
+  }
+  function zip(files: ExportFiles, options: ZipOptions = {}): string {
+    const file = path.join(dir, 'jane-export.zip')
+    writeZip(file, files, options)
+    return file
+  }
+
+  interface Outcome {
+    readonly status: number
+    readonly out: readonly string[]
+    readonly err: readonly string[]
+    /** The ports in the order they were called; "read" for each file of the export. */
+    readonly calls: readonly string[]
+    readonly stored: ReadonlyArray<{ readonly plan: ImportPlan; readonly account: string }>
+  }
+
+  /** Runs with the real reader. The store only counts, unless a port is replaced. Every run is checked for private data. */
+  async function start(argv: readonly string[], ports: Partial<CliIo> = {}): Promise<Outcome> {
+    const out: string[] = []
+    const err: string[] = []
+    const calls: string[] = []
+    const stored: Array<{ plan: ImportPlan; account: string }> = []
+    const io: CliIo = {
+      out: (line) => { out.push(line) },
+      err: (line) => { err.push(line) },
+      exists: (input) => { calls.push('exists'); return (ports.exists ?? fs.existsSync)(input) },
+      open: async (input) => {
+        calls.push('open')
+        const source = await (ports.open ?? ((file) => openExport([file], { verify: true })))(input)
+        return { ...source, read: (rel) => { calls.push('read'); return source.read(rel) } }
+      },
+      openArchive: () => { calls.push('openArchive'); ports.openArchive?.() },
+      store: async (plan, account) => {
+        calls.push('store')
+        stored.push({ plan, account })
+        if (ports.store) return ports.store(plan, account)
+        return { added: plan.conversations.reduce((sum, conv) => sum + conv.messages.length, 0), present: 0 }
+      },
+    }
+    const status = await run(argv, io)
+
+    const shown = [...out, ...err].join('\n').toLowerCase()
+    expect([...PRIVATE, dir.toLowerCase()].filter((part) => shown.includes(part))).toEqual([])
+    return { status, out, err, calls, stored }
+  }
+
+  const failure = (text: string, calls: readonly string[]): Outcome =>
+    ({ status: 1, out: [], err: [text], calls, stored: [] })
+
+  describe('a valid export', () => {
+    it('reads and plans everything before it opens the archive, then stores and prints the counts', async () => {
+      const outcome = await start([folder(EXPORT)])
+      expect(outcome).toMatchObject({
+        status: 0, out: [DONE, LEFT_OUT], err: [], calls: ['exists', 'open', 'read', 'read', 'openArchive', 'store'],
+      })
+      expect(outcome.stored.map(({ account }) => account)).toEqual(['default'])
+    })
+
+    it('gives the same lines and the same plan for a folder and a zip', async () => {
+      const [fromFolder, fromZip] = [await start([folder(EXPORT)]), await start([zip(EXPORT)])]
+      expect(fromZip).toEqual(fromFolder)
+      expect(fromZip.stored).toHaveLength(1)
+    })
+
+    it('passes on the account and the owner address', async () => {
+      const { status, stored } = await start([folder({ 'messages.csv': MESSAGES }), '--account', 'work', '--me', JANE])
+      expect(status).toBe(0)
+      expect(stored.map(({ plan, account }) => [plan.owner?.profile, account]))
+        .toEqual([['linkedin.com/in/jane-example', 'work']])
+    })
+
+    it('stores with status 0 when the owner is unknown, and ends with the note', async () => {
+      // Without a member name, Sam and Jane are equally likely: both are in the only conversation.
+      const outcome = await start([folder({ 'messages.csv': messagesCsv([FROM_JANE, FROM_SAM]) })])
+      expect(outcome).toMatchObject({ status: 0, err: [] })
+      expect(outcome.stored.map(({ plan }) => plan.owner)).toEqual([null])
+      expect(outcome.out).toHaveLength(3)
+      expect(outcome.out[2]).toMatch(/^Your profile was not recognised.*--me/)
+    })
+  })
+
+  describe('nothing to store', () => {
+    it.each([
+      ['only drafts', []],
+      ['only drafts, with an owner address of nobody', ['--me', 'https://www.linkedin.com/in/jane-nobody']],
+    ])('prints the counts and leaves the archive closed: %s', async (_name, options) => {
+      expect(await start([folder(ONLY_DRAFTS), ...options]))
+        .toEqual({ status: 0, out: NOTHING, err: [], calls: ['exists', 'open', 'read'], stored: [] })
+    })
+
+    it('does the same for a file with a header only', async () => {
+      const outcome = await start([zip({ 'messages.csv': messagesCsv([]) })])
+      expect(outcome).toMatchObject({ status: 0, err: [], stored: [] })
+      expect(outcome.out[0]).toBe('Done: 0 conversations read, 0 messages added, 0 already present.')
+      expect(outcome.calls).not.toContain('openArchive')
+    })
+  })
+
+  it.each([[['--help']], [['jane-export.zip', '-h', '--foo']]])('prints the usage and calls no port: %j', async (argv) => {
+    expect(await start(argv)).toEqual({ status: 0, out: [USAGE], err: [], calls: [], stored: [] })
+  })
+
+  describe('a failure before storing leaves the archive closed', () => {
+    it.each([
+      ['no input', [], 'Give the export folder or zip file.'],
+      ['two inputs', ['jane-one.zip', 'jane-two.zip'], SEVERAL_INPUTS.error],
+      ['an unknown option', ['jane.zip', '--foo=jane'], 'Unknown option: --foo'],
+      ['an option without a value', ['jane.zip', '--me'], '--me needs a value'],
+      ['an invalid account name', ['jane.zip', '--account', 'jane doe'], BAD_ACCOUNT.error],
+    ])('argument error, with the usage: %s', async (_name, argv, reason) => {
+      expect(await start(argv)).toEqual(failure(`${reason}\n\n${USAGE}`, []))
+    })
+
+    it('input missing', async () => {
+      const text = 'The export folder or zip file does not exist. Check the path.'
+      expect(await start([path.join(dir, 'jane-missing.zip')])).toEqual(failure(text, ['exists']))
+      expect(await start([' '])).toEqual(failure(text, ['exists']))
+    })
+
+    const notOpened = (code: string): string =>
+      `The input cannot be opened as a folder or zip file (error code: ${code}).`
+
+    it.each([['text', 'Jane Example wrote this'], ['an empty file', '']])('input not a zip: %s', async (_name, content) => {
+      const file = path.join(dir, 'jane.zip')
+      fs.writeFileSync(file, content)
+      expect(await start([file])).toEqual(failure(notOpened('unknown'), ['exists', 'open']))
+    })
+
+    it('input that may not be read: only the code of the error', async () => {
+      const open = async (): Promise<never> => {
+        throw Object.assign(new Error("EACCES: permission denied, open 'jane.zip'"), { code: 'EACCES' })
+      }
+      expect(await start([zip(EXPORT)], { open })).toEqual(failure(notOpened('EACCES'), ['exists', 'open']))
+    })
+
+    it('no messages.csv', async () => {
+      expect(await start([zip({ 'Profile.csv': profileCsv([{}]), 'jane/notes.csv': MESSAGES })])).toEqual(failure(
+        'No messages.csv found: this file holds no messages. ' +
+        'LinkedIn may deliver the export in several parts, and the messages may be in another one.',
+        ['exists', 'open']))
+    })
+
+    it('missing columns, each one named', async () => {
+      const file = messagesCsv([FROM_JANE], { columns: ['title', 'from', 'to', 'subject'] })
+      expect(await start([folder({ 'messages.csv': file })])).toEqual(failure(
+        'Missing columns in messages.csv: CONVERSATION ID, DATE, CONTENT. Nothing was imported.',
+        ['exists', 'open', 'read']))
+    })
+
+    const damaged = (where = ''): string => `messages.csv${where} is damaged: it cannot be read to its end as a table. ` +
+      'Nothing was imported. Download the export again.'
+    const LAST: Row = { content: 'Good, "very" good' }
+
+    it('damaged messages.csv in a folder', async () => {
+      const file = cutAfter('Good, ')(messagesCsv([FROM_JANE, LAST]))
+      expect(await start([folder({ 'messages.csv': file })])).toEqual(failure(damaged(), ['exists', 'open', 'read']))
+    })
+
+    it('damaged messages.csv in a zip: valid as a table, but not the bytes that were packed', async () => {
+      const file = zip(EXPORT, { alter: { 'messages.csv': replaceText('Good morning', 'Good evening') } })
+      expect(await start([file])).toEqual(failure(damaged(), ['exists', 'open', 'read']))
+    })
+
+    it('tells which of several files is bad, by number and never by path', async () => {
+      const others = { 'jane/a/messages.csv': MESSAGES, 'jane/c/Messages.CSV': MESSAGES }
+      const cut = cutAfter('Good, ')(messagesCsv([LAST]))
+      expect(await start([folder({ ...others, 'jane/b/messages.csv': cut }, 'one')]))
+        .toEqual(failure(damaged(' (file 2 of 3)'), ['exists', 'open', 'read', 'read']))
+      const narrow = messagesCsv([FROM_JANE], { columns: ['conversationId', 'from', 'date'] })
+      expect(await start([folder({ ...others, 'jane/d/messages.csv': narrow }, 'two')])).toEqual(failure(
+        'Missing columns in messages.csv (file 3 of 3): CONTENT. Nothing was imported.',
+        ['exists', 'open', 'read', 'read', 'read']))
+    })
+
+    it('--me matches nothing', async () => {
+      expect(await start([folder(EXPORT), '--me', 'https://www.linkedin.com/in/jane-nobody'])).toEqual(failure(
+        'No profile in this export has the address given with --me. Nothing was imported.',
+        ['exists', 'open', 'read', 'read']))
+    })
+  })
+
+  // An error as each library throws it, or worse, and the code that may be shown.
+  const CAUGHT: ReadonlyArray<readonly [string, unknown, string]> = [
+    ['a code', Object.assign(new Error('Jane Example'), { code: 'SQLITE_CANTOPEN' }), 'SQLITE_CANTOPEN'],
+    ['no code', new Error('Jane Example'), 'unknown'],
+    ['a number', Object.assign(new Error('Jane Example'), { code: 14 }), 'unknown'],
+    ['lower case text', Object.assign(new Error('Jane Example'), { code: 'jane' }), 'unknown'],
+    ['a code with more text', Object.assign(new Error('Jane Example'), { code: 'SQLITE_ERROR\njane' }), 'unknown'],
+    ['an empty code', { code: '' }, 'unknown'],
+    ['a text', 'Jane Example', 'unknown'],
+    ['nothing', undefined, 'unknown'],
+    ['null', null, 'unknown'],
+  ]
+  const READ_ALL = ['exists', 'open', 'read', 'read', 'openArchive']
+
+  it.each(CAUGHT)('shows only a code when the archive cannot be opened: %s', async (_name, thrown, code) => {
+    const outcome = await start([folder(EXPORT)], { openArchive: () => { throw thrown } })
+    expect(outcome).toEqual(failure(`The archive cannot be opened (error code: ${code}). Nothing was imported.`, READ_ALL))
+  })
+
+  it.each(CAUGHT)('says that running again continues when storing fails: %s', async (_name, thrown, code) => {
+    const outcome = await start([folder(EXPORT)], { store: () => Promise.reject(thrown) })
+    expect(outcome).toMatchObject({ status: 1, out: [], err: [stopped(code)], calls: [...READ_ALL, 'store'] })
+  })
+
+  describe('with a real archive', () => {
+    const openArchive = (): void => { initDb(':memory:') }
+    const count = (table: 'chats' | 'messages'): unknown =>
+      getDb().prepare(`SELECT COUNT(*) FROM ${table} WHERE platform = 'linkedin'`).pluck().get()
+
+    it('stores the export, and finds all of it present the second time', async () => {
+      expect(await start([folder(EXPORT)], { openArchive, store: storePlan })).toMatchObject({ status: 0, out: [DONE, LEFT_OUT] })
+      expect([count('chats'), count('messages')]).toEqual([2, 3])
+      expect(await start([zip(EXPORT)], { store: storePlan })).toMatchObject({
+        status: 0, out: ['Done: 3 conversations read, 0 messages added, 3 already present.', LEFT_OUT],
+      })
+      expect([count('chats'), count('messages')]).toEqual([2, 3])
+    })
+
+    it('keeps the conversations stored before a failure, and the next run adds the rest', async () => {
+      const failing: CliIo['store'] = async (plan, account) => {
+        await storePlan({ ...plan, conversations: plan.conversations.slice(0, 1) }, account)
+        throw Object.assign(new Error('Good morning'), { code: 'SQLITE_FULL' })
+      }
+      expect(await start([folder(EXPORT)], { openArchive, store: failing }))
+        .toMatchObject({ status: 1, out: [], err: [stopped('SQLITE_FULL')] })
+      expect([count('chats'), count('messages')]).toEqual([1, 2])
+      expect(await start([folder(EXPORT)], { store: storePlan })).toMatchObject({
+        status: 0, out: ['Done: 3 conversations read, 1 messages added, 2 already present.', LEFT_OUT],
+      })
+      expect([count('chats'), count('messages')]).toEqual([2, 3])
+    })
   })
 })

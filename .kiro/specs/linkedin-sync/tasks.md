@@ -211,7 +211,7 @@
   - _Boundary: cli_
   - _Requirements: 1.2, 1.4, 1.5, 1.6, 3.6, 3.10_
 
-- [ ] 4.4 Run an import from input to exit status
+- [x] 4.4 Run an import from input to exit status
   - Connect the steps in the fixed order: arguments, input, reading, plan, and only then the archive, storing and the summary; open the archive only when there is something to store
   - Turn every failure into the design's fixed text with status 1, with caught errors reduced to a code; a failure after storing began says that running again continues without duplicates
   - Work without loading the account configuration or any credential
@@ -286,3 +286,5 @@
 - Plan (3.9): `buildPlan(files, memberName, me)`. With nothing to import, an address that matches nobody gives ok with `owner: null`: the command must not print the "run again with --me" note then. `plan.ts` and `people.ts` each hold the equal-times rule: change both together.
 - Store (4.1): `storeConversation` returns the chat id, and `storePlan` holds the results of all conversations: the index step (4.2) goes after them. Rows that only gain a sent mark count as present. Tests with wall-clock limits (`watch-exit`) fail when the computer sleeps during the run.
 - Command text (4.3): `parseArgs` passes `me` and the input on as typed, so a blank input must be answered by the "does not exist" check. Its errors never repeat what the user typed, except the name of an unknown option.
+- Run (4.4): `run` does not catch an unexpected exception while reading or planning: the entry (4.5) must reduce it to a code. The command test file mocks `src/account-registry` to throw when loaded.
+- Suite: under heavy load, tests that start processes hit their 20 s limits, and the timing test of `tests/linkedin-export-html.test.ts` failed once: task 5.5 makes it independent of load.

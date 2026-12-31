@@ -1,6 +1,9 @@
-// `khipu import linkedin-export`: its arguments, usage and summary.
-// No text made here repeats a path, an address or a name the user typed.
+// `khipu import linkedin-export`: its arguments, usage and output, and the order of its steps.
+// No text made here repeats a path, an address or a name the user typed, or the text of a caught error.
+import type { ExportSource } from '../../../export-source'
+import { buildPlan, type ImportPlan } from './plan'
 import type { PlanCounts } from './plan-messages'
+import { readExport, type ReadFailure } from './read-export'
 import type { StoreResult } from './store'
 
 export const USAGE = `Usage: khipu import linkedin-export <folder-or-zip> [--account <name>] [--me <address>]
@@ -68,4 +71,70 @@ export function summaryLines(counts: PlanCounts, result: StoreResult, ownerKnown
       'Run it again with your profile address: --me https://www.linkedin.com/in/... (nothing is duplicated).')
   }
   return lines
+}
+
+export interface CliIo {
+  out(line: string): void
+  err(line: string): void
+  exists(path: string): boolean
+  /** Must verify zip checksums: damaged data can still be a valid table. */
+  open(path: string): Promise<ExportSource>
+  /** Creates and migrates the archive file, so it is called only when there is something to store. */
+  openArchive(): void
+  store(plan: ImportPlan, account: string): Promise<StoreResult>
+}
+
+/** Returns the exit status. The whole export is read, checked and planned before the archive is opened. */
+export async function run(argv: readonly string[], io: CliIo): Promise<number> {
+  const fail = (line: string): number => { io.err(line); return 1 }
+
+  const args = parseArgs(argv)
+  if ('error' in args) return fail(`${args.error}\n\n${USAGE}`)
+  if (args.help || args.input === null) { io.out(USAGE); return 0 }
+  if (!io.exists(args.input)) return fail('The export folder or zip file does not exist. Check the path.')
+
+  let source: ExportSource
+  try {
+    source = await io.open(args.input)
+  } catch (err) {
+    return fail(`The input cannot be opened as a folder or zip file (${errorCode(err)}).`)
+  }
+  const read = await readExport(source)
+  if (!read.ok) return fail(failureText(read.failure))
+  const planned = buildPlan(read.files, read.memberName, args.me)
+  if (!planned.ok) return fail('No profile in this export has the address given with --me. Nothing was imported.')
+
+  const { plan } = planned
+  let result: StoreResult = { added: 0, present: 0 }
+  if (plan.conversations.length > 0) {
+    try {
+      io.openArchive()
+    } catch (err) {
+      return fail(`The archive cannot be opened (${errorCode(err)}). Nothing was imported.`)
+    }
+    try {
+      result = await io.store(plan, args.account)
+    } catch (err) {
+      return fail(`Import stopped (${errorCode(err)}). Run it again to continue: nothing is duplicated.`)
+    }
+  }
+  for (const line of summaryLines(plan.counts, result, plan.owner !== null)) io.out(line)
+  return 0
+}
+
+function failureText(failure: ReadFailure): string {
+  if (failure.kind === 'no-messages-file') {
+    return 'No messages.csv found: this file holds no messages. ' +
+      'LinkedIn may deliver the export in several parts, and the messages may be in another one.'
+  }
+  const file = failure.files > 1 ? `messages.csv (file ${failure.file} of ${failure.files})` : 'messages.csv'
+  return failure.kind === 'missing-columns'
+    ? `Missing columns in ${file}: ${failure.columns.join(', ')}. Nothing was imported.`
+    : `${file} is damaged: it cannot be read to its end as a table. Nothing was imported. Download the export again.`
+}
+
+/** All that may be shown of a caught error: its text can hold a path or the text of a message. */
+function errorCode(err: unknown): string {
+  const code = (err as { readonly code?: unknown } | null | undefined)?.code
+  return `error code: ${typeof code === 'string' && /^[A-Z0-9_]+$/.test(code) ? code : 'unknown'}`
 }
