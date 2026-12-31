@@ -1,4 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import * as fs from 'node:fs'
+import * as os from 'node:os'
+import * as path from 'node:path'
 
 // src/watch.ts refuses to start under vitest unless a test opts in; every module
 // that could reach real accounts is mocked below.
@@ -83,7 +86,7 @@ import { createWhatsAppClient } from '../src/platforms/whatsapp/client'
 import { getPlatformLastSyncedAt } from '../src/db'
 import { rebuildEmbeddings } from '../src/index-embeddings'
 import type Database from 'better-sqlite3-multiple-ciphers'
-import type { PlatformAdapter, Platform } from '../src/platforms/types'
+import { BUILTIN_PLATFORMS, type PlatformAdapter, type Platform } from '../src/platforms/types'
 import type { AccountRegistry } from '../src/account-registry'
 import type { HostCapabilities } from '../src/deployment'
 import { gatePlatform } from '../src/platform-capabilities'
@@ -411,6 +414,7 @@ describe('daemon startup gating', () => {
     vi.mocked(imessage.createIMessageAdapter).mockImplementation(factory('imessage'))
     vi.mocked(whatsapp.createWhatsAppAdapter).mockImplementation(factory('whatsapp'))
     vi.mocked(discord.createDiscordAdapter).mockImplementation(factory('discord'))
+    vi.spyOn(await import('../src/platforms/zalo/sync'), 'createZaloAdapter').mockImplementation(factory('zalo'))
 
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined)
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
@@ -440,6 +444,37 @@ describe('daemon startup gating', () => {
     const { started, output } = await startDaemon(LOCAL_MAC, { ...ACCOUNTS, linkedin: ['me'] })
     expect(started).toEqual(['imessage', 'discord', 'whatsapp'])
     expect(output.filter((line) => /linkedin/i.test(line))).toEqual([])
+  })
+
+  describe('with a linkedin entry in the account file (linkedin-sync 8.2, 8.5, 8.7)', () => {
+    let dir: string
+    beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'khipu-watch-')) })
+    afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }) })
+
+    /** What the daemon starts and logs with the accounts that the real registry reads from this file. */
+    async function daemonWith(config: Record<string, unknown>) {
+      const { loadRegistry } = await vi.importActual<typeof import('../src/account-registry')>('../src/account-registry')
+      const file = path.join(dir, 'khipu.config.json')
+      fs.writeFileSync(file, JSON.stringify(config))
+      const registry = loadRegistry(file, { DISCORD_TEST_TOKEN: 'x', DISCORD_TOKEN: 'x' })
+      const accounts = Object.fromEntries(BUILTIN_PLATFORMS.map((platform) => [platform, [...registry.listAccounts(platform)]]))
+      const { started, output } = await startDaemon(LOCAL_MAC, accounts)
+      vi.restoreAllMocks()
+      vi.resetModules()
+      return { started, output }
+    }
+
+    it.each([
+      ['beside other platforms', { imessage: [{ name: 'default' }], discord: [{ name: 'work', DISCORD_TOKEN: '$DISCORD_TEST_TOKEN' }] }, ['imessage', 'discord']],
+      ['as the only entry', {}, ['imessage', 'discord', 'whatsapp', 'zalo']],
+    ])('starts and logs the same as without it: %s', async (_name, config, expected) => {
+      const plain = await daemonWith(config)
+      expect(plain.started).toEqual(expected)
+      expect(plain.output.filter((line) => line.includes('polling every'))).toHaveLength(expected.length)
+      expect(plain.output.filter((line) => line.includes('skipped:'))).toHaveLength(9 - expected.length)
+      expect(await daemonWith({ linkedin: [{ name: 'me', token: '$LINKEDIN_UNSET' }], ...config })).toEqual(plain)
+      expect(plain.output.join('\n')).not.toMatch(/linkedin/i)
+    })
   })
 
   it('logs one not-configured line for a runnable platform without any account', async () => {

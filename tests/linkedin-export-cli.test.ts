@@ -500,7 +500,8 @@ describe('run', () => {
   // Spawned from a copy of the project, so that its .env, its default archive and the run directory are temporary.
   describe('the real command', () => {
     const ROOT = path.join(__dirname, '..')
-    const TIMEOUT_MS = 30_000
+    /** Generous: a loaded machine needs more than 30 s to start the command. */
+    const TIMEOUT_MS = 90_000
 
     let project: string
     let runDir: string

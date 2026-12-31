@@ -1,14 +1,16 @@
 // LinkedIn is imported, never synced: every sync path, the status and the doctor leave it out,
-// and no plugin can take its name. The daemon's own case is in tests/watch.test.ts, which holds
+// and no plugin can take its name. The daemon's own cases are in tests/watch.test.ts, which holds
 // the opt-in and the mocks that importing src/watch.ts needs.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { spawn } from 'child_process'
 import { EventEmitter } from 'node:events'
 import * as fs from 'node:fs'
+import * as path from 'node:path'
 import * as db from '../src/db'
 import { openArchiveReadOnly } from '../src/db-readonly'
 import * as accountRegistry from '../src/account-registry'
 import type { AccountRegistry } from '../src/account-registry'
+import { main as khipu } from '../src/khipu'
 import type { HostCapabilities } from '../src/deployment'
 import { runDoctor, type DoctorDeps } from '../src/doctor'
 import * as archiveChecks from '../src/doctor/archive-checks'
@@ -21,10 +23,15 @@ import {
   isBuiltinPlatform,
   isImportOnlyPlatform,
   withoutImportOnlyKeys,
+  type Platform,
 } from '../src/platforms/types'
+import { buildPlan } from '../src/platforms/linkedin/export/plan'
+import { readMessages } from '../src/platforms/linkedin/export/rows'
+import { storePlan } from '../src/platforms/linkedin/export/store'
 import { describeSkip } from '../src/plugins/loader'
 import { createPlatformRegistry, createPlatformRegistryForEnv } from '../src/plugins/platform-registry'
 import { PLATFORMS, runAllPlatforms } from '../src/sync-all'
+import { messagesCsv } from './helpers/linkedin-export'
 import { createPluginRunDir, type PluginRunDir, type PluginRunDirOptions } from './helpers/plugin-run-dir'
 
 vi.mock('child_process', async (importOriginal) => ({
@@ -35,8 +42,10 @@ vi.mock('child_process', async (importOriginal) => ({
 const SYNCED = ['telegram', 'imessage', 'discord', 'slack', 'email', 'whatsapp', 'signal', 'facebook', 'zalo']
 const LOCAL_MAC: HostCapabilities = { profile: 'local', macos: true, localSession: true }
 const AT = 1705320000
-/** Accounts as an owner could list them, with a LinkedIn entry that means nothing to a sync. */
-const CONFIG = { telegram: [{ name: 'main' }], linkedin: [{ name: 'me', token: '$LINKEDIN_UNSET' }] }
+const NOW = AT + 90 * 86_400
+/** An entry as an owner could write it; it means nothing to a sync. */
+const LINKEDIN_ENTRY = { linkedin: [{ name: 'work', token: '$LINKEDIN_UNSET' }] }
+const LINKEDIN_ANSWER = 'LinkedIn is imported, not synced. Run: khipu import linkedin-export <folder-or-zip>'
 
 let run: PluginRunDir
 let savedKey: string | undefined
@@ -52,18 +61,87 @@ afterEach(() => {
   if (savedKey !== undefined) process.env['DB_KEY'] = savedKey
 })
 
-/** A run directory whose archive holds one LinkedIn message. */
-function runDirWithArchive(options: PluginRunDirOptions = {}): void {
-  run = createPluginRunDir(options)
+/** Makes every child process end at once with status 0; returns the arguments each one was started with. */
+function recordChildren(): string[][] {
+  const started: string[][] = []
+  vi.mocked(spawn).mockImplementation(((_node: string, args: string[]) => {
+    started.push(args.slice(1))
+    const child = new EventEmitter()
+    void Promise.resolve().then(() => child.emit('close', 0))
+    return child
+  }) as unknown as typeof spawn)
+  return started
+}
+
+/** Everything printed through the console from now on. */
+function recordConsole(): unknown[] {
+  const printed: unknown[] = []
+  for (const method of ['log', 'warn', 'error'] as const) {
+    vi.spyOn(console, method).mockImplementation((...args) => { printed.push(...args) })
+  }
+  return printed
+}
+
+/** An archive with a fresh Telegram account and an old Slack one; LinkedIn messages come from a real import. */
+async function createArchive(withLinkedIn: boolean): Promise<void> {
   const database = db.initDb(run.dbPath)
-  const chat_id = db.upsertChat({
-    external_id: 'c', account: 'default', name: 'Example Person', type: 'user', username: null, platform: 'linkedin',
+  try {
+    for (const [platform, account, timestamp] of [['telegram', 'main', NOW - 3600], ['slack', 'work', AT]] as const) {
+      const chat_id = db.upsertChat({ external_id: 'c', account, name: 'Example Chat', type: 'user', username: null, platform })
+      db.insertMessage({
+        external_id: 'm', chat_id, sender_id: null, sender_name: null, text: 'hello', type: 'text',
+        timestamp, is_sender: 0, reply_to_external_id: null, platform,
+      })
+      db.setPlatformLastSyncedAt(platform, account, timestamp)
+    }
+    if (!withLinkedIn) return
+    const file = readMessages(Buffer.from(messagesCsv([{ content: 'an old message' }])))
+    if (file.kind !== 'ok') throw new Error(file.kind)
+    const plan = buildPlan([file.rows], null, null)
+    if (!plan.ok) throw new Error(plan.reason)
+    for (const account of ['default', 'work']) expect(await storePlan(plan.plan, account)).toEqual({ added: 1, present: 0 })
+  } finally {
+    database.close()
+  }
+}
+
+function syncStatus(): { code: number; out: string; err: string } {
+  let out = ''
+  let err = ''
+  const code = runSyncStatus({
+    cwd: run.dir, dbPath: run.dbPath, env: { ...run.env }, out: (text) => { out += text }, err: (text) => { err += text },
   })
-  db.insertMessage({
-    external_id: 'm', chat_id, sender_id: null, sender_name: null, text: 'hello', type: 'text',
-    timestamp: AT, is_sender: 0, reply_to_external_id: null, platform: 'linkedin',
-  })
-  database.close()
+  return { code, out, err }
+}
+
+/** The whole doctor report on a Mac without the sync agent. */
+async function doctor(checks: Partial<typeof archiveChecks> = {}): Promise<{ code: number; lines: string[] }> {
+  const lines: string[] = []
+  const deps: DoctorDeps = {
+    platform: 'darwin',
+    nodeVersion: '24.15.0',
+    execPath: '/usr/bin/node',
+    uid: 501,
+    projectRoot: run.dir,
+    homeDir: run.dir,
+    cwd: run.dir,
+    env: run.env,
+    launchEnv: run.env,
+    now: () => new Date(NOW * 1000),
+    readFile: (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null),
+    fileSize: () => null,
+    readTail: () => null,
+    exists: () => false,
+    run: () => ({ status: 113, stdout: '', stderr: '' }),
+    loadArchiveChecks: async () => ({
+      ...archiveChecks,
+      openArchive: () => ({ kind: 'open', reader: openArchiveReadOnly(run.dbPath, undefined) }),
+      ...checks,
+    }),
+    loadPlatforms: (env) => createPlatformRegistryForEnv(env, run.dir),
+  }
+  const code = await runDoctor([], deps, { out: (line) => lines.push(line), err: (line) => lines.push(line) })
+  return { code, lines }
 }
 
 describe('platform lists', () => {
@@ -135,108 +213,130 @@ describe('platform registry', () => {
   }
 })
 
-describe('full sync (8.2)', () => {
-  it('starts one child per synced platform and never mentions linkedin', async () => {
-    const started: string[] = []
-    vi.mocked(spawn).mockImplementation(((_node: string, args: string[]) => {
-      started.push(args[1])
-      const child = new EventEmitter()
-      void Promise.resolve().then(() => child.emit('close', 0))
-      return child
-    }) as unknown as typeof spawn)
-    const printed: unknown[] = []
-    for (const method of ['log', 'warn', 'error'] as const) {
-      vi.spyOn(console, method).mockImplementation((...args) => { printed.push(...args) })
-    }
-    run = createPluginRunDir({ config: CONFIG })
-    const platforms = createPlatformRegistryForEnv(run.env, run.dir)
-
-    expect(await runAllPlatforms([], { env: {}, host: LOCAL_MAC, platforms })).toBe(false)
-    expect(started).toEqual(SYNCED.map((platform) => `src/platforms/${platform}/sync.ts`))
-    expect(printed).toEqual([])
-  })
-})
-
-describe('sync status (8.3)', () => {
-  function status(): { code: number; out: string; err: string } {
-    let out = ''
-    let err = ''
-    const code = runSyncStatus({
-      cwd: run.dir, dbPath: run.dbPath, env: { ...run.env }, out: (text) => { out += text }, err: (text) => { err += text },
-    })
-    return { code, out, err }
-  }
-
-  it('does not list linkedin although its messages are in the archive', () => {
-    runDirWithArchive()
-    const result = status()
-    expect(result).toMatchObject({ code: 0, err: '' })
-    expect(result.out).toContain('imessage:')
-    expect(result.out).not.toMatch(/linkedin/i)
-  })
-
-  it('does not list a linkedin account of the configuration (8.5)', () => {
-    runDirWithArchive({ config: CONFIG })
-    expect(status()).toEqual({ code: 0, out: '\ntelegram:\n  main: never\n', err: '' })
-  })
-
-  it('asks for the synced platforms only, even if the account registry knew a linkedin account', () => {
-    runDirWithArchive()
+describe('platforms asked for by each output, even if the account registry knew a linkedin account', () => {
+  it('is the synced platforms only in the sync status (8.3)', async () => {
+    run = createPluginRunDir()
+    await createArchive(true)
     const everywhere: AccountRegistry = { listAccounts: () => ['main'], credentialsFor: () => { throw new Error('unused') } }
     vi.spyOn(accountRegistry, 'loadRegistry').mockReturnValue(everywhere)
-    const listed = status().out.match(/^\S+(?=:$)/gm)
-    expect(listed).toEqual(SYNCED)
-  })
-})
-
-describe('doctor (8.4)', () => {
-  async function doctor(checks: Partial<typeof archiveChecks> = {}): Promise<string[]> {
-    const lines: string[] = []
-    const deps: DoctorDeps = {
-      platform: 'linux',
-      nodeVersion: '24.15.0',
-      execPath: '/usr/bin/node',
-      uid: 1000,
-      projectRoot: run.dir,
-      homeDir: run.dir,
-      cwd: run.dir,
-      env: { ...run.env, TELEGRAM_API_ID: '1' },
-      launchEnv: run.env,
-      now: () => new Date(AT * 1000 + 90 * 86_400_000),
-      readFile: (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null),
-      fileSize: () => null,
-      readTail: () => null,
-      exists: () => false,
-      run: () => { throw new Error('no command expected') },
-      loadArchiveChecks: async () => ({
-        ...archiveChecks,
-        openArchive: () => ({ kind: 'open', reader: openArchiveReadOnly(run.dbPath, undefined) }),
-        ...checks,
-      }),
-      loadPlatforms: (env) => createPlatformRegistryForEnv(env, run.dir),
-    }
-    await runDoctor([], deps, { out: (line) => lines.push(line), err: (line) => lines.push(line) })
-    return lines
-  }
-
-  it('says nothing about linkedin with old linkedin messages in the archive', async () => {
-    runDirWithArchive()
-    const text = (await doctor()).join('\n')
-    expect(text).toMatch(/freshness telegram\/default/)
-    expect(text).not.toMatch(/linkedin/i)
+    expect(syncStatus().out.match(/^\S+(?=:$)/gm)).toEqual(SYNCED)
   })
 
-  it('says nothing about a linkedin account of the configuration (8.5)', async () => {
-    runDirWithArchive({ config: CONFIG })
-    const lines = await doctor()
-    expect(lines.filter((line) => /\bfreshness\b/.test(line))).toEqual([expect.stringContaining('telegram/main')])
-    expect(lines.join('\n')).not.toMatch(/linkedin/i)
-  })
-
-  it('asks for the accounts of the synced platforms only', async () => {
-    runDirWithArchive()
+  it('is the synced platforms only in the doctor (8.4)', async () => {
+    run = createPluginRunDir()
+    await createArchive(true)
     const listConfiguredAccounts = vi.fn<typeof archiveChecks.listConfiguredAccounts>(() => [])
     await doctor({ listConfiguredAccounts })
     expect(listConfiguredAccounts.mock.calls.map((call) => call[2])).toEqual([SYNCED])
+  })
+})
+
+describe('LinkedIn in the archive and in the configuration (8.1 to 8.5, 8.7)', () => {
+  /** One situation: the account file (null for none) and whether the archive holds LinkedIn messages. */
+  interface Situation { readonly config: Record<string, unknown> | null; readonly archive: boolean }
+
+  const ENV = { TELEGRAM_API_ID: '1', SLACK_TEST_TOKEN: 'x', ECHO_TEST_CONFIGURED: '1' }
+  const ACCOUNTS = { telegram: [{ name: 'main' }], slack: [{ name: 'work', SLACK_USER_TOKEN: '$SLACK_TEST_TOKEN' }] }
+
+  /** Runs `use` in a new run directory for the situation; the directory's own path is replaced in the result. */
+  async function inSituation<T>({ config, archive }: Situation, use: () => Promise<T>): Promise<T> {
+    run = createPluginRunDir({ config: config ?? undefined, plugins: ['echo'], env: ENV })
+    const previousCwd = process.cwd()
+    process.chdir(run.dir)
+    try {
+      await createArchive(archive)
+      return JSON.parse(JSON.stringify(await use()).replaceAll(run.dir, '<run>')) as T
+    } finally {
+      process.chdir(previousCwd)
+      run.cleanup()
+      vi.restoreAllMocks()
+    }
+  }
+
+  /** What each platform's own sync script would read from the account file, or the error that stops it. */
+  function accountsRead(platforms: readonly Platform[]): unknown {
+    try {
+      const registry = accountRegistry.loadRegistry(run.configPath, run.env)
+      return platforms.flatMap((platform) =>
+        registry.listAccounts(platform).map((account) => [platform, registry.credentialsFor(platform, account)]))
+    } catch (err) {
+      return (err as Error).message
+    }
+  }
+
+  /** Every output that must not know LinkedIn. */
+  async function outputs() {
+    const children = recordChildren()
+    const printed = recordConsole()
+    const platforms = createPlatformRegistryForEnv(run.env, run.dir)
+    const npmRunSync = { failed: await runAllPlatforms([], { env: run.env, host: LOCAL_MAC, platforms }), children: children.splice(0) }
+    const khipuSyncAll = { code: await khipu(['sync', 'all'], run.env, () => null), children: children.splice(0) }
+    return { npmRunSync, khipuSyncAll, printed, accounts: accountsRead(platforms.allPlatforms()), status: syncStatus(), doctor: await doctor() }
+  }
+
+  async function answers() {
+    const children = recordChildren()
+    const printed = recordConsole()
+    const codes: number[] = []
+    for (const target of ['linkedin', 'linkedin@work', 'linkedin@other']) codes.push(await khipu(['sync', target], run.env, () => null))
+    return { codes, printed, children }
+  }
+
+  const CASES: readonly (readonly [string, Record<string, unknown> | null])[] = [
+    ['no account file', null],
+    ['LinkedIn beside other platforms', ACCOUNTS],
+    ['LinkedIn beside an account whose own variable is unset', { ...ACCOUNTS, discord: [{ name: 'bot', DISCORD_TOKEN: '$DISCORD_UNSET' }] }],
+    ['LinkedIn as the only entry', {}],
+  ]
+
+  /** The situations of a case that differ from the plain one only by LinkedIn. */
+  function withLinkedIn(config: Record<string, unknown> | null): Situation[] {
+    if (config === null) return [{ config, archive: true }]
+    const listed = { ...LINKEDIN_ENTRY, ...config }
+    return [{ config, archive: true }, { config: listed, archive: false }, { config: listed, archive: true }]
+  }
+
+  it.each(CASES)('changes no output of the sync, the status or the doctor: %s', async (_name, config) => {
+    const plain = await inSituation({ config, archive: false }, outputs)
+    expect(JSON.stringify(plain)).not.toMatch(/linkedin/i)
+    for (const situation of withLinkedIn(config)) {
+      expect(await inSituation(situation, outputs), JSON.stringify(situation)).toEqual(plain)
+    }
+  })
+
+  it.each(CASES)('answers the direct request with the import command and starts nothing: %s', async (_name, config) => {
+    for (const situation of withLinkedIn(config)) {
+      expect(await inSituation(situation, answers), JSON.stringify(situation))
+        .toEqual({ codes: [1, 1, 1], printed: [LINKEDIN_ANSWER, LINKEDIN_ANSWER, LINKEDIN_ANSWER], children: [] })
+    }
+  })
+
+  it('control: these outputs do show the other platforms', async () => {
+    const listed = await inSituation({ config: { ...LINKEDIN_ENTRY, ...ACCOUNTS }, archive: true }, outputs)
+    expect(listed.npmRunSync).toEqual({
+      failed: false,
+      children: [
+        ['src/platforms/telegram/sync.ts', '--backfill-only'],
+        ...SYNCED.slice(1).map((platform) => [`src/platforms/${platform}/sync.ts`]),
+        ['src/plugins/sync-entry.ts', 'echo-test'],
+      ],
+    })
+    expect(listed.khipuSyncAll).toEqual({ code: 0, children: [[path.join(__dirname, '..', 'src', 'watch.ts')]] })
+    expect(listed.printed).toEqual([expect.stringMatching(/^\[plugins\] loaded echo-test /)])
+    expect(listed.accounts).toEqual([
+      ['telegram', { name: 'main', fields: {} }],
+      ['slack', { name: 'work', fields: { SLACK_USER_TOKEN: 'x' } }],
+    ])
+    expect(listed.status).toMatchObject({ code: 0, err: expect.stringMatching(/^\[plugins\] loaded echo-test .*\n$/) })
+    expect(listed.status.out.match(/^\S+(?=:$)/gm)).toEqual(['telegram', 'slack', 'echo-test'])
+    const report = listed.doctor.lines.join('\n')
+    expect(report).toContain('2 accounts in khipu.config.json, every variable set')
+    expect(report).toMatch(/ok\b.*freshness telegram\/main/)
+    expect(report).toMatch(/warn\b.*freshness slack\/work/)
+    expect(report).toMatch(/warn\b.*freshness echo-test\/default/)
+
+    const alone = await inSituation({ config: LINKEDIN_ENTRY, archive: true }, outputs)
+    expect(alone.status.out.match(/^\S+(?=:$)/gm)).toEqual(['telegram', 'imessage', 'whatsapp', 'zalo', 'echo-test'])
+    expect(alone.doctor.lines.join('\n')).toMatch(/freshness imessage\/default/)
   })
 })
