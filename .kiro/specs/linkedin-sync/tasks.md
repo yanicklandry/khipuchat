@@ -186,7 +186,7 @@
   - _Requirements: 5.2, 5.4, 5.5, 5.6, 5.7, 5.8, 5.9, 5.10, 5.11, 5.12, 5.13_
 
 - [ ] 4. Storing and the import command
-- [ ] 4.1 Store a plan in the archive
+- [x] 4.1 Store a plan in the archive
   - Write each conversation in one transaction: look up the stored chat, decide its type and name, save it, then insert its messages oldest first through the existing helpers
   - Remove the search vector of a renamed chat in the same transaction
   - Count added messages apart from those already present, write no sync time, and leave the events recorded as past messages
@@ -284,3 +284,4 @@
 - Owner (3.7): `findOwner` takes `me` as typed, null only when not given. A country address such as `ca.linkedin.com` does not match `www.linkedin.com`: the command's text (4.3, 4.4) should ask for the address as `https://www.linkedin.com/in/...`.
 - Messages (3.8): `planMessages` gives the messages of all conversations, oldest first, without `sent`. `senders` holds the addresses of every message row with the same content over all files: a message is the owner's only when the owner's address is the only one in it.
 - Plan (3.9): `buildPlan(files, memberName, me)`. With nothing to import, an address that matches nobody gives ok with `owner: null`: the command must not print the "run again with --me" note then. `plan.ts` and `people.ts` each hold the equal-times rule: change both together.
+- Store (4.1): `storeConversation` returns the chat id, and `storePlan` holds the results of all conversations: the index step (4.2) goes after them. Rows that only gain a sent mark count as present. Tests with wall-clock limits (`watch-exit`) fail when the computer sleeps during the run.
