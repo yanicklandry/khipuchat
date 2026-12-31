@@ -230,7 +230,7 @@
   - _Depends: 2.2_
   - _Requirements: 1.1, 1.3, 1.9, 2.8_
 
-- [ ] 5. Validation and user documentation
+- [x] 5. Validation and user documentation
 - [x] 5.1 (P) Check that every surface finds imported messages
   - Import a synthetic export, then list and search it through the MCP handlers and the CLI with the platform filter, and through the web routes with their existing options; the web platform filter works in the page on the platform the routes return
   - Check that the owner's messages come back with the sent mark, and add no new filter to any surface
@@ -265,7 +265,7 @@
   - _Depends: 4.5_
   - _Requirements: 10.1, 10.2, 10.3, 10.4, 10.5, 10.6_
 
-- [ ] 5.5 Run the complete checks
+- [x] 5.5 Run the complete checks
   - Run typecheck and the whole test suite under Node 24, and fix what this feature broke
   - Confirm that every new source file is under 200 lines, that no real export data is in the repository, and that the Facebook import tests differ only in their import path
   - Done when typecheck and the whole suite pass in one fresh run
