@@ -141,6 +141,42 @@ describe('initDb from several processes at once', () => {
   }, 60_000)
 })
 
+/** An archive of this version with two messages, changed by `change` after they were indexed. */
+function createCurrentArchive(dbPath: string, change: string): void {
+  const db = initDb(dbPath)
+  db.exec(`
+    INSERT INTO chats (id, name, type, external_id) VALUES (7, 'chat', 'user', '7');
+    INSERT INTO messages (external_id, chat_id, text, type, timestamp, is_sender)
+      VALUES ('m1', 7, 'first', 'text', 1, 0), ('m2', 7, 'second', 'text', 2, 0);
+    ${change}
+  `)
+  db.close()
+}
+
+const matches = (db: Database.Database, word: string): number =>
+  db.prepare('SELECT rowid FROM messages_fts WHERE messages_fts MATCH ?').all(word).length
+
+describe('initDb from several processes at once on an archive of this version', () => {
+  it('opens an up-to-date archive without rebuilding its word index', async () => {
+    // No trigger follows `text`: only a rebuild would index the new word.
+    const change = "UPDATE messages SET text = 'planted' WHERE external_id = 'm1';"
+    expect(await openTogether('', (dbPath) => createCurrentArchive(dbPath, change))).toEqual([])
+    expectSoundArchives('', (db) => {
+      expect(matches(db, 'planted')).toBe(0)
+      expect(matches(db, 'second')).toBe(1)
+    })
+  }, 60_000)
+
+  it('repairs an index that was never filled', async () => {
+    const change = "INSERT INTO messages_fts(messages_fts) VALUES ('delete-all');"
+    expect(await openTogether('', (dbPath) => createCurrentArchive(dbPath, change))).toEqual([])
+    expectSoundArchives('', (db) => {
+      expect(matches(db, 'first')).toBe(1)
+      expect(matches(db, 'second')).toBe(1)
+    })
+  }, 60_000)
+})
+
 describe('initDb with a key that does not match an existing archive', () => {
   it('fails at once, without retrying, and leaves the archive intact', () => {
     const dbPath = path.join(dir, 'archive.db')

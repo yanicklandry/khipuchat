@@ -168,7 +168,7 @@ sequenceDiagram
         createSchema->>SQLite: ALTER TABLE messages RENAME COLUMN reply_to_telegram_id TO reply_to_external_id
     end
     createSchema->>SQLite: CREATE INDEX IF NOT EXISTS ... (existing indexes)
-    initDb->>SQLite: INSERT INTO messages_fts (rebuild)
+    initDb->>SQLite: INSERT INTO messages_fts (rebuild, only when the index misses messages)
     initDb-->>App: Database instance
 ```
 

@@ -1137,7 +1137,7 @@ Fail fast at startup with one actionable line and exit 1 for configuration error
 
 ## Performance & Scalability
 - Ingress target: under 50 ms server time for `/healthz` and `/v1/ping` on a small VPS; body limit default 64 KiB.
-- `busy_timeout` 5 s bounds lock waits; the per-open FTS rebuild cost is pre-existing.
+- `busy_timeout` 5 s bounds lock waits; the FTS rebuild no longer runs at every open (2027-01-02, `src/fts-index.ts`), only when the index misses messages.
 - Single-user scale; no horizontal scaling.
 
 ## Migration Strategy

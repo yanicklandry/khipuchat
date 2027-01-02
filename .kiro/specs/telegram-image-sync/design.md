@@ -59,7 +59,7 @@ Downstream specs (Signal, WeChat download) or the search/embedding subsystems mu
 
 - **Adapter isolation**: Platform adapters call `src/db.ts` exports only; they never touch schema directly (steering `structure.md`). This design adds two `db.ts` functions and keeps all Telegram-specific logic under `src/platforms/telegram/`.
 - **Synchronous DB, async OCR**: DB operations are synchronous (`better-sqlite3`). OCR and Telegram downloads are async. The image pass is an `async` function that interleaves sync DB writes with awaited downloads/OCR — matching the existing pattern where `embedNewMessages` (async) is awaited inside the sync loop.
-- **FTS is external-content, rebuilt at startup**: `messages_fts` indexes only `messages`, and `initDb()` runs `rebuild` unconditionally after migrations, so FTS schema changes are safe to apply by drop-and-recreate.
+- **FTS is external-content, filled at startup when needed**: `messages_fts` indexes only `messages`, and `initDb()` runs `rebuild` after the migrations when the index table or a trigger was missing, or when the index does not hold as many messages as `messages` (`src/fts-index.ts`), so FTS schema changes are safe to apply by drop-and-recreate. Until 2027-01-02 it rebuilt at every open, which locked a large archive for about a minute each time a process started.
 - **200-line file limit**: `sync.ts` (363 lines) and `query-handlers.ts` (258 lines) already exceed it; new logic lands in new files rather than growing them.
 
 ### Architecture Pattern & Boundary Map
@@ -100,7 +100,7 @@ graph TB
 
 **Architecture Integration**:
 - Dependency direction: `types/config` → `db` / `media-storage` / `ocr` (leaf) → `image-sync` / `index-embeddings` → `mcp` / handlers → runtime. No module imports upward; `media-storage` and `ocr` import only Node builtins + `tesseract.js`.
-- Existing patterns preserved: adapter-calls-db-only, external-content FTS with startup rebuild, async-embed-inside-sync-loop, `columnExists` migration guards.
+- Existing patterns preserved: adapter-calls-db-only, external-content FTS with startup rebuild when needed, async-embed-inside-sync-loop, `columnExists` migration guards.
 - New components rationale: storage + OCR are new capabilities with no existing home; a Telegram orchestrator keeps `sync.ts` under control; a dedicated MCP handler file respects the line limit.
 
 ### Technology Stack
@@ -183,7 +183,7 @@ graph LR
     Next --> Vec[vec_messages embedding text plus ocr_text]
 ```
 
-The `AFTER UPDATE OF ocr_text` trigger keeps FTS current inside long-running processes (4.1); the startup `rebuild` covers restarts. The embedding pass picks the row up because image rows have `text = null` and are absent from `vec_messages` until `ocr_text` is set (5.1).
+The `AFTER UPDATE OF ocr_text` trigger keeps FTS current inside long-running processes (4.1); at startup, `initDb()` rebuilds only an index that misses messages. The embedding pass picks the row up because image rows have `text = null` and are absent from `vec_messages` until `ocr_text` is set (5.1).
 
 ## Requirements Traceability
 
@@ -334,7 +334,7 @@ export function getMessageIdByExternalId(chatId: number, externalId: string): nu
 **Responsibilities & Constraints**
 - Add `ocr_text TEXT` via `columnExists` guard (idempotent, leaves existing rows untouched) (3.3, 7.4).
 - `applyFtsSchema(db)` owns the FTS table + `messages_fts_insert`/`messages_fts_delete`/`messages_fts_update` triggers over `(text, ocr_text)`.
-- FTS recreate guard: when `messages_fts` lacks an `ocr_text` column, `DROP TABLE messages_fts` and its two legacy triggers, then call `applyFtsSchema`. Startup `rebuild` (db.ts:96) repopulates automatically — no data loss (7.4).
+- FTS recreate guard: when `messages_fts` lacks an `ocr_text` column, `DROP TABLE messages_fts` and its two legacy triggers, then call `applyFtsSchema`. `initDb()` sees that the current table was missing and runs `rebuild` in the same transaction — no data loss (7.4).
 
 **Contracts**: Batch [x]
 
@@ -344,7 +344,7 @@ export function applyFtsSchema(db: Database.Database): void
 ```
 - Trigger: `initDb()` on every startup.
 - Idempotency: column guard + `columnExists(db,'messages_fts','ocr_text')` guard make re-runs no-ops.
-- Recovery: FTS is rebuilt from `messages` on every startup, so a partially applied FTS migration self-heals.
+- Recovery: the migration and the rebuild it needs are one transaction, so a stopped process leaves the old state and the next startup migrates again.
 
 **Implementation Notes**
 - Migration ordering: `createSchema` runs before `runMigrations`; on an existing DB the new FTS definition is skipped by `IF NOT EXISTS`, so the migration must itself recreate the FTS objects via `applyFtsSchema`.
@@ -449,7 +449,7 @@ export async function handleGetImage(messageId: number): Promise<GetImageResult>
 
 ### Error Strategy
 - **Best-effort media pipeline**: every download and OCR call is individually guarded; failures log to stderr and are skipped so the sync run always completes (1.5, 3.2, 7.2).
-- **Migration safety**: `columnExists` guards make the `ocr_text` and FTS migrations idempotent; the FTS drop+recreate is loss-free because startup `rebuild` repopulates from `messages` (7.4).
+- **Migration safety**: `columnExists` guards make the `ocr_text` and FTS migrations idempotent; the FTS drop+recreate is loss-free because `initDb()` runs `rebuild` from `messages` in the same transaction (7.4).
 - **MCP retrieval**: missing message / missing file / null `media_file_path` produce descriptive errors (6.3); null `ocr_text` is a success with `ocr_available: false` (6.4).
 
 ### Error Categories and Responses
