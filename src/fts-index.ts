@@ -3,8 +3,10 @@
  * a process opens the archive: a rebuild reads every message and holds the write lock
  * all along (about a minute for a million messages), longer than other processes wait.
  *
- * Triggers index each message as it is written, so the index can only miss messages
- * that were stored while the table or a trigger did not exist.
+ * Triggers index each message as it is stored or deleted and follow its `ocr_text`, so the
+ * index can only be wrong about messages written while the table or a trigger did not exist.
+ * This relies on `messages.text` never changing after the insert: no trigger follows it, and
+ * the check below cannot see it. Code that edits `text` must first add a trigger for it.
  */
 import type Database from 'better-sqlite3-multiple-ciphers'
 import { columnExists } from './db-migrations'

@@ -1,9 +1,9 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
-import type Database from 'better-sqlite3-multiple-ciphers'
+import Database from 'better-sqlite3-multiple-ciphers'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { initDb, insertMessage, rebuildFtsIndex, searchMessages, upsertChat } from '../src/db'
+import { currentDb, initDb, insertMessage, rebuildFtsIndex, searchMessages, upsertChat } from '../src/db'
 
 // Every process that opens the archive runs initDb, and a rebuild of the word index
 // locks a large archive for about a minute: only an index that misses messages gets one.
@@ -111,6 +111,26 @@ describe('opening an archive whose word index misses messages', () => {
       db.exec("DROP TRIGGER messages_fts_update; UPDATE messages SET ocr_text = 'scanned' WHERE external_id = 'm1'")
     })
 
+    withArchive(() => expect(found('scanned')).toBe(1))
+  })
+
+  it('tries again at the next open when the process stops before the rebuild ends', () => {
+    withArchive((db) => {
+      db.exec("DROP TRIGGER messages_fts_update; UPDATE messages SET ocr_text = 'scanned' WHERE external_id = 'm1'")
+    })
+    const exec = Database.prototype.exec
+    const stopped = vi.spyOn(Database.prototype, 'exec').mockImplementation(function (this: Database.Database, sql) {
+      if (sql.includes("'rebuild'")) throw new Error('stopped')
+      return exec.call(this, sql)
+    })
+    try {
+      expect(() => initDb(dbPath)).toThrow('stopped')
+    } finally {
+      stopped.mockRestore()
+      currentDb()?.close()
+    }
+
+    // The counts are equal here: only the still missing trigger tells that the index is stale.
     withArchive(() => expect(found('scanned')).toBe(1))
   })
 

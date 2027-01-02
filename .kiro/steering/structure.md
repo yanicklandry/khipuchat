@@ -47,7 +47,7 @@ Flat top-level `src/` with platform adapters isolated under `src/platforms/<name
 **Key files**:
 - `src/db.ts` — schema, all exported DB functions (the only entry point adapters may call)
 - `src/db-migrations.ts` — migration helpers and `columnExists` utilities extracted from `db.ts`
-- `src/fts-index.ts`: completeness check of the word-search index at open; a rebuild locks the archive, so it runs only when the index misses messages. A change to the index table or its triggers must make `hasFtsSchema` return false for older archives
+- `src/fts-index.ts`: completeness check of the word-search index at open; a rebuild locks the archive, so it runs only when the index misses messages. A change to the index table or its triggers must make `hasFtsSchema` return false for older archives. No trigger follows `messages.text`, which never changes after the insert: code that edits it must add one
 - `src/db-readonly.ts` — read-only archive reader for commands that only inspect: never creates or migrates the database, and reports failures as fixed, value-free messages
 - `src/account-registry.ts` — loads `khipu.config.json`; exposes `AccountRegistry` with `listAccounts(platform)` and `credentialsFor(platform, account)`; falls back to legacy env-var resolution when no config file is present
 - `src/query-handlers.ts` — shared query/search logic (temporal filter parsing, semantic search orchestration) shared by MCP and CLI surfaces

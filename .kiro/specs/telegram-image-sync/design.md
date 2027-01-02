@@ -344,7 +344,7 @@ export function applyFtsSchema(db: Database.Database): void
 ```
 - Trigger: `initDb()` on every startup.
 - Idempotency: column guard + `columnExists(db,'messages_fts','ocr_text')` guard make re-runs no-ops.
-- Recovery: FTS is rebuilt from `messages` on every startup, so a partially applied FTS migration self-heals.
+- Recovery: the migration and the rebuild it needs are one transaction, so a stopped process leaves the old state and the next startup migrates again.
 
 **Implementation Notes**
 - Migration ordering: `createSchema` runs before `runMigrations`; on an existing DB the new FTS definition is skipped by `IF NOT EXISTS`, so the migration must itself recreate the FTS objects via `applyFtsSchema`.
@@ -449,7 +449,7 @@ export async function handleGetImage(messageId: number): Promise<GetImageResult>
 
 ### Error Strategy
 - **Best-effort media pipeline**: every download and OCR call is individually guarded; failures log to stderr and are skipped so the sync run always completes (1.5, 3.2, 7.2).
-- **Migration safety**: `columnExists` guards make the `ocr_text` and FTS migrations idempotent; the FTS drop+recreate is loss-free because startup `rebuild` repopulates from `messages` (7.4).
+- **Migration safety**: `columnExists` guards make the `ocr_text` and FTS migrations idempotent; the FTS drop+recreate is loss-free because `initDb()` runs `rebuild` from `messages` in the same transaction (7.4).
 - **MCP retrieval**: missing message / missing file / null `media_file_path` produce descriptive errors (6.3); null `ocr_text` is a success with `ocr_available: false` (6.4).
 
 ### Error Categories and Responses
