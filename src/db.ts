@@ -3,6 +3,7 @@ import Database from 'better-sqlite3-multiple-ciphers'
 import type { Platform } from './platforms/types'
 import { loadVecExtension, createVecSchema } from './vec-db'
 import { runMigrations, applyFtsSchema } from './db-migrations'
+import { hasFtsSchema, rebuildFts, repairFtsIndex } from './fts-index'
 import { ensureArchiveDir } from './db-path'
 import { resolveArchiveKey } from './archive-key'
 import { applySchemaRegistry } from './schema-registry'
@@ -145,12 +146,15 @@ function prepareArchive(database: Database.Database, path: string, dbKey: string
   loadVecExtension(database)
   // One writer at a time: the migrations check for a column and then add it.
   database.transaction(() => {
+    const indexed = hasFtsSchema(database)
     createSchema(database)
     runMigrations(database)
     applySchemaRegistry(database)
     createVecSchema(database)
+    // In the same transaction: a stopped process never leaves a new index unfilled.
+    if (!indexed) rebuildFts(database)
   }).immediate()
-  database.exec("INSERT INTO messages_fts(messages_fts) VALUES ('rebuild')")
+  repairFtsIndex(database)
 }
 
 /**
@@ -425,7 +429,7 @@ export function setLastSyncedAt(chatId: number, timestamp: number): void {
 }
 
 export function rebuildFtsIndex(): void {
-  db().exec("INSERT INTO messages_fts(messages_fts) VALUES ('rebuild')")
+  rebuildFts(db())
 }
 
 export function getDb(): Database.Database { return db() }

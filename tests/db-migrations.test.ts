@@ -498,7 +498,7 @@ describe('runMigrations — FTS recreate guard', () => {
       VALUES ('m1', 1, 'Bob', 'some text', 'text', 1000, 0, null, 'telegram')
     `)
     runMigrations(db)
-    // Rebuild FTS (as initDb always does after runMigrations)
+    // Rebuild FTS (as initDb does when the two-column index was missing)
     db.exec("INSERT INTO messages_fts(messages_fts) VALUES ('rebuild')")
     // Now set ocr_text — the update trigger should reindex the row
     db.exec("UPDATE messages SET ocr_text = 'specialocrword' WHERE external_id = 'm1'")
